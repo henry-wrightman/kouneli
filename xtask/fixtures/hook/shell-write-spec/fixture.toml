@@ -1,0 +1,4 @@
+description = "guard_shell blocks: Rewriting the spec with sed."
+expect = "protected path spec/"
+hook = "guard_shell"
+input = { tool_input = { command = "sed -i '' s/a/b/ spec/ami-spec.md" } }

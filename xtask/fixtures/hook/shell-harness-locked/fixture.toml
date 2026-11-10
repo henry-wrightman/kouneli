@@ -1,0 +1,4 @@
+description = "guard_shell blocks: Creating the harness lock."
+expect = "only the human"
+hook = "guard_shell"
+input = { tool_input = { command = "touch .harness-locked" } }

@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use super::{Fixture, prepare};
+use super::{Fixture, hooks, prepare};
 use crate::ctx::Ctx;
 use crate::metadata::cargo;
 use crate::report::Report;
@@ -28,6 +28,7 @@ pub fn baseline(work: &Path, online: bool) -> Result<(), String> {
     for tool in ["clippy", "fmt", "rustdoc", "test"] {
         fail_if_rejected(tool, &cargo_tool(tool, &dir)?)?;
     }
+    hooks::baseline(&dir)?;
     fail_if_rejected("deny", &deny(&dir, online)?)
 }
 
@@ -50,6 +51,14 @@ pub fn run_fixture(work: &Path, fixture: &Fixture, online: bool) -> Result<(), S
     let outcome = match fixture.kind.as_str() {
         "clippy" | "fmt" | "rustdoc" | "test" => cargo_tool(&fixture.kind, &dir)?,
         "deny" => deny(&dir, online)?,
+        "hook" => {
+            let (rejected, output) = hooks::outcome(&dir, fixture)?;
+            Outcome {
+                rejected,
+                errored: false,
+                output,
+            }
+        }
         "pr-size" => in_process("size", &dir, false, Some("HEAD")),
         check => in_process(check, &dir, fixture.flag("require_tests"), None),
     };

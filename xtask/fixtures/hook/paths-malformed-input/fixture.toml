@@ -1,0 +1,4 @@
+description = "guard_paths blocks instead of crashing on input of the wrong shape."
+expect = "internal error"
+hook = "guard_paths"
+stdin = "{\"tool_input\": [\"not\", \"an\", \"object\"]}"

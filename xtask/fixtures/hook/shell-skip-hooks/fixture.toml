@@ -1,0 +1,4 @@
+description = "guard_shell blocks: Skipping git hooks."
+expect = "skipping git hooks"
+hook = "guard_shell"
+input = { tool_input = { command = "git commit --no-verify -m x" } }

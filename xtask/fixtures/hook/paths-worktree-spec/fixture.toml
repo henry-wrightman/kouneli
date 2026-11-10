@@ -1,0 +1,4 @@
+description = "guard_paths blocks: An edit to the spec inside a session worktree."
+expect = "protected path"
+hook = "guard_paths"
+input = { tool_input = { file_path = ".claude/worktrees/some-session/spec/ami-spec.md" } }

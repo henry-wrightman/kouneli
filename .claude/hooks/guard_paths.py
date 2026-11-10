@@ -12,7 +12,11 @@ import sys
 from pathlib import Path
 
 ALWAYS = ["spec/", "AGENTS.md", "CLAUDE.md", ".claude/", ".harness-locked"]
-AFTER_LOCK = ["xtask/", ".github/", "deny.toml", "clippy.toml", "rust-toolchain.toml"]
+AFTER_LOCK = [
+    "xtask/", ".github/", "deny.toml", "clippy.toml", "rust-toolchain.toml",
+    "justfile", ".cargo/", "Cargo.toml", ".gitleaks.toml", ".gitleaksignore",
+]
+NAME = "guard_paths"
 SECRET_SUFFIXES = (".key", ".pem")
 SECRET_MARKERS = ("wallet", "validator_key", "identity.bin")
 WORKTREE_PREFIX = re.compile(r"^\.claude/worktrees/[^/]+/")
@@ -85,4 +89,9 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit:
+        raise
+    except Exception as err:  # A crash exits 1, which doesn't block: fail closed instead.
+        block(f"{NAME}: internal error ({err!r}), blocking to be safe.")

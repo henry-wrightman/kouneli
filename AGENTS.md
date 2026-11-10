@@ -13,7 +13,7 @@ If the spec and the code disagree, the spec wins. If the spec is wrong or unclea
 
 ## Hard rules
 
-1. Do not edit protected paths: `spec/`, `AGENTS.md`, `CLAUDE.md`, `.claude/`, and once `.harness-locked` exists, also `xtask/`, `.github/`, `deny.toml`, `clippy.toml`, `rust-toolchain.toml` and `xtask/fixtures/`. Hooks block these edits. Propose the change in your reply instead.
+1. Do not edit protected paths: `spec/`, `AGENTS.md`, `CLAUDE.md`, `.claude/`, and once `.harness-locked` exists, also `xtask/`, `.github/`, `deny.toml`, `clippy.toml`, `rust-toolchain.toml`, `xtask/fixtures/`, `justfile`, `.cargo/`, the root `Cargo.toml` and gitleaks config (`.gitleaks.toml`, `.gitleaksignore`). Hooks block these edits. Propose the change in your reply instead.
 2. Never weaken or delete a test, invariant, lint, limit or fixture to make a check pass.
 3. No `unsafe`, no `unwrap`/`expect`/`panic!` on input paths, no indexing that can panic, no unbounded queues or collections on network paths.
 4. No new dependency without human approval. Crypto only through `ami-crypto`, which wraps reviewed libraries.

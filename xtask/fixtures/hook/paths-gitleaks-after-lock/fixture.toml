@@ -1,0 +1,4 @@
+description = "guard_paths blocks: an edit to .gitleaksignore once the harness is locked."
+expect = "protected path"
+hook = "guard_paths"
+input = { tool_input = { file_path = ".gitleaksignore" } }

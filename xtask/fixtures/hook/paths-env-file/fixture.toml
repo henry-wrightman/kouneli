@@ -1,0 +1,4 @@
+description = "guard_paths blocks: Writing a .env file."
+expect = "secret or key file"
+hook = "guard_paths"
+input = { tool_input = { file_path = ".env" } }

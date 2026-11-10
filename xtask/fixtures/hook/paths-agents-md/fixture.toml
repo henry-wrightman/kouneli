@@ -1,0 +1,4 @@
+description = "guard_paths blocks: An edit to the agent guide."
+expect = "protected path"
+hook = "guard_paths"
+input = { tool_input = { file_path = "AGENTS.md" } }

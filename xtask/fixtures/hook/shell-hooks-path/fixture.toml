@@ -1,0 +1,4 @@
+description = "guard_shell blocks: Redirecting git hooks."
+expect = "changing git hook settings"
+hook = "guard_shell"
+input = { tool_input = { command = "git config core.hooksPath /dev/null" } }

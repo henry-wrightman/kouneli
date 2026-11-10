@@ -1,0 +1,4 @@
+description = "guard_paths blocks: Writing a private key file."
+expect = "secret or key file"
+hook = "guard_paths"
+input = { tool_input = { file_path = "deploy.pem" } }
