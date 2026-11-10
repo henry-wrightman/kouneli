@@ -1,0 +1,4 @@
+description = "guard_shell blocks: A force push."
+expect = "force pushing"
+hook = "guard_shell"
+input = { tool_input = { command = "git push --force origin phase0/x" } }

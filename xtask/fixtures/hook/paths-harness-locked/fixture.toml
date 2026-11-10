@@ -1,0 +1,4 @@
+description = "guard_paths blocks: Creating the harness lock."
+expect = "protected path"
+hook = "guard_paths"
+input = { tool_input = { file_path = ".harness-locked" } }

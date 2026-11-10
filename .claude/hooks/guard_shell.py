@@ -12,7 +12,16 @@ import sys
 from pathlib import Path
 
 ALWAYS = ["spec/", "AGENTS.md", "CLAUDE.md", ".claude/"]
-AFTER_LOCK = ["xtask/", ".github/", "deny.toml", "clippy.toml", "rust-toolchain.toml"]
+# The root Cargo.toml is protected by guard_paths and CODEOWNERS; a substring
+# match here would also catch every crate manifest.
+AFTER_LOCK = [
+    "xtask/", ".github/", "deny.toml", "clippy.toml", "rust-toolchain.toml",
+    "justfile", ".cargo/", ".gitleaks",
+]
+NAME = "guard_shell"
+# Session worktrees live under .claude/worktrees/<name>/; judge their paths
+# by the part after the worktree, so they aren't all treated as `.claude/`.
+WORKTREE_PREFIX = re.compile(r"\.claude/worktrees/[^/\s'\"]+/")
 
 FORBIDDEN = [
     (r"--no-verify\b", "skipping git hooks"),
@@ -58,6 +67,7 @@ def main() -> None:
     if (root / ".harness-locked").exists():
         protected += AFTER_LOCK
 
+    command = WORKTREE_PREFIX.sub("", command)
     if WRITE_OPS.search(command):
         for prefix in protected:
             if prefix in command:
@@ -69,4 +79,9 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit:
+        raise
+    except Exception as err:  # A crash exits 1, which doesn't block: fail closed instead.
+        block(f"{NAME}: internal error ({err!r}), blocking to be safe.")

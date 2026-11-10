@@ -5,7 +5,8 @@
 //! `files/` tree copied over the repository copy. `<kind>` is one of the
 //! in-process checks (`arch`, `lints`, `size`, `trace`, `docs`,
 //! `release-deps`), `pr-size`, a cargo tool (`clippy`, `fmt`, `rustdoc`,
-//! `test`) or `deny`. Stub crates shared by
+//! `test`), `deny`, or `hook` (a guard hook in `.claude/hooks`, given a
+//! tool call as `input`, must block it). Stub crates shared by
 //! fixtures live in `xtask/fixtures/_stubs`.
 //!
 //! Each fixture runs against a fresh copy of the repository. The unmodified
@@ -14,6 +15,7 @@
 //! containing the fixture's `expect` text.
 
 mod exec;
+mod hooks;
 mod prepare;
 
 use std::fs;
@@ -25,7 +27,7 @@ use crate::ctx;
 
 pub const FIXTURES_DIR: &str = "xtask/fixtures";
 const STUBS_DIR: &str = "_stubs";
-const KINDS: [&str; 13] = [
+const KINDS: [&str; 14] = [
     "arch",
     "lints",
     "size",
@@ -39,8 +41,9 @@ const KINDS: [&str; 13] = [
     "rustdoc",
     "test",
     "deny",
+    "hook",
 ];
-const KEYS: [&str; 11] = [
+const KEYS: [&str; 14] = [
     "description",
     "expect",
     "online",
@@ -52,6 +55,9 @@ const KEYS: [&str; 11] = [
     "append",
     "replace",
     "generate",
+    "hook",
+    "input",
+    "stdin",
 ];
 
 pub struct Fixture {

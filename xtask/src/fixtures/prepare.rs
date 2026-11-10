@@ -8,9 +8,10 @@ use toml::Value;
 
 use super::{FIXTURES_DIR, Fixture};
 
-/// Never copied: build output, version control, agent configuration and
-/// worktrees, and the fixtures themselves.
-const NOT_COPIED: [&str; 4] = ["target", ".git", ".claude", FIXTURES_DIR];
+/// Never copied: build output, version control, agent worktrees and the
+/// fixtures themselves. The guard hooks in `.claude/hooks` are copied, so
+/// hook fixtures run against them.
+const NOT_COPIED: [&str; 4] = ["target", ".git", ".claude/worktrees", FIXTURES_DIR];
 
 pub fn reset(dir: &Path) -> Result<(), String> {
     if dir.exists() {

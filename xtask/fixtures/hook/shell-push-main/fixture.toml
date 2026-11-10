@@ -1,0 +1,4 @@
+description = "guard_shell blocks: A push to main."
+expect = "pushing to the default branch"
+hook = "guard_shell"
+input = { tool_input = { command = "git push origin main" } }

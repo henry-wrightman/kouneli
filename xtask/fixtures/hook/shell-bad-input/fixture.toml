@@ -1,0 +1,4 @@
+description = "guard_shell blocks when it can't read its input."
+expect = "blocking to be safe"
+hook = "guard_shell"
+stdin = "not json"

@@ -1,0 +1,4 @@
+description = "guard_shell blocks: rewriting the spec inside a session worktree."
+expect = "protected path spec/"
+hook = "guard_shell"
+input = { tool_input = { command = "sed -i '' s/a/b/ .claude/worktrees/some-session/spec/ami-spec.md" } }
