@@ -1,0 +1,6 @@
+description = "An approved crate fetched from git. Needs network."
+expect = "'git' source"
+online = true
+
+[append]
+"crates/ami-types/Cargo.toml" = "\n[dependencies]\nitoa = { git = \"https://github.com/dtolnay/itoa\", tag = \"1.0.15\" }\n"

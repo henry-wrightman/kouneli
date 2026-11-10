@@ -1,0 +1,7 @@
+description = "ami-route depends on ami-link, which §3 doesn't allow."
+expect = "ami-route may not depend on ami-link"
+
+[[replace]]
+file = "crates/ami-route/Cargo.toml"
+from = "ami-wire.workspace = true\n"
+to = "ami-wire.workspace = true\nami-link.workspace = true\n"

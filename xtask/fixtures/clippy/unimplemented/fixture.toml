@@ -1,0 +1,2 @@
+description = "Clippy rejects `unimplemented!`."
+expect = "#unimplemented"

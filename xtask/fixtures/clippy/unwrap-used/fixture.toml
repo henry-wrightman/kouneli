@@ -1,0 +1,2 @@
+description = "Clippy rejects `unwrap()` on an input."
+expect = "#unwrap_used"

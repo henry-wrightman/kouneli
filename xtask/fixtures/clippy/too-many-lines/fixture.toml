@@ -1,0 +1,2 @@
+description = "Clippy rejects a function with 51 lines of code."
+expect = "#too_many_lines"

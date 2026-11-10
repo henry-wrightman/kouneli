@@ -1,0 +1,4 @@
+# Only `[alias]` is allowed here: `xtask check-lints` rejects anything else,
+# because build settings such as rustflags could switch the lints off.
+[alias]
+xtask = "run --quiet --package xtask --"

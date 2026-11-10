@@ -1,0 +1,2 @@
+description = "Clippy rejects an `as` cast."
+expect = "#as_conversions"

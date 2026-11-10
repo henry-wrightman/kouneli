@@ -1,0 +1,2 @@
+description = "A new crate that spec §3 doesn't list."
+expect = "not in the spec §3 crate table"

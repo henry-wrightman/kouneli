@@ -1,0 +1,7 @@
+description = "`unsafe_code` is lowered from forbid to deny."
+expect = "`unsafe_code` must be forbid"
+
+[[replace]]
+file = "Cargo.toml"
+from = "unsafe_code = \"forbid\""
+to = "unsafe_code = \"deny\""

@@ -1,0 +1,2 @@
+description = "An `allow` hidden inside `cfg_attr`."
+expect = "covers a whole lint group"

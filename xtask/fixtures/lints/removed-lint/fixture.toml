@@ -1,0 +1,7 @@
+description = "A denied Clippy lint is deleted."
+expect = "`clippy::as_conversions` must be deny or forbid"
+
+[[replace]]
+file = "Cargo.toml"
+from = "as_conversions = \"deny\"\n"
+to = ""

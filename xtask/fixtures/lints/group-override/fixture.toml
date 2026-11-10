@@ -1,0 +1,7 @@
+description = "A lint group at higher priority overrides the denies."
+expect = "`clippy::restriction` is set to allow"
+
+[[replace]]
+file = "Cargo.toml"
+from = "[workspace.lints.clippy]\n"
+to = "[workspace.lints.clippy]\nrestriction = { level = \"allow\", priority = 1 }\n"

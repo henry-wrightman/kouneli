@@ -1,0 +1,55 @@
+//! Fixture.
+
+pub fn long() {
+    let _v0 = 0_u8;
+    let _v1 = 1_u8;
+    let _v2 = 2_u8;
+    let _v3 = 3_u8;
+    let _v4 = 4_u8;
+    let _v5 = 5_u8;
+    let _v6 = 6_u8;
+    let _v7 = 7_u8;
+    let _v8 = 8_u8;
+    let _v9 = 9_u8;
+    let _v10 = 10_u8;
+    let _v11 = 11_u8;
+    let _v12 = 12_u8;
+    let _v13 = 13_u8;
+    let _v14 = 14_u8;
+    let _v15 = 15_u8;
+    let _v16 = 16_u8;
+    let _v17 = 17_u8;
+    let _v18 = 18_u8;
+    let _v19 = 19_u8;
+    let _v20 = 20_u8;
+    let _v21 = 21_u8;
+    let _v22 = 22_u8;
+    let _v23 = 23_u8;
+    let _v24 = 24_u8;
+    let _v25 = 25_u8;
+    let _v26 = 26_u8;
+    let _v27 = 27_u8;
+    let _v28 = 28_u8;
+    let _v29 = 29_u8;
+    let _v30 = 30_u8;
+    let _v31 = 31_u8;
+    let _v32 = 32_u8;
+    let _v33 = 33_u8;
+    let _v34 = 34_u8;
+    let _v35 = 35_u8;
+    let _v36 = 36_u8;
+    let _v37 = 37_u8;
+    let _v38 = 38_u8;
+    let _v39 = 39_u8;
+    let _v40 = 40_u8;
+    let _v41 = 41_u8;
+    let _v42 = 42_u8;
+    let _v43 = 43_u8;
+    let _v44 = 44_u8;
+    let _v45 = 45_u8;
+    let _v46 = 46_u8;
+    let _v47 = 47_u8;
+    let _v48 = 48_u8;
+    let _v49 = 49_u8;
+    let _v50 = 50_u8;
+}

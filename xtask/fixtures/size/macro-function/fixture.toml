@@ -1,0 +1,2 @@
+description = "A 51-line function hidden inside a macro invocation."
+expect = "fn long_in_macro spans 51 lines"

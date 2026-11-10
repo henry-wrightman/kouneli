@@ -1,0 +1,5 @@
+description = "Clippy rejects the unbounded `tokio::sync::mpsc::unbounded_channel` (stub crate)."
+expect = "disallowed method `tokio::sync::mpsc::unbounded_channel`"
+
+[append]
+"crates/ami-types/Cargo.toml" = "\n[dependencies]\ntokio = { path = \"../../../stubs/tokio\" }\n"

@@ -1,0 +1,2 @@
+description = "A module loaded from a non-.rs file with `#[path]`."
+expect = "`#[path]` loads"

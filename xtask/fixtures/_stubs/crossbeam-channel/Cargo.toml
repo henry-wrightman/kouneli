@@ -1,0 +1,9 @@
+# Stub crate for fixtures; stands in for third-party code.
+[package]
+name = "crossbeam-channel"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace]

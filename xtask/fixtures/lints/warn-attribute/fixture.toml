@@ -1,0 +1,2 @@
+description = "A `#[warn]` lowering a denied lint."
+expect = "`warn` lowers a lint level"

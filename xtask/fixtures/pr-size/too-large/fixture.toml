@@ -1,0 +1,6 @@
+description = "A change of 5,001 lines."
+expect = "changed lines; PRs must stay within 5000"
+
+[[generate]]
+file = "docs/filler.md"
+lines = 5001

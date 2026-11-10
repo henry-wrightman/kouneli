@@ -1,0 +1,2 @@
+description = "A new workspace crate that deny.toml doesn't approve."
+expect = "'ami-extra = 0.0.0' is not explicitly allowed"

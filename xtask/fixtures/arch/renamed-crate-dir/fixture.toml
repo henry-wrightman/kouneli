@@ -1,0 +1,11 @@
+description = "ami-types moved to another directory, escaping directory-based limits."
+expect = "must live in crates/ami-types/"
+
+[[replace]]
+file = "Cargo.toml"
+from = "ami-types = { path = \"crates/ami-types\" }"
+to = "ami-types = { path = \"crates/types\" }"
+
+[[rename]]
+from = "crates/ami-types"
+to = "crates/types"

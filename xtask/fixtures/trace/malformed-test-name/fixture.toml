@@ -1,0 +1,7 @@
+description = "An invariant names a test without its crate."
+expect = "must be `<crate>::<path>::<test fn>`"
+
+[[replace]]
+file = "spec/invariants.toml"
+from = "tests = []"
+to = "tests = [\"rejects_trailing_bytes\"]"

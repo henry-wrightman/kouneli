@@ -1,0 +1,7 @@
+description = "A shipped crate depends on the simulator."
+expect = "ships with test-only crate ami-sim"
+
+[[replace]]
+file = "crates/ami-ffi/Cargo.toml"
+from = "ami-core.workspace = true\n"
+to = "ami-core.workspace = true\nami-sim = { path = \"../ami-sim\" }\n"

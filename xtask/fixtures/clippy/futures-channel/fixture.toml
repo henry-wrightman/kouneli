@@ -1,0 +1,5 @@
+description = "Clippy rejects the unbounded `futures_channel::mpsc::unbounded` (stub crate)."
+expect = "disallowed method `futures_channel::mpsc::unbounded`"
+
+[append]
+"crates/ami-types/Cargo.toml" = "\n[dependencies]\nfutures-channel = { path = \"../../../stubs/futures-channel\" }\n"

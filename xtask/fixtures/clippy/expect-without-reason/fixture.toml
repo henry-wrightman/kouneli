@@ -1,0 +1,2 @@
+description = "Clippy rejects `#[expect]` without a reason."
+expect = "#allow_attributes_without_reason"

@@ -1,0 +1,2 @@
+description = "The xtask alias is changed to run only one check."
+expect = "alias `xtask` is not allowed"

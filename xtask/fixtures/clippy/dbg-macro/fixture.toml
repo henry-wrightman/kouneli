@@ -1,0 +1,2 @@
+description = "Clippy rejects `dbg!`."
+expect = "#dbg_macro"

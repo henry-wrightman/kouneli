@@ -1,0 +1,11 @@
+description = "A crate version with a known vulnerability. Needs network."
+expect = "RUSTSEC-2021-0003"
+online = true
+
+[append]
+"crates/ami-types/Cargo.toml" = "\n[dependencies]\nsmallvec = \"=1.6.0\"\n"
+
+[[replace]]
+file = "deny.toml"
+from = "    \"xtask\",\n"
+to = "    \"xtask\",\n    \"smallvec\",\n"

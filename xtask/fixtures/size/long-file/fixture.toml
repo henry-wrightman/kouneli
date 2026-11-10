@@ -1,0 +1,6 @@
+description = "A 401-line Rust file."
+expect = "401 lines; files must stay within 400"
+
+[[generate]]
+file = "crates/ami-types/src/filler.rs"
+lines = 401

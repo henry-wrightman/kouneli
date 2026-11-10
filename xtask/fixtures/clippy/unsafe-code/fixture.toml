@@ -1,0 +1,2 @@
+description = "Clippy rejects `unsafe` block."
+expect = "usage of an `unsafe` block"
