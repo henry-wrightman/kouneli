@@ -11,18 +11,18 @@ Goal (spec §16): Ami's own Reticulum-compatible backend behind the public API i
 3. [ ] **Dependency approvals** in `deny.toml`, each pinned to a major version with a reason:
    - Crypto (§9), only inside `ami-crypto`: X25519, Ed25519, AES-256-CBC, HMAC-SHA256, HKDF, SHA-256, a CSPRNG, zeroizing secrets and constant-time comparison.
    - `bytes`, for the §12 API.
-   - An async runtime for `amid` and the interfaces.
-   - Serial port access for RNode. `serialport` already has an MPL exception.
+   - `tokio` 1.x (ADR 0003): the runtime in `ami-iface` and `amid` only; `ami-core` gets just its `sync` feature.
+   - `serialport` for RNode, on its own blocking thread behind an `ami-iface` feature (ADR 0003). Its MPL exception doesn't cover its transitive crates.
    - A TOML reader as a dev-dependency for the vector runner.
 
 ## Work (agent unless marked; one concern per PR)
 
-4. [ ] **Reference pin (ADR 0003).** Choose the Python Reticulum release that interop runs against. From its behaviour and public descriptions only (§4), record the facts the spec marks *verify*:
+4. [ ] **Reference pin (ADR 0004).** Choose the Python Reticulum release that interop runs against. From its behaviour and public descriptions only (§4), record the facts the spec marks *verify*:
    - identity and destination hash sizes (§5)
    - header layout and the 500-byte packet limit (§6)
    - the token format (§9)
 5. [ ] **Interop rig.** Run the pinned reference daemon as a separate program, never a Cargo dependency, so tests can exchange packets with it. Add a nightly CI job for it. COMPAT-1.
-6. [ ] **`ami-types`.** Identity hashes, destinations, aspects, priority classes and limits. Also the §12 public types: `SendError`, receipts, `LinkQuality` and `Inbound` with the §12 drop and order rules. Kizuna then swaps out its placeholder copy.
+6. [ ] **`ami-types`.** Identity hashes, destinations, aspects, priority classes and limits. Also the §12 public types: `SendError`, receipts, `LinkQuality` and `Inbound` with the §12 drop and order rules, a non-blocking `try_recv` and an `async fn recv` that works on any executor (ADR 0003). Those two methods need a §12 change from the human, agreed with Kizuna, first. Kizuna then swaps out its placeholder copy.
 7. [ ] **`ami-crypto`.** Thin wrappers over the approved libraries:
    - secrets are zeroized and never logged
    - MAC comparison runs in constant time
@@ -67,7 +67,7 @@ Goal (spec §16): Ami's own Reticulum-compatible backend behind the public API i
 
 Items 7 and 11, and the TCP and UDP half of 5, can run in parallel once 6 lands. Item 8 needs 7; items 9 and 10 need 8; item 12 needs 9 and 10.
 
-## Open questions
+## Decided
 
-- **Store-and-forward.** §10 lists it as a delivery mode, but §16 doesn't put it in Phase 1. Is it in Phase 1 or later?
-- **Async runtime.** Which one? This affects `amid`, `ami-iface` and the shape of `Inbound`.
+- **Store-and-forward is not in Phase 1.** The interop gate doesn't test it, and Kizuna catches up through its own `sync` class. It moves to Phase 3, next to group delivery and the Kizuna field test, once the human applies the §16 change.
+- **Async runtime: Tokio, with the runtime only in `ami-iface` and `amid`** (ADR 0003). `ami-core` uses only Tokio's `sync` primitives, so `ami-sim` stays deterministic. The protocol crates and the §12 public API use no runtime.
