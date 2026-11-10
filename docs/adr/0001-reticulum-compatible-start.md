@@ -1,0 +1,18 @@
+# ADR 0001: Start compatible with Reticulum, behind a replaceable backend
+
+Status: accepted (2026-11-10)
+
+## Context
+
+Reticulum already solves routing over very slow links, announcements under bandwidth caps, encrypted links and delivery to offline nodes, with years of field use. Its reference implementation is Python, its lead developer stepped back from public involvement around December 2025, and its license adds clauses that are not standard open source. A Rust port, Reticulum-rs, exists under the MIT license.
+
+## Decision
+
+Ami exposes its own stable public API. Internally, Phase 1 uses Reticulum-rs, pinned to one version, behind a backend trait. Phase 2 replaces it with Ami's own implementation of the same wire protocol. Ami may later add its own extensions or format if Kizuna needs them.
+
+## Consequences
+
+- Kizuna depends only on Ami's API, so backends can change without touching Kizuna.
+- Existing RNode radios and Reticulum networks work from the start.
+- Ami must not copy code or text from the reference implementation, and the license question needs review before Phase 2.
+- Reticulum-rs completeness must be checked in Phase 0. If it is missing links, announces or LoRa support, Ami implements those parts itself.

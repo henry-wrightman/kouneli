@@ -1,0 +1,238 @@
+# Ami specification (draft 0.1)
+
+Ami (網, "net") is a network layer that works the same over any link. Nodes are named by cryptographic keys, not by IP addresses, so the same identity, addressing and delivery rules hold over LoRa radio, local Wi-Fi, the internet or any future link. Kizuna, the ledger, is Ami's first user, but Ami knows nothing about ledgers.
+
+Status: draft for Phase 0. Values marked *provisional* must be confirmed by measurement before the phase that depends on them. MUST and MUST NOT are binding and enforced by the harness where possible.
+
+## 1. Goals and non-goals
+
+**Goals**
+
+1. One identity and address for a node on every link type.
+2. Delivery that degrades gracefully: when fast links disappear, slower links keep carrying the same messages, only with less capacity.
+3. Store-and-forward delivery to nodes that are offline or out of range.
+4. A small, stable API that applications such as Kizuna depend on, with internals that can be replaced.
+5. Compatibility with Reticulum's wire protocol while it is useful, as an optional mode.
+6. Runs on Linux, Android, iOS and in browsers (through a gateway), from one Rust core.
+
+**Non-goals**
+
+- Ledgers, consensus, payments or any application logic.
+- Anonymity guarantees comparable to Tor. Ami encrypts content, but traffic analysis on radio links is out of scope for v0.
+- Replacing IP on the internet. Ami runs over IP where IP exists.
+
+## 2. Design principles
+
+1. **Fail closed.** Malformed, oversized or unauthenticated input is dropped before it uses memory or CPU.
+2. **Bound everything.** Every queue, cache, table and retry has a stated limit.
+3. **Respect the link.** Each interface has a bandwidth and airtime budget, and Ami MUST stay within legal radio limits.
+4. **No trusted clocks.** Local time is used only for timeouts and expiry hints, never for security decisions.
+5. **One implementation of each rule.** Parsing, crypto and routing logic live in the Rust core, never duplicated per platform.
+6. **Replaceable internals.** Applications see only the public API in section 12.
+
+## 3. Architecture
+
+```
+          applications (Kizuna, messaging, tools)
+                         │
+                 ami public API (§12)
+                         │
+   ┌─────────────────────┴─────────────────────┐
+   │ ami-core: identity, packets, routing,     │
+   │ links, delivery, priority, limits         │
+   └─────────────────────┬─────────────────────┘
+          backend trait (internal, replaceable)
+     ┌──────────────┬────┴─────────┬─────────────┐
+     │ reticulum    │ native       │ simulator   │
+     │ compat (via  │ (Ami's own,  │ (tests,     │
+     │ Reticulum-rs)│ later)       │ link models)│
+     └──────────────┴──────────────┴─────────────┘
+          interfaces: TCP, UDP, LoRa (RNode), …
+```
+
+**Crates** (provisional names and line budgets; raising a budget needs human approval)
+
+| Crate | Responsibility | May depend on | Line budget |
+| --- | --- | --- | --- |
+| `ami-types` | Identity hashes, destinations, priority classes, limits, errors | none | 1,500 |
+| `ami-crypto` | Wrappers over reviewed crypto libraries | types | 1,200 |
+| `ami-wire` | Packet encoding and strict parsing for each mode | types, crypto | 2,500 |
+| `ami-route` | Announces, path tables, bandwidth budgets | types, wire | 3,000 |
+| `ami-link` | Encrypted sessions, delivery, chunked transfer | types, crypto, wire | 3,000 |
+| `ami-iface` | Interface drivers: TCP, UDP, RNode serial or Bluetooth | types, wire | 3,000 |
+| `ami-core` | Public API, wiring, backend trait | all of the above | 1,500 |
+| `ami-sim` | Deterministic link simulator, dev-only | all | 3,000 |
+| `ami-ffi` | UniFFI (Kotlin, Swift) and WASM bindings | core | 1,000 |
+| `amid` | Daemon and command-line interface | core | 1,000 |
+
+## 4. Compatibility and backends
+
+Ami starts as a stable API over an existing Reticulum implementation and can replace its internals later.
+
+| Phase | Backend | Purpose |
+| --- | --- | --- |
+| 0–1 | `reticulum` backend using Reticulum-rs (MIT), pinned to one version | Prove the network works with existing radios and nodes |
+| 2+ | Ami's own implementation of the same wire protocol | Remove the dependency while keeping compatibility |
+| Later, if needed | `native` mode with Ami's own extensions | Only where Kizuna needs something the protocol can't carry |
+
+Rules:
+
+- The backend MUST sit behind an internal trait. No backend type appears in the public API.
+- Compatibility mode is pinned to a named Reticulum protocol version and tested against the reference implementation.
+- Ami MUST NOT copy code or documentation text from the reference Reticulum implementation, whose license adds clauses beyond standard open source. Reimplement from observed behavior and public descriptions, and get the license question reviewed before Phase 2.
+- Before Phase 1, confirm that Reticulum-rs is complete enough for links, announces and LoRa interfaces. If it isn't, implement those parts in `ami-wire` and `ami-link` directly.
+
+## 5. Identity and addressing
+
+These details follow Reticulum as understood when this spec was written, and MUST be verified against the protocol before implementation.
+
+- An identity is an X25519 key pair for encryption plus an Ed25519 key pair for signing.
+- A destination address is a 16-byte truncated hash of the identity and an application name with aspects, for example `kizuna.zone.<zone_id>`.
+- Addresses don't encode location, so a node keeps its address when it moves between links.
+- Identity keys are generated on the device and never leave it. Backup and recovery are the application's responsibility.
+
+## 6. Packets
+
+In compatibility mode, packets follow Reticulum's format: a flags byte (header type, propagation, destination type, packet type), a hop count, an optional 16-byte transport ID, the 16-byte destination, a context byte and the payload. Maximum packet size is 500 bytes, leaving roughly 465 bytes for payload after headers (*verify*).
+
+Parsing rules:
+
+- Reject packets above the interface's maximum before allocating.
+- Reject unknown flag combinations and trailing bytes.
+- Every parser has a fuzz target and a property test that re-encoding a parsed packet gives the same bytes.
+- Hashes and addresses are fixed-size byte arrays, never strings.
+
+## 7. Interfaces
+
+| Interface | Phase | Notes |
+| --- | --- | --- |
+| TCP | 1 | Internet and backhaul between known nodes |
+| UDP (local broadcast) | 1 | Local Wi-Fi and Ethernet discovery |
+| LoRa via RNode firmware | 1 | Over USB serial or Bluetooth from a phone |
+| Bluetooth LE (phone to phone) | 2 | Short range, no radio hardware needed |
+| Wi-Fi HaLow or long-range Wi-Fi | 2 | Validator backhaul for Kizuna zones |
+| Serial and packet radio (KISS) | 3 | Existing radio gear |
+| Browser gateway (WebSocket) | 3 | Browsers can't open raw sockets |
+| Satellite | Later | Only through a gateway node |
+
+### Radio limits
+
+Ami MUST enforce these per interface, configured by region (values from research; *verify against current regulations*):
+
+| Region and band | Limit |
+| --- | --- |
+| EU 868 MHz (most sub-bands) | 1% or 0.1% duty cycle |
+| EU 869.4–869.65 MHz | 10% duty cycle at up to 500 mW |
+| US 902–928 MHz, frequency hopping | 400 ms per channel in 20 s, at least 50 channels |
+| US 902–928 MHz, 500 kHz digital modulation | No dwell limit |
+
+Typical LoRa rates at 125 kHz run from about 5.5 kbps (SF7) to about 0.3 kbps (SF12). Meshtastic's LongFast preset is about 1.07 kbps. Applications MUST be designed for a few kilobits per second at best on LoRa.
+
+Encryption is allowed on ISM bands. Amateur bands generally forbid it, so Ami MUST NOT enable encrypted traffic on an interface configured for amateur use.
+
+## 8. Routing
+
+- Nodes broadcast signed announcements of their destinations and public keys.
+- Transport nodes keep path tables built from announcements, with hop limits (maximum 128) and expiry.
+- Announcements use a capped share of each interface's bandwidth (Reticulum uses about 2%; *provisional*).
+- Path tables, announce caches and pending-path requests are bounded, with eviction by age and priority.
+- Unknown or malformed announcements are dropped and lower the sender's score.
+
+## 9. Links and encryption
+
+- A link is an encrypted session set up by a three-packet handshake with fresh ephemeral keys, giving forward secrecy.
+- Content is encrypted and authenticated (AES-256 with HMAC-SHA256 in Reticulum's token format; *verify*).
+- Ami uses only reviewed crypto libraries through `ami-crypto`, and implements no primitives itself.
+- Secrets use zeroizing types and are never logged.
+
+## 10. Delivery
+
+| Mode | Use |
+| --- | --- |
+| Single packet to a destination | Small messages, such as a Kizuna spend or receipt |
+| Link with acknowledgements | Reliable sessions between two nodes |
+| Chunked transfer | Data larger than one packet, split and reassembled with integrity checks |
+| Store-and-forward | Messages held by relay nodes until the recipient appears, with size and time limits |
+
+Delivery receipts are signed by the recipient, so senders and applications can prove delivery.
+
+## 11. Extensions (Ami mode, negotiated)
+
+These are versioned and negotiated per peer. A peer that doesn't support them still interoperates in compatibility mode.
+
+- **Priority classes:** `control`, `consensus`, `payment`, `sync`, `bulk`. Higher classes are sent first and keep reserved capacity under load.
+- **Group delivery:** efficient delivery to a fixed, signed membership list, such as a Kizuna zone's validators, without flooding the whole mesh. On LoRa, evaluate deterministic transmit slots per member, which kept a 4-node consensus group collision-free at SF10 in Kagai et al. 2026 (about 1.44 s per slot for 120-byte packets).
+- **Frame-sized messages:** on LoRa, losses rise sharply above about 124 bytes per frame (as cited in that paper). Ami reports the largest single-frame payload per interface so applications can keep frequent messages within one frame.
+- **Link quality reports:** recent loss, latency and capacity per peer, exposed to applications.
+
+## 12. Public API
+
+This is the contract Kizuna depends on. Changing it is a protected change in both repositories.
+
+```rust
+pub trait Network: Send + Sync {
+    fn local_identity(&self) -> IdentityHash;
+    fn max_payload(&self, to: &Destination) -> usize;
+    async fn send(&self, to: &Destination, class: Priority, payload: Bytes)
+        -> Result<SendReceipt, SendError>;
+    async fn send_group(&self, group: &GroupId, class: Priority, payload: Bytes)
+        -> Result<GroupReceipt, SendError>;
+    fn subscribe(&self, aspect: &Aspect) -> Inbound; // bounded stream
+    fn link_quality(&self, peer: &IdentityHash) -> Option<LinkQuality>;
+}
+```
+
+Rules:
+
+- `payload` above `max_payload` is rejected, never silently split. Applications ask for chunked transfer explicitly.
+- Every inbound stream is bounded. When full, the oldest lowest-priority messages are dropped and counted.
+- The API is identical in the real backends and the simulator.
+- Conformance test vectors for this API live in `spec/vectors/` and are shared with Kizuna.
+
+## 13. Abuse and resource limits
+
+- Per-identity and per-interface rate limits on announcements, packets and storage in relays.
+- Proof-of-work or membership tokens for announcements may be added if spam appears in testing; not in v0.
+- Store-and-forward relays cap storage per destination and total, and drop expired messages.
+- Large transfers are refused on interfaces flagged as low bandwidth unless the application marks them as necessary.
+
+## 14. Platforms
+
+| Platform | Phase | Role |
+| --- | --- | --- |
+| Linux daemon (`amid`) | 1 | Every role, including relays and Kizuna validator boxes |
+| Android | 2 | Client, plus relay while charging |
+| Browser (WASM + gateway) | 3 | Client through a WebSocket gateway |
+| iOS | 4 | Client while the app is open |
+
+## 15. Verification
+
+| Technique | Covers |
+| --- | --- |
+| Unit and property tests | Parsing, encoding, routing tables, limits |
+| Fuzzing | Every parser and interface frame decoder |
+| Interop tests | Compatibility mode against the reference Reticulum daemon, pinned version |
+| Simulator | Link models with loss, delay, LoRa airtime and duty cycles; partitions and rejoin |
+| Real hardware | At least three RNode radios and two Raspberry Pis in Phase 1 |
+| Mutation testing | `ami-wire`, `ami-route`, `ami-link` |
+
+Measured throughput and latency from real hardware are a Phase 1 deliverable. Kizuna's design depends on them.
+
+## 16. Phases and gates
+
+| Phase | Builds | Gate to move on |
+| --- | --- | --- |
+| 0 | Repo, harness, spec, simulator skeleton | Every harness rule rejects its fixture |
+| 1 | Public API over the Reticulum-rs backend; TCP, UDP, LoRa; Linux daemon | Interop with reference Reticulum; real-radio measurements published |
+| 2 | Own wire implementation; Android bindings; Bluetooth; priority classes | Same interop suite passes without Reticulum-rs |
+| 3 | Group delivery, browser gateway, serial radio | Kizuna zone traffic runs over Ami in a field test |
+| 4 | iOS, security review | External review findings closed |
+
+## 17. Open decisions
+
+| Decision | Default | Decide by |
+| --- | --- | --- |
+| License | Apache-2.0 OR MIT dual license | Before first public commit |
+| Whether Reticulum-rs is used or Ami implements the wire protocol from Phase 1 | Use it if it passes the Phase 0 completeness check | Phase 0 |
+| Reticulum license review outcome | Reimplement only from public behavior | Before Phase 2 |
+| Spam control for announcements | Rate limits only | After Phase 1 field data |

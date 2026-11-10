@@ -1,0 +1,57 @@
+# Ami invariants. Each entry MUST name at least one test once Phase 0 ends;
+# `xtask check-trace` fails otherwise. Editing this file is a protected change.
+
+[[invariant]]
+id = "WIRE-1"
+text = "Parsing never panics and never allocates more than the interface maximum, for any input."
+tests = []
+
+[[invariant]]
+id = "WIRE-2"
+text = "Encoding a parsed packet reproduces the original bytes exactly."
+tests = []
+
+[[invariant]]
+id = "WIRE-3"
+text = "Packets with unknown flags, trailing bytes or oversize payloads are rejected."
+tests = []
+
+[[invariant]]
+id = "ID-1"
+text = "A node's destination address is identical on every interface."
+tests = []
+
+[[invariant]]
+id = "CRYPTO-1"
+text = "No payload marked encrypted is ever sent in plaintext, and no encrypted traffic is sent on an interface configured for amateur bands."
+tests = []
+
+[[invariant]]
+id = "RADIO-1"
+text = "No interface exceeds its configured duty cycle or dwell-time limit over any measurement window."
+tests = []
+
+[[invariant]]
+id = "RES-1"
+text = "Queues, path tables, caches and relay storage stay within configured limits under any input."
+tests = []
+
+[[invariant]]
+id = "PRIO-1"
+text = "Under load, higher priority classes are never starved by lower ones."
+tests = []
+
+[[invariant]]
+id = "API-1"
+text = "Payloads above max_payload are rejected, never silently split or truncated."
+tests = []
+
+[[invariant]]
+id = "API-2"
+text = "The real backends and the simulator pass the same API conformance vectors."
+tests = []
+
+[[invariant]]
+id = "COMPAT-1"
+text = "In compatibility mode, Ami interoperates with the pinned reference Reticulum version for announces, links and single-packet delivery."
+tests = []

@@ -1,0 +1,11 @@
+/target/
+**/*.rs.bk
+.env
+.env.*
+*.key
+*.pem
+*identity*.bin
+*wallet*.json
+.DS_Store
+/node_modules/
+/.harness-locked.bak
