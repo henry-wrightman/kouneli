@@ -1,0 +1,5 @@
+description = "`[replace]` swaps a registry crate for local code."
+expect = "`[replace]` swaps approved crates"
+
+[append]
+"Cargo.toml" = "\n[replace]\n\"leftpad:0.1.0\" = { path = \"../stubs/leftpad\" }\n"

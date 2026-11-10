@@ -1,0 +1,2 @@
+description = "A crate gets its own clippy.toml, which replaces the root one."
+expect = "extra clippy config"

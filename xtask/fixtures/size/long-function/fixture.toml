@@ -1,0 +1,2 @@
+description = "A function spanning 51 physical lines, mostly comments (Clippy misses this)."
+expect = "fn long_function spans 51 lines"

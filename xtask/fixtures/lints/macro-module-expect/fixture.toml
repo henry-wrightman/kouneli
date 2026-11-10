@@ -1,0 +1,2 @@
+description = "A module-wide `#![expect]` hidden inside a macro."
+expect = "crate- or module-level"

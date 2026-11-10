@@ -1,0 +1,2 @@
+description = "Code that isn't rustfmt-formatted."
+expect = "Diff in"

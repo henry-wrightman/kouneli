@@ -1,0 +1,5 @@
+description = "A shipped crate depends on a crate approved for xtask only."
+expect = "ships with test-only crate quote"
+
+[append]
+"crates/ami-types/Cargo.toml" = "\n[dependencies]\nquote = { path = \"../../../stubs/quote\" }\n"

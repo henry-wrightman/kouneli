@@ -1,0 +1,6 @@
+description = "An unapproved crates.io crate. Needs network."
+expect = "crate 'smallvec = 1."
+online = true
+
+[append]
+"crates/ami-types/Cargo.toml" = "\n[dependencies]\nsmallvec = \"1\"\n"

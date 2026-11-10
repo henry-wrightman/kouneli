@@ -1,0 +1,2 @@
+description = "A lint attribute whose name comes from a macro variable."
+expect = "macro variable"

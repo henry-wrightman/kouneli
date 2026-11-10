@@ -1,0 +1,7 @@
+description = "An invariant names a test that doesn't exist."
+expect = "not found: no `fn rejects_trailing_bytes`"
+
+[[replace]]
+file = "spec/invariants.toml"
+from = "tests = []"
+to = "tests = [\"ami-wire::parse::rejects_trailing_bytes\"]"

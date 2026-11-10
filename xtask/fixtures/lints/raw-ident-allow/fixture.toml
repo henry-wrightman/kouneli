@@ -1,0 +1,2 @@
+description = "An `#[r#allow]` without a reason (Clippy misses raw identifiers)."
+expect = "without a `reason`"

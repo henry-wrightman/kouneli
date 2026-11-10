@@ -1,0 +1,3 @@
+description = "With --require-tests, an invariant naming no tests."
+expect = "names no tests"
+require_tests = true

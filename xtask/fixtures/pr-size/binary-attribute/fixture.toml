@@ -1,0 +1,6 @@
+description = "`.gitattributes` marks files binary so their lines don't count."
+expect = "changed lines; PRs must stay within 5000"
+
+[[generate]]
+file = "docs/phase-0-checklist.md"
+lines = 5001

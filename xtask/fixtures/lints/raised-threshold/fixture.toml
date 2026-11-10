@@ -1,0 +1,7 @@
+description = "The function length threshold is raised."
+expect = "too-many-lines-threshold must be"
+
+[[replace]]
+file = "clippy.toml"
+from = "too-many-lines-threshold = 50"
+to = "too-many-lines-threshold = 80"

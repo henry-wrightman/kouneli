@@ -1,0 +1,2 @@
+description = "Clippy rejects `todo!`."
+expect = "#todo"

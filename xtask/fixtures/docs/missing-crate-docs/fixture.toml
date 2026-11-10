@@ -1,0 +1,2 @@
+description = "A crate root without `//!` documentation."
+expect = "crate ami-route has no `//!` crate documentation"

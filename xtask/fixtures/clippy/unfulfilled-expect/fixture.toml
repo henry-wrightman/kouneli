@@ -1,0 +1,2 @@
+description = "Clippy rejects an `#[expect]` that no longer applies."
+expect = "this lint expectation is unfulfilled"

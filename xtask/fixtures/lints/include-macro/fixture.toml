@@ -1,0 +1,2 @@
+description = "Source pulled in with `include!`."
+expect = "`include!` pulls in"

@@ -1,0 +1,2 @@
+description = "A failing unit test."
+expect = "test result: FAILED"

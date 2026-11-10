@@ -1,0 +1,2 @@
+description = "Clippy rejects an unbounded std channel."
+expect = "disallowed method `std::sync::mpsc::channel`"

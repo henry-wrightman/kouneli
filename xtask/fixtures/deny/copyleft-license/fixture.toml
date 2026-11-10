@@ -1,0 +1,10 @@
+description = "An approved crate under GPL-3.0."
+expect = "failed to satisfy license requirements"
+
+[append]
+"crates/ami-types/Cargo.toml" = "\n[dependencies]\ngplcrate = { path = \"../../../stubs/gplcrate\" }\n"
+
+[[replace]]
+file = "deny.toml"
+from = "    \"xtask\",\n"
+to = "    \"xtask\",\n    \"gplcrate\",\n"

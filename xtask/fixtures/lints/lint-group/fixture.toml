@@ -1,0 +1,2 @@
+description = "An `#[expect]` covering a whole lint group."
+expect = "covers a whole lint group"

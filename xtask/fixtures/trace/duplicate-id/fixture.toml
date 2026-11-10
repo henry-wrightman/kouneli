@@ -1,0 +1,7 @@
+description = "Two invariants share an id."
+expect = "duplicate invariant id WIRE-1"
+
+[[replace]]
+file = "spec/invariants.toml"
+from = "id = \"WIRE-2\""
+to = "id = \"WIRE-1\""

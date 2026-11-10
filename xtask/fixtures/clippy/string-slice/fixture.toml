@@ -1,0 +1,2 @@
+description = "Clippy rejects string slicing that can panic."
+expect = "#string_slice"

@@ -1,0 +1,7 @@
+description = "A banned channel constructor is dropped from clippy.toml."
+expect = "must ban `tokio::sync::mpsc::unbounded_channel`"
+
+[[replace]]
+file = "clippy.toml"
+from = "\"tokio::sync::mpsc::unbounded_channel\""
+to = "\"tokio::sync::mpsc::renamed\""

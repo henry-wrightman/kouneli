@@ -1,0 +1,2 @@
+description = "An `#[expect]` whose reason says nothing."
+expect = "reason is empty or too short"

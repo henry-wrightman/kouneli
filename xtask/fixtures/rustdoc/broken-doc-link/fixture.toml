@@ -1,0 +1,2 @@
+description = "A broken intra-doc link (rustdoc warnings are denied)."
+expect = "unresolved link"

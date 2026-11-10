@@ -1,0 +1,7 @@
+description = "A crate depends on the harness."
+expect = "nothing may depend on xtask"
+
+[[replace]]
+file = "crates/ami-core/Cargo.toml"
+from = "ami-iface.workspace = true\n"
+to = "ami-iface.workspace = true\nxtask = { path = \"../../xtask\" }\n"

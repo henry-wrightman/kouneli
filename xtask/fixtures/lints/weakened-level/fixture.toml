@@ -1,0 +1,7 @@
+description = "A denied Clippy lint is lowered to warn."
+expect = "`clippy::unwrap_used` must be deny or forbid"
+
+[[replace]]
+file = "Cargo.toml"
+from = "unwrap_used = \"deny\""
+to = "unwrap_used = \"warn\""

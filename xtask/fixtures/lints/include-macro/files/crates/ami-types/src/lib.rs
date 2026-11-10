@@ -1,0 +1,3 @@
+//! Fixture.
+
+include!("extra.txt");

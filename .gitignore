@@ -9,3 +9,4 @@
 .DS_Store
 /node_modules/
 /.harness-locked.bak
+__pycache__/

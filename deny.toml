@@ -98,6 +98,24 @@ allow = [
     "ami-sim",
     "ami-ffi",
     "amid",
+    "xtask",
+    # Approved by the human on 2026-11-10 for the harness. `xtask
+    # check-release-deps` reads the "xtask only" reason and rejects any shipped
+    # crate that reaches these.
+    { crate = "serde_json@1", reason = "xtask only: reads cargo metadata output" },
+    { crate = "serde_core@1", reason = "xtask only: required by serde_json and toml" },
+    { crate = "itoa@1", reason = "xtask only: required by serde_json" },
+    { crate = "zmij@1", reason = "xtask only: required by serde_json" },
+    { crate = "memchr@2", reason = "xtask only: required by serde_json" },
+    { crate = "toml@1", reason = "xtask only: reads manifests, invariants and fixture specs" },
+    { crate = "toml_parser@1", reason = "xtask only: required by toml" },
+    { crate = "toml_datetime@1", reason = "xtask only: required by toml" },
+    { crate = "serde_spanned@1", reason = "xtask only: required by toml" },
+    { crate = "winnow@1", reason = "xtask only: required by toml" },
+    { crate = "syn@2", reason = "xtask only: parses Rust source for size and lint checks" },
+    { crate = "proc-macro2@1", reason = "xtask only: source line numbers for syn" },
+    { crate = "quote@1", reason = "xtask only: required by syn" },
+    { crate = "unicode-ident@1", reason = "xtask only: required by syn and proc-macro2" },
 ]
 deny = []
 skip = []

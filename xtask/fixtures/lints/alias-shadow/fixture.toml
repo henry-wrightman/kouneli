@@ -1,0 +1,2 @@
+description = "An alias shadows `cargo clippy`, switching the lint step off."
+expect = "alias `clippy` is not allowed"

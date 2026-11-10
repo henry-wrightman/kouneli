@@ -1,0 +1,7 @@
+description = "A denied lint given a priority."
+expect = "sets a priority"
+
+[[replace]]
+file = "Cargo.toml"
+from = "unwrap_used = \"deny\""
+to = "unwrap_used = { level = \"deny\", priority = -1 }"

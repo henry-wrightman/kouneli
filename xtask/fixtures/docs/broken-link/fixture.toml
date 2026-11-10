@@ -1,0 +1,5 @@
+description = "A Markdown link to a file that doesn't exist."
+expect = "broken link `docs/no-such-plan.md`"
+
+[append]
+"README.md" = "\nSee [the plan](docs/no-such-plan.md).\n"

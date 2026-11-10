@@ -1,0 +1,2 @@
+description = "`.cargo/config.toml` caps lint levels through rustflags."
+expect = "may only set [alias]; found `build`"

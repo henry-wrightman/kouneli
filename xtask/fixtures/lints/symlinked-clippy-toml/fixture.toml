@@ -1,0 +1,6 @@
+description = "A crate clippy.toml added as a symlink, which the walker can't see."
+expect = "symbolic link"
+
+[[symlink]]
+link = "crates/ami-types/clippy.toml"
+target = "../../docs/lenient.toml"

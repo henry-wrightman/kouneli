@@ -1,0 +1,2 @@
+description = "Clippy rejects slice indexing that can panic."
+expect = "#indexing_slicing"

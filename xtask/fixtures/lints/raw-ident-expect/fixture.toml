@@ -1,0 +1,2 @@
+description = "A crate-level `#![r#expect]` written with a raw identifier."
+expect = "crate- or module-level"
