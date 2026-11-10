@@ -1,0 +1,36 @@
+# Code owners (Phase 0 checklist item 1). Reviews are required only once
+# branch protection turns on "Require review from Code Owners".
+#
+# This mirrors the agent guide: protected paths and the harness are human-only,
+# and the core crates need a human merge after review. Docs, `ami-sim` and
+# coverage-only tests are left unowned so agents may merge them after CI.
+
+# Protected paths (hard rule 1).
+/spec/                  @henry-wrightman
+/AGENTS.md              @henry-wrightman
+/CLAUDE.md              @henry-wrightman
+/.claude/               @henry-wrightman
+/.harness-locked        @henry-wrightman
+
+# The harness: protected after the lock, and what a PR could use to weaken its own checks.
+/xtask/                 @henry-wrightman
+/.github/               @henry-wrightman
+/deny.toml              @henry-wrightman
+/clippy.toml            @henry-wrightman
+/rust-toolchain.toml    @henry-wrightman
+/justfile               @henry-wrightman
+/.cargo/                @henry-wrightman
+/Cargo.toml             @henry-wrightman
+/Cargo.lock             @henry-wrightman
+/.gitleaks*             @henry-wrightman
+
+# Crates that need a human merge (autonomy table).
+/crates/ami-types/      @henry-wrightman
+/crates/ami-crypto/     @henry-wrightman
+/crates/ami-wire/       @henry-wrightman
+/crates/ami-route/      @henry-wrightman
+/crates/ami-link/       @henry-wrightman
+/crates/ami-iface/      @henry-wrightman
+/crates/ami-core/       @henry-wrightman
+/crates/ami-ffi/        @henry-wrightman
+/crates/amid/           @henry-wrightman
