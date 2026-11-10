@@ -7,6 +7,7 @@ protected once the human creates `.harness-locked` at the end of Phase 0.
 """
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -14,7 +15,7 @@ ALWAYS = ["spec/", "AGENTS.md", "CLAUDE.md", ".claude/", ".harness-locked"]
 AFTER_LOCK = ["xtask/", ".github/", "deny.toml", "clippy.toml", "rust-toolchain.toml"]
 SECRET_SUFFIXES = (".key", ".pem")
 SECRET_MARKERS = ("wallet", "validator_key", "identity.bin")
-
+WORKTREE_PREFIX = re.compile(r"^\.claude/worktrees/[^/]+/")
 
 def block(message: str) -> None:
     print(message, file=sys.stderr)
@@ -61,8 +62,16 @@ def main() -> None:
     except ValueError:
         sys.exit(0)  # outside this project; not ours to police
 
+    # Worktrees live under .claude/worktrees/<name>/; judge their files
+    # relative to the worktree's own root, not the main checkout.
+    tree_root = root
+    match = WORKTREE_PREFIX.match(rel)
+    if match:
+        tree_root = root / match.group(0)
+        rel = rel[match.end():]
+
     protected = list(ALWAYS)
-    if (root / ".harness-locked").exists():
+    if (root / ".harness-locked").exists() or (tree_root / ".harness-locked").exists():
         protected += AFTER_LOCK
 
     if is_secret(rel):
