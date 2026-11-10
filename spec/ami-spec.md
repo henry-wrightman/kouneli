@@ -56,7 +56,7 @@ Status: draft for Phase 0. Values marked *provisional* must be confirmed by meas
 | --- | --- | --- | --- |
 | `ami-types` | Identity hashes, destinations, priority classes, limits, errors | none | 1,500 |
 | `ami-crypto` | Wrappers over reviewed crypto libraries | types | 1,200 |
-| `ami-wire` | Packet encoding and strict parsing for each mode | types, crypto | 2,500 |
+| `ami-wire` | Packet encoding, strict parsing, packet hashes, and announce signing and verification for each mode | types, crypto | 2,500 |
 | `ami-route` | Announces, path tables, bandwidth budgets | types, wire | 3,000 |
 | `ami-link` | Encrypted sessions, delivery, chunked transfer | types, crypto, wire | 3,000 |
 | `ami-iface` | Interface drivers: TCP, UDP, RNode serial or Bluetooth | types, wire | 3,000 |
@@ -132,10 +132,15 @@ Encryption is allowed on ISM bands. Amateur bands generally forbid it, so Ami MU
 ## 8. Routing
 
 - Nodes broadcast signed announcements of their destinations and public keys.
+- `ami-wire` verifies each announcement before it reaches `ami-route`. The packet's destination field MUST equal the address derived (§5) from the public keys and name hash in the announcement, and the signature MUST be valid. The binding check runs first because it is cheaper.
+- `ami-route` takes announcements only as a verified type that `ami-wire` constructs after both checks pass. `ami-wire` also signs the node's own announcements and exposes the packet hash of each parsed packet, so `ami-route` needs no crypto dependency.
+- Link proofs that a transport node relays are verified the same way before they change link-table state (*verify* against the protocol).
+- Before verification, announcements MUST pass a per-interface limit and a node-wide limit on signature verifications. Neither limit keeps state derived from the announcement's contents. A packet whose hash matches an announcement already verified MAY be dropped before verification. Per-identity and per-destination limits (§13) apply only after verification.
+- Verification proves only that the key holder created the announcement. Hops and transport ID are unsigned, and announcements for a destination that are older than the newest one seen are dropped (*verify*).
 - Transport nodes keep path tables built from announcements, with hop limits (maximum 128) and expiry.
 - Announcements use a capped share of each interface's bandwidth (Reticulum uses about 2%; *provisional*).
 - Path tables, announce caches and pending-path requests are bounded, with eviction by age and priority.
-- Unknown or malformed announcements are dropped and lower the sender's score.
+- Unknown, malformed or unverified announcements are dropped and lower the score of the interface they arrived on.
 
 ## 9. Links and encryption
 

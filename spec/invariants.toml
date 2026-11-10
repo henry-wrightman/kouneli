@@ -37,6 +37,11 @@ text = "Queues, path tables, caches and relay storage stay within configured lim
 tests = []
 
 [[invariant]]
+id = "ROUTE-1"
+text = "An announce that has not passed destination-binding and signature verification never creates or changes state kept per destination or identity: path tables, announce caches, known public keys or rate limits. A valid announce is accepted."
+tests = []
+
+[[invariant]]
 id = "PRIO-1"
 text = "Under load, higher priority classes are never starved by lower ones."
 tests = []
