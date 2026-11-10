@@ -46,7 +46,26 @@ allow = [
     "Unicode-3.0",
 ]
 confidence-threshold = 0.93
-exceptions = []
+# MPL-2.0 is file-level copyleft, so it is allowed only for these named crates
+# (approved by the human, 2026-11-09): UniFFI for `ami-ffi` (spec §3) and
+# serialport for the RNode serial driver in `ami-iface`. Each crate still needs
+# its own entry in `[bans] allow` before it can be used.
+exceptions = [
+    { crate = "uniffi", allow = ["MPL-2.0"] },
+    { crate = "uniffi_bindgen", allow = ["MPL-2.0"] },
+    { crate = "uniffi_build", allow = ["MPL-2.0"] },
+    { crate = "uniffi_core", allow = ["MPL-2.0"] },
+    { crate = "uniffi_internal_macros", allow = ["MPL-2.0"] },
+    { crate = "uniffi_macros", allow = ["MPL-2.0"] },
+    { crate = "uniffi_meta", allow = ["MPL-2.0"] },
+    { crate = "uniffi_pipeline", allow = ["MPL-2.0"] },
+    { crate = "uniffi_udl", allow = ["MPL-2.0"] },
+    { crate = "serialport", allow = ["MPL-2.0"] },
+]
+# The exceptions above are recorded before their crates are added, so they
+# are unused for now. An unused exception admits nothing: the crate is still
+# blocked by `[bans] allow` until a human approves it there.
+unused-license-exception = "allow"
 unused-allowed-license = "allow"
 
 [licenses.private]
