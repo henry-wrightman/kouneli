@@ -1,0 +1,25 @@
+# Clippy settings (Phase 0 checklist item 5). The lints themselves are turned
+# on in `[workspace.lints]` in the root Cargo.toml.
+
+# Functions stay under 50 lines (agent guide, hard rule 8).
+too-many-lines-threshold = 50
+
+# Tests may unwrap, expect, panic and index; the ban is for input paths.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
+
+# No unbounded queues on network paths (spec §2 "Bound everything").
+# Entries for crates that aren't dependencies yet are inert until the crate is
+# added. A wrong path is only a warning, so each entry needs a fixture that
+# calls it (Phase 0 item 8).
+disallowed-methods = [
+    { path = "std::sync::mpsc::channel", reason = "unbounded; use std::sync::mpsc::sync_channel with a stated capacity" },
+    { path = "tokio::sync::mpsc::unbounded_channel", reason = "unbounded; use tokio::sync::mpsc::channel with a stated capacity" },
+    { path = "futures_channel::mpsc::unbounded", reason = "unbounded; use futures_channel::mpsc::channel with a stated capacity" },
+    { path = "futures::channel::mpsc::unbounded", reason = "unbounded; use futures::channel::mpsc::channel with a stated capacity" },
+    { path = "crossbeam_channel::unbounded", reason = "unbounded; use crossbeam_channel::bounded" },
+    { path = "flume::unbounded", reason = "unbounded; use flume::bounded" },
+    { path = "async_channel::unbounded", reason = "unbounded; use async_channel::bounded" },
+]

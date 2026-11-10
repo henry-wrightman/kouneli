@@ -19,3 +19,32 @@ ami-route = { path = "crates/ami-route" }
 ami-link = { path = "crates/ami-link" }
 ami-iface = { path = "crates/ami-iface" }
 ami-core = { path = "crates/ami-core" }
+
+# Phase 0 checklist item 5. Every crate opts in with `[lints] workspace = true`.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unfulfilled_lint_expectations = "deny"
+
+[workspace.lints.clippy]
+# No panics on input paths (agent guide, hard rule 3).
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+indexing_slicing = "deny"
+string_slice = "deny"
+# Checked or explicit arithmetic and conversions only.
+arithmetic_side_effects = "deny"
+as_conversions = "deny"
+dbg_macro = "deny"
+# Every exception is an `#[expect]` with a reason, so it fails once it is no
+# longer needed (see `unfulfilled_lint_expectations` above).
+allow_attributes_without_reason = "deny"
+allow_attributes = "deny"
+# Pedantic lint, off by default; clippy.toml sets the 50-line threshold.
+too_many_lines = "deny"
+# Default level is warn; clippy.toml lists the banned unbounded channels.
+disallowed_methods = "deny"
+disallowed_types = "deny"

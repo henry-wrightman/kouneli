@@ -10,3 +10,6 @@ publish.workspace = true
 [dependencies]
 ami-types.workspace = true
 ami-wire.workspace = true
+
+[lints]
+workspace = true

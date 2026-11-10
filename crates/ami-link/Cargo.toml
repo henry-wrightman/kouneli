@@ -11,3 +11,6 @@ publish.workspace = true
 ami-types.workspace = true
 ami-crypto.workspace = true
 ami-wire.workspace = true
+
+[lints]
+workspace = true
