@@ -56,15 +56,6 @@ dependencies = [
 [[package]]
 name = "ami-sim"
 version = "0.0.0"
-dependencies = [
- "ami-core",
- "ami-crypto",
- "ami-iface",
- "ami-link",
- "ami-route",
- "ami-types",
- "ami-wire",
-]
 
 [[package]]
 name = "ami-types"

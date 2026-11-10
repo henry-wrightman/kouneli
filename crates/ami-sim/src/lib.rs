@@ -5,18 +5,24 @@
 //! randomness comes from a [`SimRng`] seeded by the test, so the same seed and
 //! inputs always give the same results.
 //!
-//! A [`Link`] is one direction of a point-to-point link. It models Bernoulli
-//! loss, a fixed delay plus uniform jitter, LoRa time-on-air ([`LoraParams`])
-//! and an optional duty-cycle limit ([`DutyCycleLimiter`]). Every queue has a
-//! stated capacity and reports what it drops (spec §2).
+//! A [`Radio`] is one interface's half-duplex transceiver: LoRa time-on-air
+//! ([`LoraParams`]), a bounded transmit queue and an optional duty-cycle limit
+//! ([`DutyCycleLimiter`]) shared by every peer it talks to. A [`Channel`] is
+//! one direction between two radios, with Bernoulli loss and a fixed delay
+//! plus uniform jitter. A [`Link`] bundles a channel with a transmitter of its
+//! own for simple point-to-point cases. Every queue has a stated capacity and
+//! reports what it drops (spec §2), and simulated time never goes backwards.
 
+mod channel;
 mod clock;
 mod config;
 mod duty;
 mod link;
 mod lora;
+mod radio;
 mod rng;
 
+pub use channel::{Channel, ChannelConfig};
 pub use clock::{ClockError, SimClock, SimInstant};
 pub use config::{ConfigError, MAX_DUTY_HISTORY, MAX_LINK_CAPACITY};
 pub use duty::{DutyCycleError, DutyCycleLimit, DutyCycleLimiter};
@@ -25,4 +31,5 @@ pub use lora::{
     Bandwidth, CodingRate, HeaderMode, LoraError, LoraParams, LowDataRateOptimize,
     MAX_LORA_PAYLOAD, SpreadingFactor,
 };
+pub use radio::{Radio, RadioConfig, RadioStats};
 pub use rng::{Ppm, SimRng};

@@ -128,7 +128,7 @@ fn random_traffic(window: Duration) -> (Vec<(SimInstant, SimInstant)>, u64) {
             Err(SendError::DutyCycle(DutyCycleError::Exceeded)) => {}
             other => panic!("unexpected {other:?}"),
         }
-        while l.poll(now).is_some() {}
+        while l.poll(now).unwrap().is_some() {}
     }
     (on_air, l.stats().duty_cycle_refused)
 }
@@ -232,7 +232,7 @@ fn radio_1_holds_when_frames_are_long_compared_to_the_window() {
         {
             on_air.push((tx_start, tx_end));
         }
-        while l.poll(now).is_some() {}
+        while l.poll(now).unwrap().is_some() {}
     }
     assert!(l.stats().duty_cycle_refused > 0 && on_air.len() > 100);
     for (_, end) in &on_air {
