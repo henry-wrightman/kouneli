@@ -1,6 +1,6 @@
 # ADR 0001: Start compatible with Reticulum, behind a replaceable backend
 
-Status: accepted (2026-11-10)
+Status: accepted (2026-11-10). Partly superseded by ADR 0002: Phase 1 does not use Reticulum-rs, and the license review moves to before Phase 1.
 
 ## Context
 

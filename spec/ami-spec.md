@@ -44,8 +44,8 @@ Status: draft for Phase 0. Values marked *provisional* must be confirmed by meas
           backend trait (internal, replaceable)
      ┌──────────────┬────┴─────────┬─────────────┐
      │ reticulum    │ native       │ simulator   │
-     │ compat (via  │ (Ami's own,  │ (tests,     │
-     │ Reticulum-rs)│ later)       │ link models)│
+     │ compat (Ami's│ (extensions, │ (tests,     │
+     │ own code)    │ later)       │ link models)│
      └──────────────┴──────────────┴─────────────┘
           interfaces: TCP, UDP, LoRa (RNode), …
 ```
@@ -67,20 +67,19 @@ Status: draft for Phase 0. Values marked *provisional* must be confirmed by meas
 
 ## 4. Compatibility and backends
 
-Ami starts as a stable API over an existing Reticulum implementation and can replace its internals later.
+Ami implements Reticulum's wire protocol itself, behind a stable API. Its internals stay replaceable, and it may add its own extensions later (§11). Ami does not use Reticulum-rs as a backend or dependency (ADR 0002).
 
 | Phase | Backend | Purpose |
 | --- | --- | --- |
-| 0–1 | `reticulum` backend using Reticulum-rs (MIT), pinned to one version | Prove the network works with existing radios and nodes |
-| 2+ | Ami's own implementation of the same wire protocol | Remove the dependency while keeping compatibility |
+| 1+ | `reticulum` backend: Ami's own implementation of Reticulum's wire protocol | Work with existing radios and nodes without depending on another implementation |
 | Later, if needed | `native` mode with Ami's own extensions | Only where Kizuna needs something the protocol can't carry |
 
 Rules:
 
 - The backend MUST sit behind an internal trait. No backend type appears in the public API.
 - Compatibility mode is pinned to a named Reticulum protocol version and tested against the reference implementation.
-- Ami MUST NOT copy code or documentation text from the reference Reticulum implementation, whose license adds clauses beyond standard open source. Reimplement from observed behavior and public descriptions, and get the license question reviewed before Phase 2.
-- Before Phase 1, confirm that Reticulum-rs is complete enough for links, announces and LoRa interfaces. If it isn't, implement those parts in `ami-wire` and `ami-link` directly.
+- Ami MUST NOT copy code or documentation text from the reference Reticulum implementation, whose license adds clauses beyond standard open source. Reimplement from observed behavior and public descriptions, and get the license question reviewed before Phase 1.
+- Reticulum-rs describes itself as a port of the reference implementation, so it is treated as possibly derived from it. Ami MUST NOT copy or adapt its code or documentation text unless the license review allows it. Ami MAY run it as a separate program to observe behavior, for example as an extra interop peer, but MUST NOT add it as a Cargo dependency.
 
 ## 5. Identity and addressing
 
@@ -223,8 +222,8 @@ Measured throughput and latency from real hardware are a Phase 1 deliverable. Ki
 | Phase | Builds | Gate to move on |
 | --- | --- | --- |
 | 0 | Repo, harness, spec, simulator skeleton | Every harness rule rejects its fixture |
-| 1 | Public API over the Reticulum-rs backend; TCP, UDP, LoRa; Linux daemon | Interop with reference Reticulum; real-radio measurements published |
-| 2 | Own wire implementation; Android bindings; Bluetooth; priority classes | Same interop suite passes without Reticulum-rs |
+| 1 | Public API over Ami's own Reticulum-compatible backend; TCP, UDP, LoRa (RNode); Linux daemon | Interop with reference Reticulum; real-radio measurements published |
+| 2 | Android bindings; Bluetooth; priority classes | Phase 1 interop suite passes on Android and over Bluetooth; PRIO-1 tests pass |
 | 3 | Group delivery, browser gateway, serial radio | Kizuna zone traffic runs over Ami in a field test |
 | 4 | iOS, security review | External review findings closed |
 
@@ -233,6 +232,5 @@ Measured throughput and latency from real hardware are a Phase 1 deliverable. Ki
 | Decision | Default | Decide by |
 | --- | --- | --- |
 | License | Apache-2.0 OR MIT dual license | Before first public commit |
-| Whether Reticulum-rs is used or Ami implements the wire protocol from Phase 1 | Use it if it passes the Phase 0 completeness check | Phase 0 |
-| Reticulum license review outcome | Reimplement only from public behavior | Before Phase 2 |
+| Reticulum license review outcome | Reimplement only from public behavior | Before Phase 1 |
 | Spam control for announcements | Rate limits only | After Phase 1 field data |
