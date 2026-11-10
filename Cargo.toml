@@ -1,0 +1,21 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.97.1"
+# Spec §17 default; the license decision is still open.
+license = "Apache-2.0 OR MIT"
+# Nothing is published until a human decides to (agent guide, hard rule 7).
+publish = false
+
+[workspace.dependencies]
+ami-types = { path = "crates/ami-types" }
+ami-crypto = { path = "crates/ami-crypto" }
+ami-wire = { path = "crates/ami-wire" }
+ami-route = { path = "crates/ami-route" }
+ami-link = { path = "crates/ami-link" }
+ami-iface = { path = "crates/ami-iface" }
+ami-core = { path = "crates/ami-core" }

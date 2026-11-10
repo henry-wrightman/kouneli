@@ -1,0 +1,16 @@
+[package]
+name = "ami-core"
+description = "Ami public API, wiring and backend trait"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ami-types.workspace = true
+ami-crypto.workspace = true
+ami-wire.workspace = true
+ami-route.workspace = true
+ami-link.workspace = true
+ami-iface.workspace = true
