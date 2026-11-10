@@ -164,7 +164,7 @@ Delivery receipts are signed by the recipient, so senders and applications can p
 
 These are versioned and negotiated per peer. A peer that doesn't support them still interoperates in compatibility mode.
 
-- **Priority classes:** `control`, `consensus`, `payment`, `sync`, `bulk`. Higher classes are sent first and keep reserved capacity under load.
+- **Priority classes:** `control`, `consensus`, `payment`, `sync`, `bulk`, from highest to lowest. Higher classes are sent first and keep reserved capacity under load.
 - **Group delivery:** efficient delivery to a fixed, signed membership list, such as a Kizuna zone's validators, without flooding the whole mesh. On LoRa, evaluate deterministic transmit slots per member, which kept a 4-node consensus group collision-free at SF10 in Kagai et al. 2026 (about 1.44 s per slot for 120-byte packets).
 - **Frame-sized messages:** on LoRa, losses rise sharply above about 124 bytes per frame (as cited in that paper). Ami reports the largest single-frame payload per interface so applications can keep frequent messages within one frame.
 - **Link quality reports:** recent loss, latency and capacity per peer, exposed to applications.
@@ -184,12 +184,24 @@ pub trait Network: Send + Sync {
     fn subscribe(&self, aspect: &Aspect) -> Inbound; // bounded stream
     fn link_quality(&self, peer: &IdentityHash) -> Option<LinkQuality>;
 }
+
+#[non_exhaustive]
+pub enum SendError {
+    PayloadTooLarge { max: usize }, // above max_payload; ask for chunked transfer
+    NoPath,                         // no known path to the destination yet
+    QueueFull { class: Priority },  // the outbound queue for this class is full
+    RateLimited,                    // a §13 rate limit applies
+    NotPermitted,                   // no allowed interface can carry it (§7, §13)
+    Closed,                         // the node is shutting down
+}
 ```
 
 Rules:
 
-- `payload` above `max_payload` is rejected, never silently split. Applications ask for chunked transfer explicitly.
-- Every inbound stream is bounded. When full, the oldest lowest-priority messages are dropped and counted.
+- `payload` above `max_payload` is rejected with `SendError::PayloadTooLarge`, never silently split. Applications ask for chunked transfer explicitly.
+- Every inbound stream is bounded. Its capacity comes from node configuration: a default per stream, optional overrides per aspect, and a total in bytes across all streams.
+- When a stream is full, the message to drop is chosen from the queued messages and the arriving one: the lowest priority class present, and within that class the oldest. Every drop is counted. A lower class never displaces a higher one.
+- A stream yields higher classes first and, within a class, messages in the order they arrived at this node. No other order is guaranteed: not across classes, not across senders, and not the order a sender sent in.
 - The API is identical in the real backends and the simulator.
 - Conformance test vectors for this API live in `spec/vectors/` and are shared with Kizuna.
 
