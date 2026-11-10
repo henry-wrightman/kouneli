@@ -241,7 +241,7 @@ Measured throughput and latency from real hardware are a Phase 1 deliverable. Ki
 | 0 | Repo, harness, spec, simulator skeleton | Every harness rule rejects its fixture |
 | 1 | Public API over Ami's own Reticulum-compatible backend; TCP, UDP, LoRa (RNode); Linux daemon | Interop with reference Reticulum; real-radio measurements published |
 | 2 | Android bindings; Bluetooth; priority classes | Phase 1 interop suite passes on Android and over Bluetooth; PRIO-1 tests pass |
-| 3 | Group delivery, browser gateway, serial radio | Kizuna zone traffic runs over Ami in a field test |
+| 3 | Group delivery, store-and-forward, browser gateway, serial radio | Kizuna zone traffic runs over Ami in a field test, including delivery to a node that was out of range |
 | 4 | iOS, security review | External review findings closed |
 
 ## 17. Open decisions
