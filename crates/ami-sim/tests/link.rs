@@ -35,7 +35,7 @@ fn loss_rate_within_tolerance() {
     for _ in 0..100_000 {
         match l.send(clock.now(), vec![0; 8]).unwrap() {
             SendOutcome::Lost { .. } => lost += 1,
-            SendOutcome::Scheduled { .. } => assert!(l.poll(clock.now()).is_some()),
+            SendOutcome::Scheduled { .. } => assert!(l.poll(clock.now()).unwrap().is_some()),
         }
         clock.advance(Duration::from_millis(1)).unwrap();
     }
@@ -56,13 +56,13 @@ fn loss_extremes() {
             never.send(now, vec![1]),
             Ok(SendOutcome::Scheduled { .. })
         ));
-        assert!(never.poll(now).is_some());
+        assert!(never.poll(now).unwrap().is_some());
         assert!(matches!(
             always.send(now, vec![1]),
             Ok(SendOutcome::Lost { .. })
         ));
     }
-    assert_eq!(always.poll(at_ms(1_000)), None);
+    assert_eq!(always.poll(at_ms(1_000)).unwrap(), None);
     assert_eq!(always.in_flight(), 0);
 }
 
@@ -73,17 +73,18 @@ fn delay_stays_within_base_plus_jitter() {
     config.jitter = Duration::from_millis(20);
     let mut l = link(config, 4);
     let (mut min, mut max) = (Duration::MAX, Duration::ZERO);
-    for ms in 0..10_000 {
+    // Sends are 100 ms apart, so each poll comes before the next send.
+    for step in 0..10_000 {
         let Ok(SendOutcome::Scheduled {
             tx_end, deliver_at, ..
-        }) = l.send(at_ms(ms), vec![0])
+        }) = l.send(at_ms(step * 100), vec![0])
         else {
             panic!("expected a scheduled frame");
         };
         let delay = deliver_at.checked_duration_since(tx_end).unwrap();
         min = min.min(delay);
         max = max.max(delay);
-        assert!(l.poll(deliver_at).is_some());
+        assert!(l.poll(deliver_at).unwrap().is_some());
     }
     assert!(min >= Duration::from_millis(50) && max <= Duration::from_millis(70));
     assert!(min < Duration::from_millis(51) && max > Duration::from_millis(69));
@@ -115,7 +116,7 @@ fn queue_is_bounded_and_reports_drops() {
     assert_eq!(l.send(at_ms(0), vec![0]), Err(SendError::QueueFull));
     assert_eq!(l.in_flight(), 4);
     assert_eq!(l.stats().queue_full, 2);
-    assert!(l.poll(at_ms(0)).is_some());
+    assert!(l.poll(at_ms(0)).unwrap().is_some());
     assert!(l.send(at_ms(0), vec![0]).is_ok());
     assert_eq!(l.in_flight(), 4);
 }
@@ -126,24 +127,24 @@ fn delivers_on_time_and_not_early() {
     config.base_delay = Duration::from_millis(10);
     let mut l = link(config, 0);
     l.send(at_ms(0), vec![1]).unwrap();
+    assert_eq!(l.poll(at_ms(9)).unwrap(), None);
     l.send(at_ms(20), vec![2]).unwrap();
     assert_eq!(l.next_delivery_at(), Some(at_ms(10)));
-    assert_eq!(l.poll(at_ms(9)), None);
     assert_eq!(
-        l.poll(at_ms(40)),
+        l.poll(at_ms(40)).unwrap(),
         Some(Delivery {
             at: at_ms(10),
             frame: vec![1]
         })
     );
     assert_eq!(
-        l.poll(at_ms(40)),
+        l.poll(at_ms(40)).unwrap(),
         Some(Delivery {
             at: at_ms(30),
             frame: vec![2]
         })
     );
-    assert_eq!(l.poll(at_ms(40)), None);
+    assert_eq!(l.poll(at_ms(40)).unwrap(), None);
     assert_eq!(l.stats().delivered, 2);
 }
 
@@ -156,7 +157,7 @@ fn jitter_reorders_but_poll_returns_earliest_first() {
         l.send(at_ms(u64::from(i)), vec![i]).unwrap();
     }
     let mut arrivals = Vec::new();
-    while let Some(d) = l.poll(at_ms(1_000)) {
+    while let Some(d) = l.poll(at_ms(1_000)).unwrap() {
         arrivals.push(d);
     }
     assert_eq!(arrivals.len(), 50);
@@ -233,7 +234,7 @@ fn run_scenario(seed: u64) -> (Vec<Result<SendOutcome, SendError>>, Vec<Delivery
     for (step, len) in (0..2_000_u64).zip((0..200_usize).cycle()) {
         let now = at_ms(step.saturating_mul(30));
         outcomes.push(l.send(now, vec![0; len]));
-        while let Some(d) = l.poll(now) {
+        while let Some(d) = l.poll(now).unwrap() {
             delivered.push(d);
         }
     }
@@ -271,14 +272,21 @@ fn lost_frames_still_hold_queue_space_while_on_the_air() {
 
 #[test]
 fn time_overflow_changes_nothing() {
-    let mut config = LinkConfig::new(4, 8);
-    config.base_delay = Duration::from_secs(10);
+    // Near the end of time a long frame's delivery overflows and a short
+    // one's doesn't. Time can't go back, so both are sent at the same instant.
+    let mut config = LinkConfig::new(4, 255);
+    config.lora = Some(sf7());
+    config.base_delay = Duration::from_millis(900);
+    config.jitter = Duration::from_millis(50);
+    config.loss = Ppm::new(500_000).unwrap();
     let mut l = link(config, 3);
     let near_end = SimInstant::from_start(Duration::MAX.saturating_sub(Duration::from_secs(1)));
-    assert_eq!(l.send(near_end, vec![0]), Err(SendError::TimeOverflow));
+    assert_eq!(l.send(near_end, vec![0; 255]), Err(SendError::TimeOverflow));
     assert_eq!(l.busy_until(), SimInstant::ZERO);
     assert_eq!(l.in_flight(), 0);
     // The RNG did not draw: the next frame matches a fresh link's.
     let mut fresh = link(config, 3);
-    assert_eq!(l.send(at_ms(0), vec![0]), fresh.send(at_ms(0), vec![0]));
+    let short = l.send(near_end, vec![0; 1]);
+    assert!(short.is_ok());
+    assert_eq!(short, fresh.send(near_end, vec![0; 1]));
 }
