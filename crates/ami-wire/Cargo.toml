@@ -10,3 +10,6 @@ publish.workspace = true
 [dependencies]
 ami-types.workspace = true
 ami-crypto.workspace = true
+
+[lints]
+workspace = true
