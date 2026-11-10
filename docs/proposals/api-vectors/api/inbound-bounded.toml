@@ -1,11 +1,11 @@
 format = 1
 spec = ["§11", "§12"]
-invariants = ["RES-1"]
-description = "A full inbound stream drops its oldest lowest-priority message and counts the drop."
+invariants = ["RES-1", "PRIO-1"]
+description = "Inbound streams are bounded, drop the lowest class first and the oldest within it, never let a lower class displace a higher one, and yield higher classes first."
 
 [[case]]
 name = "below_capacity_nothing_is_dropped"
-description = "Messages that fit are all kept."
+description = "Messages that fit are all kept, and the higher class is yielded first."
 nodes = ["a", "b"]
 inbound_capacity = 3
 
@@ -24,6 +24,9 @@ payload = { len = 8, byte = 0x01 }
 expect = "ok"
 
 [[case.step]]
+op = "settle"
+
+[[case.step]]
 op = "send"
 from = "a"
 to = "b"
@@ -39,7 +42,7 @@ op = "settle"
 op = "expect_inbound"
 node = "b"
 aspect = "vectors.inbound"
-payloads = [{ len = 8, byte = 0x01 }, { len = 8, byte = 0x02 }]
+payloads = [{ len = 8, byte = 0x02 }, { len = 8, byte = 0x01 }]
 dropped = 0
 
 [[case]]
@@ -105,5 +108,167 @@ op = "settle"
 op = "expect_inbound"
 node = "b"
 aspect = "vectors.inbound"
-payloads = [{ len = 8, byte = 0x12 }, { len = 8, byte = 0x13 }, { len = 8, byte = 0x14 }]
+payloads = [{ len = 8, byte = 0x14 }, { len = 8, byte = 0x12 }, { len = 8, byte = 0x13 }]
 dropped = 1
+
+[[case]]
+name = "arriving_message_of_the_lowest_class_drops_itself"
+description = "When everything queued outranks the arriving message, the arriving message is the one dropped."
+nodes = ["a", "b"]
+inbound_capacity = 2
+
+[[case.step]]
+op = "subscribe"
+node = "b"
+aspect = "vectors.inbound"
+
+[[case.step]]
+op = "send"
+from = "a"
+to = "b"
+aspect = "vectors.inbound"
+class = "payment"
+payload = { len = 8, byte = 0x31 }
+expect = "ok"
+
+[[case.step]]
+op = "settle"
+
+[[case.step]]
+op = "send"
+from = "a"
+to = "b"
+aspect = "vectors.inbound"
+class = "sync"
+payload = { len = 8, byte = 0x32 }
+expect = "ok"
+
+[[case.step]]
+op = "settle"
+
+[[case.step]]
+op = "send"
+from = "a"
+to = "b"
+aspect = "vectors.inbound"
+class = "bulk"
+payload = { len = 8, byte = 0x33 }
+expect = "ok"
+
+[[case.step]]
+op = "settle"
+
+[[case.step]]
+op = "expect_inbound"
+node = "b"
+aspect = "vectors.inbound"
+payloads = [{ len = 8, byte = 0x31 }, { len = 8, byte = 0x32 }]
+dropped = 1
+
+[[case]]
+name = "arriving_message_tied_with_lowest_class_drops_the_oldest"
+description = "When the arriving message shares the lowest class with queued ones, the oldest of that class is dropped, so newer data wins."
+nodes = ["a", "b"]
+inbound_capacity = 2
+
+[[case.step]]
+op = "subscribe"
+node = "b"
+aspect = "vectors.inbound"
+
+[[case.step]]
+op = "send"
+from = "a"
+to = "b"
+aspect = "vectors.inbound"
+class = "bulk"
+payload = { len = 8, byte = 0x41 }
+expect = "ok"
+
+[[case.step]]
+op = "settle"
+
+[[case.step]]
+op = "send"
+from = "a"
+to = "b"
+aspect = "vectors.inbound"
+class = "payment"
+payload = { len = 8, byte = 0x42 }
+expect = "ok"
+
+[[case.step]]
+op = "settle"
+
+[[case.step]]
+op = "send"
+from = "a"
+to = "b"
+aspect = "vectors.inbound"
+class = "bulk"
+payload = { len = 8, byte = 0x43 }
+expect = "ok"
+
+[[case.step]]
+op = "settle"
+
+[[case.step]]
+op = "expect_inbound"
+node = "b"
+aspect = "vectors.inbound"
+payloads = [{ len = 8, byte = 0x42 }, { len = 8, byte = 0x43 }]
+dropped = 1
+
+[[case]]
+name = "same_class_is_yielded_in_arrival_order"
+description = "Within one class the stream keeps arrival order; a higher class still comes first."
+nodes = ["a", "b"]
+inbound_capacity = 3
+
+[[case.step]]
+op = "subscribe"
+node = "b"
+aspect = "vectors.inbound"
+
+[[case.step]]
+op = "send"
+from = "a"
+to = "b"
+aspect = "vectors.inbound"
+class = "sync"
+payload = { len = 8, byte = 0x51 }
+expect = "ok"
+
+[[case.step]]
+op = "settle"
+
+[[case.step]]
+op = "send"
+from = "a"
+to = "b"
+aspect = "vectors.inbound"
+class = "sync"
+payload = { len = 8, byte = 0x52 }
+expect = "ok"
+
+[[case.step]]
+op = "settle"
+
+[[case.step]]
+op = "send"
+from = "a"
+to = "b"
+aspect = "vectors.inbound"
+class = "control"
+payload = { len = 8, byte = 0x53 }
+expect = "ok"
+
+[[case.step]]
+op = "settle"
+
+[[case.step]]
+op = "expect_inbound"
+node = "b"
+aspect = "vectors.inbound"
+payloads = [{ len = 8, byte = 0x53 }, { len = 8, byte = 0x51 }, { len = 8, byte = 0x52 }]
+dropped = 0

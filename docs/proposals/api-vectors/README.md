@@ -13,7 +13,8 @@ One TOML file per behaviour under `api/`. Each file has:
 - `invariants`: the ids in `spec/invariants.toml` the file covers.
 - `description`: one sentence.
 - `[[case]]`: one or more cases, each with a `name`, a `description`, the
-  `nodes` it needs, an optional `inbound_capacity`, and a list of `[[case.step]]`.
+  `nodes` it needs, an optional `inbound_capacity` (the per-stream capacity a
+  node is configured with, spec §12), and a list of `[[case.step]]`.
 
 ## Nodes and destinations
 
@@ -37,10 +38,15 @@ A payload is a table:
 | `subscribe` | `node`, `aspect` | The node subscribes to the aspect. Later steps refer to this stream. |
 | `send` | `from`, `to`, `aspect`, `class`, `payload`, `expect` | Calls `send`. `expect` is `"ok"` or `{ error = "<kind>" }`. |
 | `settle` | none | Waits until every sent message has been delivered or dropped. |
-| `expect_inbound` | `node`, `aspect`, `payloads`, `dropped` | Reads the stream without blocking: the messages present, as a set, must match `payloads`, and the stream's drop count must equal `dropped`. |
+| `expect_inbound` | `node`, `aspect`, `payloads`, `dropped` | Reads the stream without blocking until it is empty: the messages must match `payloads` in the order the stream yields them (spec §12: higher classes first, then arrival order), and the stream's drop count must equal `dropped`. |
 | `expect_link_quality` | `node`, `peer`, `present` | Whether `link_quality(peer)` returns a value. |
 
 Priority classes are written as in spec §11: `control`, `consensus`,
-`payment`, `sync`, `bulk`, highest first.
+`payment`, `sync`, `bulk`, from highest to lowest.
 
-Error kinds name the reason, not a type: `payload_too_large`.
+Error kinds are the `SendError` variants in spec §12, in snake case:
+`payload_too_large`, `no_path`, `queue_full`, `rate_limited`, `not_permitted`
+and `closed`. They name the reason, so other languages can use the same files.
+
+Steps that send several messages put a `settle` between sends wherever the
+case depends on arrival order.
