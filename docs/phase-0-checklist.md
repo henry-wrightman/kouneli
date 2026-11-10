@@ -14,6 +14,6 @@ Goal: a repository where a deliberately bad change of each kind is rejected auto
 10. [ ] **Heartbeat:** scheduled jobs report to an outside monitor so a silently disabled job is noticed.
 11. [x] **Reticulum-rs check:** confirm it supports announces, links and RNode LoRa interfaces at a pinned version; record the result as ADR 0002.
 12. [x] **Simulator skeleton:** `ami-sim` with a seeded clock and link models for loss, delay and LoRa airtime.
-13. [ ] **API conformance vectors:** first vectors for spec §12 in `spec/vectors/` (proposed by an agent, approved by the human).
+13. [x] **API conformance vectors:** first vectors for spec §12 in `spec/vectors/` (proposed by an agent, approved by the human).
 
 **Gate:** every rule's fixture is rejected, `just check` and CI pass on the empty workspace, and the Reticulum-rs decision is recorded.
