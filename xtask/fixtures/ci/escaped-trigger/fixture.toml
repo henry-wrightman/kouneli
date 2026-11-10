@@ -1,0 +1,7 @@
+description = "A trigger name spelled with a YAML escape."
+expect = "backslash escapes"
+
+[[replace]]
+file = ".github/workflows/pr.yml"
+from = "  pull_request:\n"
+to = "  \"pull_request\\x5ftarget\":\n"

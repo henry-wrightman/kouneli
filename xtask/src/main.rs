@@ -4,6 +4,7 @@
 //! it uses (`check-release-deps` enforces that).
 
 mod arch;
+mod ci;
 mod ctx;
 mod docs;
 mod fixtures;
@@ -34,11 +35,20 @@ commands:
   check-trace         invariants name tests that exist (and some test, with --require-tests)
   check-docs          crate docs and relative Markdown links
   check-release-deps  no test-only crate is reachable from a shipped crate
+  check-ci            workflows pin actions by SHA, set permissions, avoid pull_request_target
   check-all           all of the above
   check-fixtures      every fixture in xtask/fixtures is rejected by its check";
 
 /// The in-process checks, in the order `check-all` runs them.
-pub const CHECKS: [&str; 6] = ["arch", "lints", "size", "trace", "docs", "release-deps"];
+pub const CHECKS: [&str; 7] = [
+    "arch",
+    "lints",
+    "size",
+    "trace",
+    "docs",
+    "release-deps",
+    "ci",
+];
 
 #[derive(Default)]
 struct Args {
@@ -92,6 +102,7 @@ pub fn run_check(name: &str, ctx: &Ctx, report: &mut Report) -> Result<(), Strin
         "trace" => trace::check(ctx, report),
         "docs" => docs::check(ctx, report),
         "release-deps" => release_deps::check(ctx, report),
+        "ci" => ci::check(ctx, report),
         other => Err(format!("unknown check `{other}`")),
     }
 }

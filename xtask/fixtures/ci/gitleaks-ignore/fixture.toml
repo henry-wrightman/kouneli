@@ -1,0 +1,2 @@
+description = "A gitleaks ignore file that could silence the secret scan."
+expect = "gitleaks config can silence"

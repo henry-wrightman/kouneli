@@ -1,0 +1,7 @@
+description = "A workflow granting every permission."
+expect = "`write-all` grants every permission"
+
+[[replace]]
+file = ".github/workflows/pr.yml"
+from = "permissions:\n  contents: read\n"
+to = "permissions: write-all\n"

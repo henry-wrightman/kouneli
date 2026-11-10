@@ -87,7 +87,7 @@ pub fn symlinks(ctx: &Ctx) -> Result<Vec<PathBuf>, String> {
     Ok(found)
 }
 
-fn files_matching(
+pub fn files_matching(
     ctx: &Ctx,
     dir: &Path,
     keep: &dyn Fn(&Path) -> bool,

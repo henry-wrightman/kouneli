@@ -25,7 +25,7 @@ use crate::ctx;
 
 pub const FIXTURES_DIR: &str = "xtask/fixtures";
 const STUBS_DIR: &str = "_stubs";
-const KINDS: [&str; 12] = [
+const KINDS: [&str; 13] = [
     "arch",
     "lints",
     "size",
@@ -33,6 +33,7 @@ const KINDS: [&str; 12] = [
     "trace",
     "docs",
     "release-deps",
+    "ci",
     "clippy",
     "fmt",
     "rustdoc",

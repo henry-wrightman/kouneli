@@ -1,0 +1,124 @@
+# Nightly tier (Phase 0 checklist items 9 and 10): full mutation testing,
+# long fuzzing, long simulation and advisories, then a heartbeat to an
+# outside monitor so a silently disabled or failing schedule is noticed.
+#
+# The heartbeat needs the repository secret HEARTBEAT_URL: a check URL from a
+# monitor that alerts when no ping arrives on time, and that understands
+# `<url>/start` and `<url>/fail` (healthchecks.io does). Configure it as a
+# cron check with schedule `17 3 * * *` (UTC) and about 6 hours of grace, since
+# GitHub can start scheduled runs late and the longest job may take 4 hours.
+# Only scheduled runs on main ping it, so a manual run from a branch can't
+# reset the monitor. Until the secret exists, the heartbeat jobs fail on purpose.
+
+name: Nightly
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  heartbeat-start:
+    name: Heartbeat (start)
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Tell the outside monitor the run started
+        env:
+          HEARTBEAT_URL: ${{ secrets.HEARTBEAT_URL }}
+        run: |
+          if [ -z "$HEARTBEAT_URL" ]; then
+            echo "::error::HEARTBEAT_URL is not set, so nothing outside GitHub notices if this schedule stops."
+            exit 1
+          fi
+          curl -fsS -m 10 --retry 3 "$HEARTBEAT_URL/start" > /dev/null
+
+  mutants:
+    name: Full mutation testing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: taiki-e/install-action@5488ac5a951645ce95062214902ac4b6bc1a1037 # v2.87.32
+        with:
+          tool: cargo-mutants@27.1.0
+      - name: Mutate the crates spec §15 names
+        run: cargo mutants --package ami-wire --package ami-route --package ami-link
+
+  fuzz:
+    name: Long fuzz
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sh .github/scripts/fuzz.sh 600
+      - name: Keep crash inputs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-artifacts
+          path: crates/*/fuzz/artifacts
+          if-no-files-found: ignore
+
+  simulation:
+    name: Long simulation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - name: Run the simulator tests, including long ones marked #[ignore]
+        run: cargo test -p ami-sim --release --locked -- --include-ignored
+
+  advisories:
+    name: Advisories and full checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: taiki-e/install-action@5488ac5a951645ce95062214902ac4b6bc1a1037 # v2.87.32
+        with:
+          tool: just@1.59.0,cargo-deny@0.20.2
+      - run: just deny-full
+      - run: just fixtures --online
+
+  heartbeat:
+    name: Heartbeat
+    needs: [heartbeat-start, mutants, fuzz, simulation, advisories]
+    if: always() && github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Report to the outside monitor
+        env:
+          HEARTBEAT_URL: ${{ secrets.HEARTBEAT_URL }}
+          ALL_PASSED: ${{ needs.heartbeat-start.result == 'success' && needs.mutants.result == 'success' && needs.fuzz.result == 'success' && needs.simulation.result == 'success' && needs.advisories.result == 'success' }}
+        run: |
+          if [ -z "$HEARTBEAT_URL" ]; then
+            echo "::error::HEARTBEAT_URL is not set, so nothing outside GitHub notices if this schedule stops."
+            exit 1
+          fi
+          if [ "$ALL_PASSED" = "true" ]; then
+            curl -fsS -m 10 --retry 3 "$HEARTBEAT_URL" > /dev/null
+          else
+            curl -fsS -m 10 --retry 3 "$HEARTBEAT_URL/fail" > /dev/null
+            echo "::error::A nightly job failed; reported to the monitor."
+            exit 1
+          fi

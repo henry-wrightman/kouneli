@@ -31,7 +31,7 @@ docs:
 
 # Fast tests.
 test:
-    cargo test --workspace --locked --quiet
+    cargo test --workspace --all-features --locked --quiet
 
 # Licenses, approved crates and sources, against the committed lockfile.
 # Works offline; advisories need the network, so they run in `deny-full`.
