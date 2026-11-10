@@ -1,0 +1,109 @@
+format = 1
+spec = ["§11", "§12"]
+invariants = ["RES-1"]
+description = "A full inbound stream drops its oldest lowest-priority message and counts the drop."
+
+[[case]]
+name = "below_capacity_nothing_is_dropped"
+description = "Messages that fit are all kept."
+nodes = ["a", "b"]
+inbound_capacity = 3
+
+[[case.step]]
+op = "subscribe"
+node = "b"
+aspect = "vectors.inbound"
+
+[[case.step]]
+op = "send"
+from = "a"
+to = "b"
+aspect = "vectors.inbound"
+class = "bulk"
+payload = { len = 8, byte = 0x01 }
+expect = "ok"
+
+[[case.step]]
+op = "send"
+from = "a"
+to = "b"
+aspect = "vectors.inbound"
+class = "payment"
+payload = { len = 8, byte = 0x02 }
+expect = "ok"
+
+[[case.step]]
+op = "settle"
+
+[[case.step]]
+op = "expect_inbound"
+node = "b"
+aspect = "vectors.inbound"
+payloads = [{ len = 8, byte = 0x01 }, { len = 8, byte = 0x02 }]
+dropped = 0
+
+[[case]]
+name = "full_stream_drops_oldest_of_lowest_class"
+description = "With the stream full of bulk and payment messages, a control message pushes out the oldest bulk one."
+nodes = ["a", "b"]
+inbound_capacity = 3
+
+[[case.step]]
+op = "subscribe"
+node = "b"
+aspect = "vectors.inbound"
+
+[[case.step]]
+op = "send"
+from = "a"
+to = "b"
+aspect = "vectors.inbound"
+class = "bulk"
+payload = { len = 8, byte = 0x11 }
+expect = "ok"
+
+[[case.step]]
+op = "settle"
+
+[[case.step]]
+op = "send"
+from = "a"
+to = "b"
+aspect = "vectors.inbound"
+class = "payment"
+payload = { len = 8, byte = 0x12 }
+expect = "ok"
+
+[[case.step]]
+op = "settle"
+
+[[case.step]]
+op = "send"
+from = "a"
+to = "b"
+aspect = "vectors.inbound"
+class = "bulk"
+payload = { len = 8, byte = 0x13 }
+expect = "ok"
+
+[[case.step]]
+op = "settle"
+
+[[case.step]]
+op = "send"
+from = "a"
+to = "b"
+aspect = "vectors.inbound"
+class = "control"
+payload = { len = 8, byte = 0x14 }
+expect = "ok"
+
+[[case.step]]
+op = "settle"
+
+[[case.step]]
+op = "expect_inbound"
+node = "b"
+aspect = "vectors.inbound"
+payloads = [{ len = 8, byte = 0x12 }, { len = 8, byte = 0x13 }, { len = 8, byte = 0x14 }]
+dropped = 1

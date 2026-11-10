@@ -1,0 +1,56 @@
+format = 1
+spec = ["§5", "§12"]
+invariants = []
+description = "Subscriptions receive only their own aspect, and link quality is absent for unknown peers."
+
+[[case]]
+name = "subscription_receives_only_its_aspect"
+description = "A message sent to another aspect of the same node does not reach this subscription."
+nodes = ["a", "b"]
+
+[[case.step]]
+op = "subscribe"
+node = "b"
+aspect = "vectors.one"
+
+[[case.step]]
+op = "subscribe"
+node = "b"
+aspect = "vectors.two"
+
+[[case.step]]
+op = "send"
+from = "a"
+to = "b"
+aspect = "vectors.two"
+class = "sync"
+payload = { len = 4, byte = 0x21 }
+expect = "ok"
+
+[[case.step]]
+op = "settle"
+
+[[case.step]]
+op = "expect_inbound"
+node = "b"
+aspect = "vectors.one"
+payloads = []
+dropped = 0
+
+[[case.step]]
+op = "expect_inbound"
+node = "b"
+aspect = "vectors.two"
+payloads = [{ len = 4, byte = 0x21 }]
+dropped = 0
+
+[[case]]
+name = "unknown_peer_has_no_link_quality"
+description = "A node that has never heard from a peer reports no link quality for it."
+nodes = ["a", "b"]
+
+[[case.step]]
+op = "expect_link_quality"
+node = "a"
+peer = "b"
+present = false

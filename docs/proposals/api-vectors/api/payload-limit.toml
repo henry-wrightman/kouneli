@@ -1,0 +1,76 @@
+format = 1
+spec = ["§12"]
+invariants = ["API-1"]
+description = "Payloads above max_payload are rejected, never split or truncated; payloads at the limit are delivered whole."
+
+[[case]]
+name = "payload_at_max_is_delivered_whole"
+description = "A payload exactly max_payload long is accepted and arrives unchanged."
+nodes = ["a", "b"]
+
+[[case.step]]
+op = "subscribe"
+node = "b"
+aspect = "vectors.limit"
+
+[[case.step]]
+op = "send"
+from = "a"
+to = "b"
+aspect = "vectors.limit"
+class = "sync"
+payload = { len = "max", byte = 0x41 }
+expect = "ok"
+
+[[case.step]]
+op = "settle"
+
+[[case.step]]
+op = "expect_inbound"
+node = "b"
+aspect = "vectors.limit"
+payloads = [{ len = "max", byte = 0x41 }]
+dropped = 0
+
+[[case]]
+name = "payload_over_max_is_rejected_and_nothing_arrives"
+description = "One byte over max_payload is rejected at send, and no part of it reaches the receiver."
+nodes = ["a", "b"]
+
+[[case.step]]
+op = "subscribe"
+node = "b"
+aspect = "vectors.limit"
+
+[[case.step]]
+op = "send"
+from = "a"
+to = "b"
+aspect = "vectors.limit"
+class = "sync"
+payload = { len = "max+1", byte = 0x42 }
+expect = { error = "payload_too_large" }
+
+[[case.step]]
+op = "settle"
+
+[[case.step]]
+op = "expect_inbound"
+node = "b"
+aspect = "vectors.limit"
+payloads = []
+dropped = 0
+
+[[case]]
+name = "rejection_does_not_depend_on_priority"
+description = "The limit is the same for the highest priority class."
+nodes = ["a", "b"]
+
+[[case.step]]
+op = "send"
+from = "a"
+to = "b"
+aspect = "vectors.limit"
+class = "control"
+payload = { len = "max+1", byte = 0x43 }
+expect = { error = "payload_too_large" }
