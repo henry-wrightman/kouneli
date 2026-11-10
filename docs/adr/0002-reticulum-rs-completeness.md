@@ -1,6 +1,6 @@
 # ADR 0002: Reticulum-rs is not complete enough for Phase 1
 
-Status: proposed (2026-11-10). If the human accepts it, it replaces the Phase 1 part of ADR 0001's decision, which was to use Reticulum-rs. The rest of ADR 0001 stands.
+Status: accepted (2026-11-10). It replaces the Phase 1 part of ADR 0001's decision, which was to use Reticulum-rs, and moves ADR 0001's license review to before Phase 1. The rest of ADR 0001 stands.
 
 ## Context
 
@@ -77,10 +77,11 @@ Recommended answer to the spec §17 open decision: **do not use Reticulum-rs in 
 - **The spec needs changes, which only the human can make:**
   - §3 diagram
   - §4 backend table and fallback rule, which names only `ami-wire` and `ami-link`
-  - §16 rows for Phase 1 and Phase 2. The Phase 2 gate says "without Reticulum-rs".
+  - §16 rows for Phase 1 and Phase 2. The Phase 2 gate said "without Reticulum-rs" and is replaced by interop on Android and over Bluetooth plus the PRIO-1 tests.
   - §17 row
 - **Ami must choose and pin its own Python Reticulum release for interop tests** (spec §4, §15).
-- **Reticulum-rs describes itself as a port of the reference implementation, so it is treated as possibly derived from it.** No code or text is adapted from it until the spec §17 licence review. It may be run as a black box to observe behaviour, for example as an extra interop peer.
+- **Reticulum-rs describes itself as a port of the reference implementation, so it is treated as possibly derived from it.** No code or text is adapted from it unless the spec §17 license review allows it. It may be run as a separate program to observe behavior, for example as an extra interop peer, but never added as a Cargo dependency.
+- **The spec §17 license review moves to before Phase 1,** because Ami's own implementation now starts then.
 - **Phase 1 grows by roughly the work Phase 2 had planned.** Kizuna's API (spec §12) is unaffected, but the real-radio measurements that Kizuna's design needs (spec §15) will come later.
 - **Revisit this decision before Phase 1 work on `ami-route` starts,** if a tagged release meets all of these:
   - adds an RNode interface
