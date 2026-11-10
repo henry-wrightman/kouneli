@@ -104,25 +104,31 @@ impl DutyCycleLimiter {
         {
             return Err(DutyCycleError::InvalidInterval);
         }
+        if airtime.is_zero() {
+            return Ok(()); // Adds nothing to any window.
+        }
+        // Decide without changing the history: a refused transmission must
+        // not prune entries that a later, earlier-ending one still overlaps.
         let window_start =
             SimInstant::from_start(end.since_start().saturating_sub(self.limit.window));
+        let in_window = self.history.iter().filter(|(_, e)| *e > window_start);
+        let used = in_window
+            .clone()
+            .map(|(s, e)| e.saturating_duration_since((*s).max(window_start)))
+            .fold(Duration::ZERO, Duration::saturating_add);
+        if used.saturating_add(airtime) > self.budget {
+            return Err(DutyCycleError::Exceeded);
+        }
+        if in_window.count() >= self.limit.history_capacity {
+            return Err(DutyCycleError::HistoryFull);
+        }
+        // Accepted, so no later window starts before this one: prune.
         while self
             .history
             .front()
             .is_some_and(|(_, e)| *e <= window_start)
         {
             self.history.pop_front();
-        }
-        let used: Duration = self
-            .history
-            .iter()
-            .map(|(s, e)| e.saturating_duration_since((*s).max(window_start)))
-            .fold(Duration::ZERO, Duration::saturating_add);
-        if used.saturating_add(airtime) > self.budget {
-            return Err(DutyCycleError::Exceeded);
-        }
-        if self.history.len() >= self.limit.history_capacity {
-            return Err(DutyCycleError::HistoryFull);
         }
         self.history.push_back((start, end));
         Ok(())

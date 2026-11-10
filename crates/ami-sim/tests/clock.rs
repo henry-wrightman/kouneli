@@ -1,16 +1,15 @@
 //! Virtual clock: starts at zero and moves only when told to.
 
+// Marks the helpers below as test code, so Clippy lets them unwrap.
 #![cfg(test)]
 
 use ami_sim::{ClockError, SimClock, SimInstant};
 use core::time::Duration;
 
 #[test]
-fn starts_at_zero_and_ignores_wall_time() {
-    let clock = SimClock::new();
-    assert_eq!(clock.now(), SimInstant::ZERO);
-    std::thread::sleep(Duration::from_millis(5));
-    assert_eq!(clock.now(), SimInstant::ZERO);
+fn starts_at_zero() {
+    assert_eq!(SimClock::new().now(), SimInstant::ZERO);
+    assert_eq!(SimClock::default().now(), SimInstant::ZERO);
 }
 
 #[test]

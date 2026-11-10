@@ -1,6 +1,7 @@
 //! Duty-cycle limits (invariant RADIO-1): no window of the configured length
 //! ever holds more airtime than the configured share.
 
+// Marks the helpers below as test code, so Clippy lets them unwrap.
 #![cfg(test)]
 
 use ami_sim::{
@@ -178,4 +179,67 @@ fn link_reports_duty_cycle_refusals() {
     );
     assert_eq!(l.stats().duty_cycle_refused, 1);
     assert_eq!(l.in_flight(), 2);
+}
+
+#[test]
+fn a_refused_transmission_does_not_forget_history() {
+    // 10% of 10 s is a 1 s budget. B is refused, and must not prune A from
+    // the window that C, ending earlier than B, still overlaps.
+    let mut d = DutyCycleLimiter::new(limit(Duration::from_secs(10), 100_000, 8)).unwrap();
+    d.try_transmit(at_ms(0), at_ms(1_000)).unwrap();
+    assert_eq!(
+        d.try_transmit(at_ms(1_000), at_ms(12_000)),
+        Err(DutyCycleError::Exceeded)
+    );
+    assert_eq!(
+        d.try_transmit(at_ms(1_000), at_ms(1_500)),
+        Err(DutyCycleError::Exceeded)
+    );
+}
+
+#[test]
+fn zero_airtime_frames_do_not_fill_the_history() {
+    let mut d = DutyCycleLimiter::new(one_percent(Duration::from_secs(3_600), 2)).unwrap();
+    for ms in 0..10 {
+        d.try_transmit(at_ms(ms), at_ms(ms)).unwrap();
+    }
+}
+
+#[test]
+fn radio_1_holds_when_frames_are_long_compared_to_the_window() {
+    // SF12 frames last 1 to 14 s against a 10 s window at 30%, so refusals of
+    // long frames are mixed with acceptances of short ones.
+    let mut config = LinkConfig::new(64, 255);
+    config.lora = Some(LoraParams::new(
+        SpreadingFactor::new(12).unwrap(),
+        Bandwidth::Khz125,
+        CodingRate::Cr4_8,
+    ));
+    let window = Duration::from_secs(10);
+    config.duty_cycle = Some(limit(window, 300_000, 64));
+    let mut l = Link::new(config, SimRng::new(5)).unwrap();
+    let mut traffic = SimRng::new(6);
+    let mut on_air = Vec::new();
+    let mut now = SimInstant::ZERO;
+    for _ in 0..2_000 {
+        now = now
+            .checked_add(Duration::from_millis(traffic.at_most(3_000)))
+            .unwrap();
+        let len = usize::try_from(traffic.at_most(255)).unwrap();
+        if let Ok(SendOutcome::Scheduled {
+            tx_start, tx_end, ..
+        }) = l.send(now, vec![0; len])
+        {
+            on_air.push((tx_start, tx_end));
+        }
+        while l.poll(now).is_some() {}
+    }
+    assert!(l.stats().duty_cycle_refused > 0 && on_air.len() > 100);
+    for (_, end) in &on_air {
+        let start = SimInstant::from_start(end.since_start().saturating_sub(window));
+        assert!(
+            airtime_in(&on_air, start, *end) <= Duration::from_secs(3),
+            "window ending {end:?}"
+        );
+    }
 }

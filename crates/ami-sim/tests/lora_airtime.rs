@@ -5,6 +5,7 @@
 //! with payload symbols = 8 + max(ceil((8PL - 4SF + 28 + 16CRC - 20IH) /
 //! (4(SF - 2DE))) * (CR + 4), 0) and symbol time = 2^SF / BW.
 
+// Marks the helpers below as test code, so Clippy lets them unwrap.
 #![cfg(test)]
 
 use ami_sim::{

@@ -9,13 +9,14 @@ use crate::rng::{Ppm, SimRng};
 use core::cmp::Ordering;
 use core::fmt;
 use core::time::Duration;
-use std::collections::BinaryHeap;
+use std::collections::{BinaryHeap, VecDeque};
 
 /// Settings for a [`Link`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LinkConfig {
-    /// Most frames in flight (waiting to transmit or propagating), 1 to
-    /// [`MAX_LINK_CAPACITY`]. Frames beyond this are refused and counted.
+    /// Most frames in flight, 1 to [`MAX_LINK_CAPACITY`]: frames waiting to
+    /// transmit or propagating, plus lost frames still on the air. Frames
+    /// beyond this are refused and counted.
     pub capacity: usize,
     /// Largest frame accepted, in bytes.
     pub max_frame_bytes: usize,
@@ -23,7 +24,8 @@ pub struct LinkConfig {
     pub loss: Ppm,
     /// Delay after transmission ends before the frame arrives.
     pub base_delay: Duration,
-    /// Extra delay drawn uniformly from `0..=jitter` for each frame.
+    /// Extra delay drawn uniformly from `0..=jitter` for each frame. Jitter
+    /// can reorder frames, even on a LoRa link.
     pub jitter: Duration,
     /// LoRa modem settings. When set, frames take time on air and are sent
     /// one at a time; when not, transmission is instant.
@@ -162,6 +164,10 @@ impl Ord for InFlight {
 }
 
 /// One direction of a point-to-point link.
+///
+/// The transmitter and duty-cycle limit belong to this one direction. A
+/// shared, half-duplex radio (both directions, or several peers) is not
+/// modelled yet.
 #[derive(Debug)]
 pub struct Link {
     config: LinkConfig,
@@ -169,6 +175,8 @@ pub struct Link {
     rng: SimRng,
     duty: Option<DutyCycleLimiter>,
     queue: BinaryHeap<InFlight>,
+    /// When each lost frame leaves the air, oldest first.
+    lost_on_air: VecDeque<SimInstant>,
     busy_until: SimInstant,
     next_seq: u64,
     stats: LinkStats,
@@ -199,6 +207,7 @@ impl Link {
             rng,
             duty,
             queue: BinaryHeap::with_capacity(cap),
+            lost_on_air: VecDeque::with_capacity(cap),
             busy_until: SimInstant::ZERO,
             next_seq: 0,
             stats: LinkStats::default(),
@@ -206,20 +215,22 @@ impl Link {
     }
 
     /// Sends `frame` at `now`. Transmission starts once earlier frames have
-    /// left the air. Refused frames use no airtime and no queue space.
+    /// left the air. A refused frame changes nothing but the counters.
     pub fn send(&mut self, now: SimInstant, frame: Vec<u8>) -> Result<SendOutcome, SendError> {
         let (tx_start, tx_end) = self
             .admit(now, frame.len())
             .inspect_err(|e| self.count(*e))?;
         self.busy_until = tx_end;
         if self.rng.chance(self.config.loss) {
+            self.lost_on_air.push_back(tx_end);
             self.stats.lost = self.stats.lost.saturating_add(1);
             return Ok(SendOutcome::Lost { tx_start, tx_end });
         }
         let jitter = Duration::from_nanos(self.rng.at_most(self.jitter_ns));
+        // `admit` checked that the longest possible delay fits.
         let deliver_at = tx_end
             .checked_add(self.config.base_delay.saturating_add(jitter))
-            .ok_or(SendError::TimeOverflow)?;
+            .unwrap_or(tx_end);
         let seq = self.next_seq;
         // Wrapping only matters after 2^64 frames, and then only for ties.
         self.next_seq = seq.wrapping_add(1);
@@ -237,7 +248,8 @@ impl Link {
     }
 
     /// Checks size, queue space, time and duty cycle, and returns when the
-    /// frame would be on the air. Records the airtime only if all pass.
+    /// frame would be on the air. Nothing changes unless every check passes;
+    /// then the airtime is recorded with the duty-cycle limiter.
     fn admit(
         &mut self,
         now: SimInstant,
@@ -247,7 +259,8 @@ impl Link {
         if len > max {
             return Err(SendError::FrameTooLarge { len, max });
         }
-        if self.queue.len() >= self.config.capacity {
+        self.forget_lost_before(now);
+        if self.in_flight() >= self.config.capacity {
             return Err(SendError::QueueFull);
         }
         let airtime = match self.config.lora {
@@ -261,11 +274,22 @@ impl Link {
         let tx_end = tx_start
             .checked_add(airtime)
             .ok_or(SendError::TimeOverflow)?;
+        let longest_delay = self.config.base_delay.checked_add(self.config.jitter);
+        longest_delay
+            .and_then(|d| tx_end.checked_add(d))
+            .ok_or(SendError::TimeOverflow)?;
         if let Some(duty) = self.duty.as_mut() {
             duty.try_transmit(tx_start, tx_end)
                 .map_err(SendError::DutyCycle)?;
         }
         Ok((tx_start, tx_end))
+    }
+
+    /// Frees the slots of lost frames that have left the air by `now`.
+    fn forget_lost_before(&mut self, now: SimInstant) {
+        while self.lost_on_air.front().is_some_and(|end| *end <= now) {
+            self.lost_on_air.pop_front();
+        }
     }
 
     fn count(&mut self, error: SendError) {
@@ -280,6 +304,7 @@ impl Link {
 
     /// The next frame that has arrived by `now`, earliest first.
     pub fn poll(&mut self, now: SimInstant) -> Option<Delivery> {
+        self.forget_lost_before(now);
         if self.queue.peek().is_none_or(|f| f.deliver_at > now) {
             return None;
         }
@@ -297,10 +322,11 @@ impl Link {
         self.queue.peek().map(|f| f.deliver_at)
     }
 
-    /// Frames in flight now.
+    /// Frames holding queue space: those not yet polled, plus lost frames
+    /// that were still on the air at the last `send` or `poll`.
     #[must_use]
     pub fn in_flight(&self) -> usize {
-        self.queue.len()
+        self.queue.len().saturating_add(self.lost_on_air.len())
     }
 
     /// When the transmitter is next free.

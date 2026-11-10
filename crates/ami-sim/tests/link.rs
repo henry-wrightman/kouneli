@@ -1,5 +1,6 @@
 //! Link model: loss, delay, queue bounds, LoRa serialisation, determinism.
 
+// Marks the helpers below as test code, so Clippy lets them unwrap.
 #![cfg(test)]
 
 use ami_sim::{
@@ -61,6 +62,7 @@ fn loss_extremes() {
             Ok(SendOutcome::Lost { .. })
         ));
     }
+    assert_eq!(always.poll(at_ms(1_000)), None);
     assert_eq!(always.in_flight(), 0);
 }
 
@@ -249,4 +251,34 @@ fn same_seed_and_inputs_give_same_results() {
             .any(|o| matches!(o, Ok(SendOutcome::Lost { .. })))
     );
     assert_ne!(a, run_scenario(1235));
+}
+
+#[test]
+fn lost_frames_still_hold_queue_space_while_on_the_air() {
+    let mut config = LinkConfig::new(1, 255);
+    config.loss = Ppm::ONE;
+    config.lora = Some(sf7());
+    let mut l = link(config, 0);
+    assert!(matches!(
+        l.send(at_ms(0), vec![0; 20]),
+        Ok(SendOutcome::Lost { .. })
+    ));
+    assert_eq!(l.send(at_ms(0), vec![0; 20]), Err(SendError::QueueFull));
+    assert_eq!(l.in_flight(), 1);
+    // The first frame left the air at 56.576 ms.
+    assert!(l.send(at_ms(57), vec![0; 20]).is_ok());
+}
+
+#[test]
+fn time_overflow_changes_nothing() {
+    let mut config = LinkConfig::new(4, 8);
+    config.base_delay = Duration::from_secs(10);
+    let mut l = link(config, 3);
+    let near_end = SimInstant::from_start(Duration::MAX.saturating_sub(Duration::from_secs(1)));
+    assert_eq!(l.send(near_end, vec![0]), Err(SendError::TimeOverflow));
+    assert_eq!(l.busy_until(), SimInstant::ZERO);
+    assert_eq!(l.in_flight(), 0);
+    // The RNG did not draw: the next frame matches a fresh link's.
+    let mut fresh = link(config, 3);
+    assert_eq!(l.send(at_ms(0), vec![0]), fresh.send(at_ms(0), vec![0]));
 }

@@ -79,8 +79,8 @@ impl SimRng {
         }
     }
 
-    /// `true` with probability `p`. Always draws exactly one value, so the
-    /// sequence that follows does not depend on `p`.
+    /// `true` with probability `p`. The values drawn do not depend on `p`, so
+    /// the sequence that follows does not either.
     pub fn chance(&mut self, p: Ppm) -> bool {
         self.below(PPM_BOUND) < u64::from(p.get())
     }

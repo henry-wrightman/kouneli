@@ -1,5 +1,6 @@
 //! Seeded PRNG: known answers, determinism and distribution.
 
+// Marks the helpers below as test code, so Clippy lets them unwrap.
 #![cfg(test)]
 
 use ami_sim::{Ppm, SimRng};
