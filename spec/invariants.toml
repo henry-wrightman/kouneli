@@ -32,6 +32,8 @@ text = "No interface exceeds its configured duty cycle or dwell-time limit over 
 tests = [
     "ami-sim::duty_cycle::radio_1_no_window_exceeds_the_duty_cycle",
     "ami-sim::duty_cycle::radio_1_holds_when_frames_are_long_compared_to_the_window",
+    "ami-sim::radio::radio_1_a_shared_radio_stays_within_its_duty_cycle",
+    "ami-sim::radio::radio_1_a_half_duplex_radio_never_hears_while_transmitting",
 ]
 
 [[invariant]]
@@ -41,6 +43,7 @@ tests = [
     "ami-sim::link::queue_is_bounded_and_reports_drops",
     "ami-sim::link::lost_frames_still_hold_queue_space_while_on_the_air",
     "ami-sim::duty_cycle::history_is_bounded",
+    "ami-sim::radio::res_1_shared_radio_and_channel_queues_stay_within_capacity",
 ]
 
 [[invariant]]
