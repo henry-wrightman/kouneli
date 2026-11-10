@@ -10,3 +10,4 @@
 /node_modules/
 /.harness-locked.bak
 __pycache__/
+/mutants.out*/

@@ -1,0 +1,7 @@
+description = "A workflow without top-level permissions gets the default token scope."
+expect = "no top-level `permissions:`"
+
+[[replace]]
+file = ".github/workflows/pr.yml"
+from = "permissions:\n  contents: read\n\nconcurrency:"
+to = "concurrency:"

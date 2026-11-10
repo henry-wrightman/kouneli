@@ -1,0 +1,7 @@
+description = "An action written with a quoted `uses` key."
+expect = "plain `uses: owner/repo@<sha>` form"
+
+[[replace]]
+file = ".github/workflows/pr.yml"
+from = "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+to = "      - \"uses\": actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"

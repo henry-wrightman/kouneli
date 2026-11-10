@@ -1,0 +1,5 @@
+description = "An unpinned action hidden in a YAML flow mapping."
+expect = "plain `uses: owner/repo@<sha>` form"
+
+[append]
+".github/workflows/pr.yml" = "      - {uses: actions/checkout@v4}\n"

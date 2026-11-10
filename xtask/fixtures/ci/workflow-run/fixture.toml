@@ -1,0 +1,7 @@
+description = "A workflow_run trigger, which runs with secrets."
+expect = "`workflow_run` runs with secrets"
+
+[[replace]]
+file = ".github/workflows/pr.yml"
+from = "  pull_request:\n"
+to = "  workflow_run:\n"

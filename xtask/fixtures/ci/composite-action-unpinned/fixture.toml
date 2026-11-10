@@ -1,0 +1,2 @@
+description = "A local composite action that uses an unpinned action."
+expect = "`actions/checkout@v4` must be pinned"

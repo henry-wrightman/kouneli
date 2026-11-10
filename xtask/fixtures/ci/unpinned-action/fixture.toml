@@ -1,0 +1,7 @@
+description = "A workflow uses an action by tag instead of commit SHA."
+expect = "`actions/checkout@v7` must be pinned to a full commit SHA"
+
+[[replace]]
+file = ".github/workflows/pr.yml"
+from = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+to = "actions/checkout@v7"
