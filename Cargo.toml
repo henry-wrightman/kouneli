@@ -22,6 +22,20 @@ ami-link = { path = "crates/ami-link" }
 ami-iface = { path = "crates/ami-iface" }
 ami-core = { path = "crates/ami-core" }
 
+# Crypto (spec section 9, decision register D2), only for ami-crypto. Features
+# are kept narrow: no OS RNG or serde inside the curve crates, since ami-crypto
+# draws randomness from getrandom itself.
+x25519-dalek = { version = "3", default-features = false, features = ["precomputed-tables", "static_secrets", "zeroize"] }
+ed25519-dalek = { version = "3", default-features = false, features = ["fast", "zeroize"] }
+aes = { version = "0.9", features = ["zeroize"] }
+cbc = { version = "0.2", default-features = false, features = ["block-padding", "zeroize"] }
+hmac = "0.13"
+hkdf = "0.13"
+sha2 = { version = "0.11", default-features = false }
+getrandom = "0.4"
+zeroize = { version = "1", default-features = false }
+subtle = { version = "2", default-features = false }
+
 # Phase 0 checklist item 5. Every crate opts in with `[lints] workspace = true`.
 [workspace.lints.rust]
 unsafe_code = "forbid"
