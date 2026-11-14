@@ -1,0 +1,83 @@
+//! What each interface carries (decision register D27).
+
+use core::fmt;
+
+use ami_types::limits::MTU;
+use ami_wire::{HEADER_1_LEN, MAX_PAYLOAD};
+
+/// A kind of interface.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum InterfaceKind {
+    /// A TCP connection to one peer, carrying framed packets.
+    Tcp,
+    /// UDP broadcast on a local network, one packet per datagram.
+    Udp,
+}
+
+/// Default bitrate for the announce budget, in bits a second (*provisional*).
+const DEFAULT_BITRATE_BPS: u64 = 10_000_000;
+
+impl InterfaceKind {
+    /// The largest packet the interface carries.
+    #[must_use]
+    pub const fn mtu(self) -> usize {
+        MTU
+    }
+
+    /// The largest payload in one packet on the interface.
+    #[must_use]
+    pub const fn max_payload(self) -> usize {
+        MAX_PAYLOAD
+    }
+
+    /// Whether every node on the medium hears each packet, as on UDP
+    /// broadcast, rather than one peer, as on a TCP connection (D21).
+    #[must_use]
+    pub const fn is_shared(self) -> bool {
+        matches!(self, Self::Udp)
+    }
+
+    /// The bitrate the announce budget assumes unless configured.
+    #[must_use]
+    pub const fn default_bitrate_bps(self) -> u64 {
+        DEFAULT_BITRATE_BPS
+    }
+}
+
+/// Why a datagram was dropped before parsing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum IfaceError {
+    /// Larger than the MTU.
+    TooLarge,
+    /// Shorter than a packet header.
+    TooShort,
+}
+
+impl fmt::Display for IfaceError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::TooLarge => "datagram is larger than the MTU",
+            Self::TooShort => "datagram is shorter than a packet header",
+        })
+    }
+}
+
+impl std::error::Error for IfaceError {}
+
+/// The packet in a UDP datagram: the whole datagram, once its size is
+/// checked. The packet itself is parsed later.
+///
+/// # Errors
+///
+/// [`IfaceError::TooLarge`] or [`IfaceError::TooShort`].
+pub fn datagram(bytes: &[u8]) -> Result<&[u8], IfaceError> {
+    if bytes.len() > MTU {
+        return Err(IfaceError::TooLarge);
+    }
+    if bytes.len() < HEADER_1_LEN {
+        return Err(IfaceError::TooShort);
+    }
+    Ok(bytes)
+}

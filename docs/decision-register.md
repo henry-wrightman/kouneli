@@ -367,6 +367,22 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Refusals and stalls.** The caller sends `Refused::reply` and a refusal for each transfer `poll` drops, stops an `Outgoing` when its peer refuses it, and calls `drop_peer` when a link closes.
 - **Revisit when:** Kizuna or the interop suite needs the reference's transfer protocol, or field data shows the stall timeout or limits hurt.
 
+### D27. TCP and UDP interfaces
+
+- **Choice:**
+  - **Three steps.** First the parts with no I/O: TCP stream framing, the description of each interface, and UDP datagram checks. Then the Tokio drivers (D1), with their dependency patch. Radio limits (RADIO-1) and the amateur-band rule (CRYPTO-1) come with RNode, right after the MVP: TCP and UDP carry neither, and `ami-sim` already enforces RADIO-1.
+  - **TCP framing.** A TCP stream carries packets in HDLC-style frames: a 0x7E flag before and after each packet, with 0x7E and 0x7D in the packet escaped as 0x7D followed by the byte XOR 0x20 (*observe*). The decoder is strict:
+    - It never holds more than one packet's worth of bytes (500, the MTU).
+    - A frame that grows past that is dropped up to the next flag.
+    - An escape followed by anything but an escaped flag or escape drops the frame.
+    - Bytes before the first flag, and empty frames, are ignored.
+    - Dropped frames are counted, so the interface's score can fall (§8).
+  - **UDP.** One packet per datagram, as on the reference (*observe*). A datagram larger than the MTU or smaller than a header is dropped before parsing.
+  - **Each interface's description.** Its kind, its largest packet and payload, a bitrate for the announce budget, and whether its medium is shared: UDP broadcast is shared, a TCP connection is point to point (D21). `ami-core` maps this to routing's `Medium`, since `ami-iface` may not depend on `ami-route` (§3).
+  - **Bitrates.** TCP and UDP default to 10 Mbit/s for the announce budget (*provisional*), and the configuration may set the real figure.
+- **What it doesn't give:** link MTU discovery, KISS framing, IPv6 multicast discovery like the reference's auto interface, and interface access codes (D12).
+- **Revisit when:** the interop rig exchanges packets with the reference over TCP and UDP.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
