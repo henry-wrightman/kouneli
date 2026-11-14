@@ -99,6 +99,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 | Pending path requests | 1,024 |
 | Link table | 1,024 links |
 | Rate-limit state per identity | 16,384 entries, least recently used evicted first |
+| Interfaces with admission state | 256 |
 | Outbound queue | 256 messages per priority class |
 | Inbound stream | 256 messages per stream by default, at most 8 MiB across all streams |
 | Incoming chunked transfers | 4 per peer and 32 in all; each at most 8 MiB, at most 32 MiB in all |
@@ -201,10 +202,15 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - A new announce replaces the path when it has no more hops, or when the current path has expired.
   - Paths may have up to 128 hops (spec §8), counted as received.
 - **Why:** hops and the transport ID aren't signed, and which of two announces is older can't be told until the interop rig observes the random hash. These rules keep a recorded announce from holding a path open forever.
-- **Not yet covered:** both of these wait for the rate limits and sender scores in the next `ami-route` change (spec §13).
-  - Once the duplicate cache has forgotten an older announce, a replay of it at equal hops can still refresh the path.
-  - A flood of announces for attacker-owned destinations can evict honest paths. The tables stay within their limits (RES-1), but what they hold is not protected.
-- **Revisit when:** the rig shows the random hash's timestamp, which allows "older announces are dropped" (§8), and when rate limits land.
+- **Admission (spec §8, §13):** these limits bound the risks below. All values are *provisional*.
+  - Each interface and the node have a budget of signature checks, keyed only by interface.
+  - An interface whose announces keep failing is muted until its score recovers.
+  - Each destination may change routing state at most once a minute, with a burst of five.
+  - Each interface may introduce at most 30 new destinations a minute, with a burst of 60. A flood can't empty a full table faster than that.
+- **Still open:**
+  - Once the duplicate cache has forgotten an older announce, a replay of it at equal hops can still refresh the path. The destination's rate limit slows this, but doesn't stop it.
+  - A slow, steady stream of attacker-owned destinations, within the new-destination rate, still displaces honest paths over time.
+- **Revisit when:** the rig shows the random hash's timestamp, which allows "older announces are dropped" (§8), and field data shows realistic announce rates.
 
 ## Deferred past the MVP
 

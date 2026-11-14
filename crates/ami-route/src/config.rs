@@ -5,7 +5,7 @@ use core::fmt;
 
 use ami_types::limits::{ANNOUNCE_CACHE_MAX, KNOWN_IDENTITIES_MAX, PATH_TABLE_MAX};
 
-use crate::Millis;
+use crate::{AdmissionConfig, Millis};
 
 /// How long a path lasts without a fresh announce: one week, *provisional*.
 pub const DEFAULT_PATH_EXPIRY: Millis = Millis(7 * 24 * 60 * 60 * 1000);
@@ -26,6 +26,8 @@ pub struct RouterConfig {
     /// How long a path lasts without a fresh announce, at most
     /// [`MAX_PATH_EXPIRY`].
     pub path_expiry: Millis,
+    /// Verification budgets and rate limits.
+    pub admission: AdmissionConfig,
 }
 
 /// Why a configuration was refused.
@@ -45,6 +47,7 @@ impl Default for RouterConfig {
             known_identities_max: KNOWN_IDENTITIES_MAX,
             announce_cache_max: ANNOUNCE_CACHE_MAX,
             path_expiry: DEFAULT_PATH_EXPIRY,
+            admission: AdmissionConfig::default(),
         }
     }
 }
@@ -70,7 +73,7 @@ impl RouterConfig {
         {
             return Err(ConfigError::AboveHardCap);
         }
-        Ok(())
+        self.admission.validate()
     }
 }
 

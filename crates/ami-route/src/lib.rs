@@ -7,13 +7,17 @@
 //! routing state (invariant ROUTE-1). Every table has a configured limit at or
 //! below the hard caps in `ami_types::limits` (invariant RES-1).
 
+mod admission;
+mod bucket;
 mod config;
-mod identities;
+mod lru;
 mod paths;
 mod router;
 mod seen;
 mod time;
 
+pub use admission::AdmissionConfig;
+pub use bucket::Rate;
 pub use config::{ConfigError, DEFAULT_PATH_EXPIRY, MAX_PATH_EXPIRY, RouterConfig};
 pub use paths::Path;
 pub use router::{AnnounceOutcome, Router};
