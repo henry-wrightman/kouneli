@@ -5,7 +5,7 @@
 //! signature over it.
 
 use ami_crypto::{SHA256_LEN, SIGNATURE_LEN, Signature};
-use ami_wire::{IdentityKeys, IdentityPublic};
+use ami_wire::{IdentityKeys, IdentityPublic, Packet, packet_hash};
 
 use crate::LinkError;
 
@@ -20,12 +20,15 @@ pub struct DeliveryProof {
 }
 
 impl DeliveryProof {
-    /// Proves that `keys`' holder received the packet with `packet_hash`.
+    /// Proves that `keys`' holder received `packet`. It signs the packet's
+    /// hash, computed here, so the identity key never signs arbitrary 32
+    /// bytes on request.
     #[must_use]
-    pub fn sign(keys: &IdentityKeys, packet_hash: &[u8; SHA256_LEN]) -> Self {
+    pub fn for_packet(keys: &IdentityKeys, packet: &Packet<'_>) -> Self {
+        let hash = packet_hash(packet);
         Self {
-            packet_hash: *packet_hash,
-            signature: keys.ed25519().sign(packet_hash),
+            packet_hash: hash,
+            signature: keys.ed25519().sign(&hash),
         }
     }
 

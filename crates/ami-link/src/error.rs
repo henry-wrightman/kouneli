@@ -2,6 +2,8 @@
 
 use core::fmt;
 
+use ami_crypto::CryptoError;
+
 /// Why sealing, opening or proving failed. Decryption failures carry no
 /// detail, so they can't be used to probe the keys or the format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,6 +25,18 @@ pub enum LinkError {
     Malformed,
     /// The proof doesn't verify for that packet and signer.
     BadProof,
+    /// A cryptographic step failed in a way it shouldn't, such as key
+    /// derivation refusing a fixed length.
+    Internal,
+}
+
+impl From<CryptoError> for LinkError {
+    fn from(error: CryptoError) -> Self {
+        match error {
+            CryptoError::Random => Self::Random,
+            _ => Self::Internal,
+        }
+    }
 }
 
 impl fmt::Display for LinkError {
@@ -37,6 +51,7 @@ impl fmt::Display for LinkError {
             Self::Decrypt => f.write_str("could not decrypt the payload"),
             Self::Malformed => f.write_str("malformed delivery proof"),
             Self::BadProof => f.write_str("delivery proof doesn't verify"),
+            Self::Internal => f.write_str("an internal cryptographic step failed"),
         }
     }
 }

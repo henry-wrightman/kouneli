@@ -242,14 +242,20 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 ### D22. Encrypted single packets and delivery proofs
 
 - **Choice:**
-  - A single packet to a destination carries a fresh ephemeral X25519 key, then a token (ADR 0004).
-  - The token key is HKDF-SHA256 over the shared secret, salted with the recipient's identity hash, with empty info (*observe*).
-  - A plaintext over 383 bytes is refused, never split (API-1). The largest one fills a 464-byte plain payload exactly.
-  - Every failure to open looks the same.
-  - A delivery proof is the 32-byte packet hash, then the recipient's Ed25519 signature over it (*observe*). It parses only at exactly 96 bytes.
+  - **Layout.** A single packet to a destination carries a fresh ephemeral X25519 key, then a token. The key goes first, and the token's key split and the 64-byte HKDF output are *observe*.
+  - **Token key.** It is HKDF-SHA256 over the shared secret, salted with the recipient's identity hash, with empty info (*observe*).
+  - **Size.** A plaintext over 383 bytes is refused, never split (API-1). The largest one fills a 464-byte plain payload exactly.
+  - **Checks before any key operation.** Length, block alignment and the ephemeral key's encoding are checked first.
+  - **Canonical ephemeral keys.** The key must be canonically encoded. X25519 ignores its top bit, so otherwise anyone could make a second copy from different bytes. That copy would have a new hash, slip past duplicate suppression, and be delivered twice.
+  - **Errors.** Every failure to open returns the same error value. Timing shows how far a payload got, but only through checks on public data.
+  - **Delivery proofs.** A proof is the 32-byte packet hash, then the recipient's Ed25519 signature over it (*observe*). It parses only at exactly 96 bytes. Ami signs proofs only for packets it hashes itself, so the identity key never signs arbitrary 32 bytes on request.
+- **What it doesn't give:**
+  - **Sender authentication.** Anyone can seal to anyone, so Kizuna signs its own messages.
+  - **Forward secrecy.** There is none if the recipient's identity key leaks, until ratchets (D19).
+  - **Replay protection.** Only the receiver's duplicate suppression stops replays.
+  - **Key separation.** Kizuna must not sign 32-byte digests with an Ami identity key: its own keys are separate.
 - **Not yet:**
   - **Ratchets (D19).** A destination that requires them won't accept these packets.
-  - **Who checks a proof.** The proof doesn't say which identity signed it; the sender verifies against the destination's known keys.
   - **Proof packets.** How a proof is addressed on the wire comes with `ami-core`.
 - **Revisit when:** the interop rig decrypts a reference-sealed packet and checks a reference proof.
 

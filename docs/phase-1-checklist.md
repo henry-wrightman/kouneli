@@ -33,12 +33,12 @@ Goal (spec §16): Ami's own Reticulum-compatible backend behind the public API i
    - MAC comparison runs in constant time
    - known-answer tests use values produced by the reference
    - CRYPTO-1 helpers
-8. [x] **`ami-wire`.**
+8. [ ] **`ami-wire`.**
    - Strict packet parsing and encoding (§6): reject oversize input before allocating, and reject unknown flags and trailing bytes.
    - Announce encoding and verification: destination binding, then signature.
    - Packet hashes.
    - A fuzz target and a round-trip property test for every parser. WIRE-1, WIRE-2, WIRE-3, the wire half of ROUTE-1.
-9. [x] **`ami-route`.**
+9. [ ] **`ami-route`.**
    - Announce handling.
    - Path tables with the 128-hop limit and expiry.
    - A capped share of bandwidth for announces.

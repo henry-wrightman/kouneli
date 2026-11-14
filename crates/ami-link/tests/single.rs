@@ -5,6 +5,7 @@
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
 
+use ami_crypto::{Token, TokenKey, X25519Secret};
 use ami_link::{LinkError, SINGLE_OVERHEAD_MIN, open_single, seal_single};
 use ami_types::limits::{ENCRYPTED_MDU, PLAIN_MDU};
 use ami_wire::IdentityKeys;
@@ -79,44 +80,88 @@ fn only_the_recipient_can_open_it() {
 }
 
 #[test]
-fn any_changed_byte_is_rejected() {
+fn any_changed_bit_is_rejected() {
     let recipient = keys();
     let sealed = seal_single(&recipient.public(), b"hello").unwrap();
     for i in 0..sealed.as_bytes().len() {
-        let mut bytes = sealed.as_bytes().to_vec();
-        bytes[i] ^= 1;
-        assert_eq!(
-            open_single(&recipient, &bytes),
-            Err(LinkError::Decrypt),
-            "byte {i}"
-        );
+        for bit in 0..8 {
+            let mut bytes = sealed.as_bytes().to_vec();
+            bytes[i] ^= 1 << bit;
+            assert_eq!(
+                open_single(&recipient, &bytes),
+                Err(LinkError::Decrypt),
+                "byte {i} bit {bit}"
+            );
+        }
     }
 }
 
 #[test]
-fn short_and_low_order_payloads_are_rejected() {
+fn short_misaligned_and_low_order_payloads_are_rejected() {
     let recipient = keys();
+    let sealed = seal_single(&recipient.public(), b"hello").unwrap();
+    let valid = sealed.as_bytes();
+    // Real ephemeral key, wrong lengths: too short, or not a whole block.
     for len in [0, 31, 32, 79, SINGLE_OVERHEAD_MIN - 1] {
         assert_eq!(
-            open_single(&recipient, &vec![0; len]),
+            open_single(&recipient, &valid[..len]),
             Err(LinkError::Decrypt),
             "{len}"
         );
     }
+    let mut misaligned = valid.to_vec();
+    misaligned.push(0);
+    assert_eq!(
+        open_single(&recipient, &misaligned),
+        Err(LinkError::Decrypt)
+    );
     // A zero ephemeral key is low order: the shared secret would be known.
-    let sealed = seal_single(&recipient.public(), b"x").unwrap();
-    let mut bytes = sealed.as_bytes().to_vec();
-    bytes[..32].fill(0);
-    assert_eq!(open_single(&recipient, &bytes), Err(LinkError::Decrypt));
+    let mut zero = valid.to_vec();
+    zero[..32].fill(0);
+    assert_eq!(open_single(&recipient, &zero), Err(LinkError::Decrypt));
 }
 
 #[test]
-fn oversize_payloads_are_rejected_before_any_work() {
+fn a_non_canonical_ephemeral_key_is_rejected() {
+    // X25519 ignores the top bit, so without this check the same packet could
+    // be resent with different bytes: a new hash past duplicate suppression.
     let recipient = keys();
-    assert_eq!(
-        open_single(&recipient, &vec![0; PLAIN_MDU + 1]),
-        Err(LinkError::Decrypt)
-    );
+    let sealed = seal_single(&recipient.public(), b"pay 5").unwrap();
+    let mut copy = sealed.as_bytes().to_vec();
+    copy[31] |= 0x80;
+    assert_eq!(open_single(&recipient, &copy), Err(LinkError::Decrypt));
+}
+
+/// Seals by hand with the documented construction (D22), so the key
+/// derivation is pinned and a payload larger than seal_single allows can be
+/// built.
+fn seal_by_hand(recipient: &IdentityKeys, plaintext: &[u8]) -> Vec<u8> {
+    let ephemeral = X25519Secret::generate().unwrap();
+    let shared = ephemeral
+        .diffie_hellman(recipient.public().x25519())
+        .unwrap();
+    let salt = recipient.public().hash();
+    let key = TokenKey::derive(shared.as_bytes(), Some(salt.as_bytes()), &[]).unwrap();
+    let mut out = ephemeral.public_key().as_bytes().to_vec();
+    out.extend_from_slice(Token::encrypt(&key, plaintext).unwrap().as_bytes());
+    out
+}
+
+#[test]
+fn the_construction_matches_its_documented_key_derivation() {
+    let recipient = keys();
+    let by_hand = seal_by_hand(&recipient, b"documented");
+    assert_eq!(open_single(&recipient, &by_hand).unwrap(), b"documented");
+}
+
+#[test]
+fn a_well_formed_payload_over_the_limit_is_rejected() {
+    // 384 bytes seal to 32 + 16 + 400 + 32 = 480: past the 464-byte limit,
+    // yet otherwise valid, so only the size check can refuse it.
+    let recipient = keys();
+    let oversize = seal_by_hand(&recipient, &[0; ENCRYPTED_MDU + 1]);
+    assert_eq!(oversize.len(), 480);
+    assert_eq!(open_single(&recipient, &oversize), Err(LinkError::Decrypt));
 }
 
 #[test]
@@ -129,4 +174,14 @@ fn sealing_to_a_low_order_encryption_key_is_refused() {
         seal_single(&recipient, b"x").err(),
         Some(LinkError::InvalidKey)
     );
+}
+
+#[test]
+fn a_sealed_payload_hands_over_its_bytes() {
+    let recipient = keys();
+    let sealed = seal_single(&recipient.public(), b"owned").unwrap();
+    let borrowed = sealed.as_bytes().to_vec();
+    let owned = sealed.into_bytes();
+    assert_eq!(owned, borrowed);
+    assert_eq!(open_single(&recipient, &owned).unwrap(), b"owned");
 }

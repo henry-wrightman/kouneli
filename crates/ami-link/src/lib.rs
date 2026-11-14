@@ -3,9 +3,10 @@
 //! So far: encrypted single packets to a destination's identity, and signed
 //! delivery proofs. Links and chunked transfer follow.
 //!
-//! Layouts here follow ADR 0004 where it states them (the 383-byte limit, the
-//! token format). The key derivation inputs and the proof layout are
-//! *observe*: Ami's working assumption until the interop rig confirms them.
+//! Sizes follow ADR 0004: the 383-byte limit is stated there. The layouts are
+//! *observe*, Ami's working assumption until the interop rig confirms them:
+//! the ephemeral key first, the token's key split and HKDF output, the key
+//! derivation inputs and the proof layout (decision register D22).
 
 mod error;
 mod proof;
