@@ -66,6 +66,8 @@ tests = [
     "ami-route::limits::res_1_refreshing_a_path_moves_it_in_the_eviction_order",
     "ami-route::admission::res_1_rate_limit_state_stays_within_its_limit",
     "ami-route::budgets::res_1_interfaces_past_the_limit_are_refused",
+    "ami-route::rebroadcast::res_1_a_full_queue_keeps_its_relays_against_a_low_hop_flood",
+    "ami-route::rebroadcast::res_1_interfaces_open_only_up_to_the_limit",
 ]
 
 [[invariant]]
