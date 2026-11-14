@@ -1,8 +1,10 @@
 //! Turning verified announces into routing state (spec §8).
 
+use core::fmt;
+
 use ami_types::limits::MAX_HOPS;
 use ami_types::{Destination, InterfaceId};
-use ami_wire::{IdentityPublic, VerifiedAnnounce};
+use ami_wire::{IdentityPublic, RANDOM_HASH_LEN, VerifiedAnnounce};
 
 use crate::identities::KnownIdentities;
 use crate::paths::PathTable;
@@ -18,16 +20,20 @@ pub enum AnnounceOutcome {
     /// A better, newer or replacement path: fewer hops, a fresh announce at
     /// equal hops, or the old path had expired.
     Replaced,
-    /// A copy of an announce already processed. Nothing changed.
+    /// A copy of the current announce over fewer hops: the hops, next hop and
+    /// interface move to the shorter route, but the expiry does not, so a
+    /// replayed copy can't keep a path alive.
+    Shortened,
+    /// A copy of an announce already processed, or of the current path's
+    /// announce. Nothing changed: a replay never refreshes or revives a path.
     Duplicate,
     /// A valid announce over a longer path than the current one, which stays.
     Kept,
-    /// The announce reached the hop limit (spec §8). Nothing was recorded.
+    /// The announce is past the hop limit (spec §8). Nothing was recorded.
     TooManyHops,
 }
 
 /// Routing state built from verified announces.
-#[derive(Debug)]
 pub struct Router {
     config: RouterConfig,
     paths: PathTable,
@@ -54,10 +60,12 @@ impl Router {
     /// Records what a verified announce, received on `interface` at `now`,
     /// says about its destination.
     ///
-    /// Which of two announces is *older* (spec §8) can't be told yet: that
-    /// waits for the interop rig to observe the random hash's layout. Until
-    /// then a valid announce replaces the path when it has fewer hops, when it
-    /// is new and has equal hops, or when the current path has expired.
+    /// A replay (an announce already seen, or the current path's own) never
+    /// refreshes a path's expiry or brings back an expired or removed path;
+    /// a replayed copy over fewer hops only moves the route. A new announce
+    /// replaces the path when it has no more hops, or when the current path
+    /// has expired. Which of two different announces is *older* (spec §8)
+    /// waits for the interop rig to observe the random hash's layout.
     pub fn on_announce(
         &mut self,
         announce: &VerifiedAnnounce<'_>,
@@ -65,7 +73,7 @@ impl Router {
         now: Millis,
     ) -> AnnounceOutcome {
         let hops = announce.hops();
-        if hops >= MAX_HOPS {
+        if hops > MAX_HOPS {
             return AnnounceOutcome::TooManyHops;
         }
         let destination = announce.destination();
@@ -73,25 +81,26 @@ impl Router {
             .record(destination, announce.identity(), now);
         let random_hash = announce.random_hash();
         let seen = self.seen.check_and_insert((destination, random_hash));
-        let outcome = match self.paths.get(&destination) {
-            None => AnnounceOutcome::New,
-            Some(current) if current.expires <= now || hops < current.hops => {
-                AnnounceOutcome::Replaced
-            }
-            Some(_) if seen => AnnounceOutcome::Duplicate,
-            Some(current) if hops == current.hops => AnnounceOutcome::Replaced,
-            Some(_) => AnnounceOutcome::Kept,
-        };
-        if matches!(outcome, AnnounceOutcome::New | AnnounceOutcome::Replaced) {
-            let path = Path {
+        let current = self.paths.get(&destination).copied();
+        let outcome = decide(current.as_ref(), seen, random_hash, hops, now);
+        let next_hop = announce.transport_id();
+        let path = match (outcome, current) {
+            (AnnounceOutcome::New | AnnounceOutcome::Replaced, _) => Path {
                 hops,
-                next_hop: announce.transport_id(),
+                next_hop,
                 interface,
                 expires: now.saturating_add(self.config.path_expiry),
                 random_hash,
-            };
-            self.paths.insert(destination, path);
-        }
+            },
+            (AnnounceOutcome::Shortened, Some(current)) => Path {
+                hops,
+                next_hop,
+                interface,
+                ..current
+            },
+            _ => return outcome,
+        };
+        self.paths.insert(destination, path);
         outcome
     }
 
@@ -131,5 +140,47 @@ impl Router {
     #[must_use]
     pub fn seen_count(&self) -> usize {
         self.seen.len()
+    }
+}
+
+/// What an announce should do, given the current path for its destination.
+fn decide(
+    current: Option<&Path>,
+    seen: bool,
+    random_hash: [u8; RANDOM_HASH_LEN],
+    hops: u8,
+    now: Millis,
+) -> AnnounceOutcome {
+    let Some(current) = current else {
+        // A replay never brings back a path that expired or was evicted.
+        return if seen {
+            AnnounceOutcome::Duplicate
+        } else {
+            AnnounceOutcome::New
+        };
+    };
+    let live = current.expires > now;
+    if seen || random_hash == current.random_hash {
+        return if live && hops < current.hops {
+            AnnounceOutcome::Shortened
+        } else {
+            AnnounceOutcome::Duplicate
+        };
+    }
+    if !live || hops <= current.hops {
+        AnnounceOutcome::Replaced
+    } else {
+        AnnounceOutcome::Kept
+    }
+}
+
+/// Counts only: the tables hold keys and topology that don't belong in logs.
+impl fmt::Debug for Router {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Router")
+            .field("paths", &self.paths.len())
+            .field("identities", &self.identities.len())
+            .field("seen", &self.seen.len())
+            .finish_non_exhaustive()
     }
 }

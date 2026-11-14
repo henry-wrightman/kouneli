@@ -10,6 +10,9 @@ use crate::Millis;
 /// How long a path lasts without a fresh announce: one week, *provisional*.
 pub const DEFAULT_PATH_EXPIRY: Millis = Millis(7 * 24 * 60 * 60 * 1000);
 
+/// The longest a configured path expiry may be: thirty days, *provisional*.
+pub const MAX_PATH_EXPIRY: Millis = Millis(30 * 24 * 60 * 60 * 1000);
+
 /// The router's limits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RouterConfig {
@@ -20,7 +23,8 @@ pub struct RouterConfig {
     /// Announces remembered for duplicate suppression, at most
     /// [`ANNOUNCE_CACHE_MAX`].
     pub announce_cache_max: usize,
-    /// How long a path lasts without a fresh announce.
+    /// How long a path lasts without a fresh announce, at most
+    /// [`MAX_PATH_EXPIRY`].
     pub path_expiry: Millis,
 }
 
@@ -62,6 +66,7 @@ impl RouterConfig {
         if self.path_table_max > PATH_TABLE_MAX
             || self.known_identities_max > KNOWN_IDENTITIES_MAX
             || self.announce_cache_max > ANNOUNCE_CACHE_MAX
+            || self.path_expiry.0 > MAX_PATH_EXPIRY.0
         {
             return Err(ConfigError::AboveHardCap);
         }

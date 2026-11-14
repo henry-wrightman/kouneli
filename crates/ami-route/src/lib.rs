@@ -14,7 +14,7 @@ mod router;
 mod seen;
 mod time;
 
-pub use config::{ConfigError, DEFAULT_PATH_EXPIRY, RouterConfig};
+pub use config::{ConfigError, DEFAULT_PATH_EXPIRY, MAX_PATH_EXPIRY, RouterConfig};
 pub use paths::Path;
 pub use router::{AnnounceOutcome, Router};
 pub use time::Millis;

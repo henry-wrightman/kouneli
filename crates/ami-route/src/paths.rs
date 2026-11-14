@@ -20,14 +20,15 @@ pub struct Path {
 }
 
 impl Path {
-    /// Hops to the destination, as the announce reported them.
+    /// Hops to the destination, as the announce reported them. Unsigned, so
+    /// a relay can understate it (spec §8).
     #[must_use]
     pub const fn hops(&self) -> u8 {
         self.hops
     }
 
-    /// The transport node to send through, or `None` if the destination is a
-    /// direct neighbour.
+    /// The transport node to send through, or `None` to send directly on
+    /// [`Path::interface`]. Unsigned: taken from the announce as received.
     #[must_use]
     pub const fn next_hop(&self) -> Option<TransportId> {
         self.next_hop
