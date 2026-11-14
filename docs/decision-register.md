@@ -335,6 +335,30 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Fair shares between peers.** One peer may hold all the links peers can start. Per-identity limits need the initiator's identity; until then `ami-core` limits link requests per interface (D23).
 - **Revisit when:** the interop rig keeps a link open and closes it with the reference, or field data shows the timeouts hurt LoRa links.
 
+### D26. Chunked transfer
+
+- **Choice:**
+  - **Its own crate.** `ami-transfer` splits payloads larger than one message, reassembles them and enforces the D8 limits. It depends only on `ami-types` and `ami-crypto`; `ami-core` carries its frames as link messages. `ami-link` stays within its budget, and the code that guards the most memory has its own budget and review.
+  - **Over link messages.** A transfer travels as acknowledged link messages (D24), which are already reliable, in order and authenticated. So a chunk needs no offset and no retransmission of its own.
+  - **Frames.** Every message on an Ami link starts with a frame byte (Ami's own layout, not the reference's):
+    - 0x00, an application message;
+    - 0x01, a transfer's start: its 4-byte ID, 4-byte total size and the payload's SHA-256;
+    - 0x02, a chunk: the transfer ID, then the next bytes;
+    - 0x03, the sender abandoning a transfer, by ID;
+    - 0x04, the receiver refusing or dropping one, by ID.
+  - **Size.** An application message on a link holds at most 408 bytes: the 409-byte channel message less the frame byte. That is what `max_payload` reports over a link. A chunk carries 404 bytes.
+  - **Limits before allocation.** A start states the total size. One over 8 MiB, past 4 transfers from that peer, past 32 in all, or past 32 MiB reserved in all is refused before anything is allocated, and the sender is told. Memory then grows only as chunks arrive. A chunk that would pass the stated size drops the transfer.
+  - **Integrity.** The finished payload must hash to the start's SHA-256, or it is dropped and refused. Each chunk is already authenticated by the link; the hash catches assembly mistakes and names the payload end to end.
+  - **Stalls.** A transfer with no chunk for 120 seconds is dropped and its reservation freed (*provisional*). The timer runs from the last chunk, so a slow LoRa link only needs to keep chunks coming.
+  - **Peers.** Reassembly is keyed by the caller's peer key, which for now is the link, and the caller drops a peer's transfers when its link closes.
+  - **No I/O.** Like the link table, it takes the time from the caller.
+- **What it doesn't give:**
+  - **Interop with the reference's own transfer protocol.** The reference uses its own contexts and part hashing for large transfers. Ami-to-Ami transfers don't need it; the interop suite will say whether the MVP does.
+  - **Fairness between peers.** Peers are links until links identify their initiator (D25). A peer with several links can reserve more, within the 32-transfer and 32 MiB totals, until its transfers stall out.
+  - **Resuming.** A dropped transfer starts again from the beginning.
+  - **Low-bandwidth refusal** (§13). Refusing large transfers on interfaces flagged as low bandwidth is `ami-core`'s job, since only it knows the interface.
+- **Revisit when:** Kizuna or the interop suite needs the reference's transfer protocol, or field data shows the stall timeout or limits hurt.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

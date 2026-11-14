@@ -21,8 +21,8 @@ pub const ENCRYPTED_MDU: usize = 383;
 pub const LINK_MDU: usize = 415;
 
 /// Largest message on an open link, in bytes: [`LINK_MDU`] less the 6-byte
-/// envelope that numbers it (decision register D24). What `max_payload`
-/// reports for a peer reached over a link.
+/// envelope that numbers it (decision register D24). An application message
+/// gets one byte less, for its frame (D26).
 pub const CHANNEL_MDU: usize = 409;
 
 /// Most hops a path may have (spec §8).

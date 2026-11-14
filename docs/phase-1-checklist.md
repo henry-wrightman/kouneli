@@ -51,7 +51,7 @@ Goal (spec §16): Ami's own Reticulum-compatible backend behind the public API i
     - Encrypted single-packet delivery.
     - Links with acknowledgements.
     - Signed delivery receipts.
-    - Chunked transfer (§9, §10).
+    - Chunked transfer (§9, §10), in its own crate, `ami-transfer` (decision register D26).
 11. [ ] **`ami-iface`.**
     - TCP and UDP broadcast for the MVP, then RNode over USB serial.
     - The largest payload per interface.
