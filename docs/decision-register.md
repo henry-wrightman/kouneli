@@ -184,6 +184,15 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 
 - **Choice:** Linux on x86-64 and arm64 for the MVP. macOS is for development only.
 
+### D19. The announce context flag is unsigned
+
+- **Finding:** in the announce layout Ami assumes (ADR 0004, *observe*), the context flag isn't signed. The signed bytes are the same whether 32 bytes count as a ratchet or as the start of the app data. So one signature verifies two readings:
+  - an attacker can strip a ratchet, whose bytes then lead the app data
+  - or promote the first 32 bytes of app data to a ratchet
+- **Choice:** accept it for compatibility mode. The MVP never encrypts to an announced ratchet, so neither reading weakens encryption. The docs warn applications that the start of app data isn't authenticated, and a test pins the behaviour.
+- **Before Ami encrypts to ratchets:** routing must refuse a downgrade. Once a destination has announced a ratchet, a later announce without one is not accepted.
+- **Revisit when:** the interop rig shows how the reference signs announces, or before ratchets are used.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
