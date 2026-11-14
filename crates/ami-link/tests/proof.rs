@@ -122,3 +122,14 @@ fn errors_have_distinct_messages() {
         assert!(error.to_string().contains(text), "{error:?}");
     }
 }
+
+#[test]
+fn crypto_errors_map_to_link_errors() {
+    use ami_crypto::CryptoError;
+    assert_eq!(LinkError::from(CryptoError::Random), LinkError::Random);
+    assert_eq!(
+        LinkError::from(CryptoError::InvalidLength),
+        LinkError::Internal
+    );
+    assert_eq!(LinkError::from(CryptoError::Decrypt), LinkError::Internal);
+}
