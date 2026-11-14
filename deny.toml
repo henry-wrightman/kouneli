@@ -94,6 +94,7 @@ allow = [
     "ami-route",
     "ami-link",
     "ami-iface",
+    "ami-transfer",
     "ami-core",
     "ami-sim",
     "ami-ffi",

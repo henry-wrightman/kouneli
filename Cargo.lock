@@ -80,6 +80,14 @@ name = "ami-sim"
 version = "0.0.0"
 
 [[package]]
+name = "ami-transfer"
+version = "0.0.0"
+dependencies = [
+ "ami-crypto",
+ "ami-types",
+]
+
+[[package]]
 name = "ami-types"
 version = "0.0.0"
 

@@ -103,7 +103,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 | Relayed announces queued per interface | 64, oldest kept, stale after ten minutes |
 | Outbound queue | 256 messages per priority class |
 | Inbound stream | 256 messages per stream by default, at most 8 MiB across all streams |
-| Incoming chunked transfers | 4 per peer and 32 in all; each at most 8 MiB, at most 32 MiB in all |
+| Incoming chunked transfers | 4 per peer and 32 in all; each at most 8 MiB, at most 8 MiB per peer and 32 MiB in all (D26) |
 | Announce bandwidth | The §8 cap, 2% per interface |
 
 - **Chunked transfers:** a transfer states its total size before any data arrives. One that would pass a cap is refused before anything is allocated, and one that stalls is dropped after a timeout. Reassembly buffers are the most likely target for exhausting memory.
@@ -298,7 +298,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **Choice:**
   - **Sequenced messages only.** Application data on a link travels as numbered messages, each in an envelope: a 2-byte message type, a 2-byte sequence number and a 2-byte length, then the message (*observe*). They are sent with the channel context, 0x0E (*observe*). Unsequenced link data is neither sent nor accepted, so the D23 replay fix can't be bypassed with another context.
   - **A message type per direction.** The initiator's messages have type 1 and the responder's type 2, and each end accepts only the other's. Both directions share one key (D23), so without this a packet reflected back to its sender would be delivered there as the peer's message. The real message with that number would then be dropped as a duplicate, and its sender would get a valid acknowledgement for a message never delivered. The type sits inside the encrypted envelope, so it can't be changed. These are Ami's own values; reference peers' raw link packets are refused anyway.
-  - **Size.** A message holds at most 409 bytes (`CHANNEL_MDU`): the 415-byte link plaintext less the envelope. What `max_payload` reports for a peer reached over a link.
+  - **Size.** A message holds at most 409 bytes (`CHANNEL_MDU`): the 415-byte link plaintext less the envelope. Application messages get one byte less, for their frame (D26).
   - **Acknowledgements.** The receiver proves each message packet it opens with a delivery proof: the packet hash, then a signature by its link signing key (D22's layout, *observe*). The responder signs with its identity key and the initiator with the fresh Ed25519 key from its request, which it now keeps. Proofs are signed only for packets that decrypt and parse, and are checked against an outstanding packet's hash before the signature.
   - **Retransmission.** A message unacknowledged after the timeout is sealed again with a fresh IV, so duplicate suppression by packet hash doesn't drop the retry. An acknowledgement of any of its transmissions counts. The timeout is two and a half round trips, at least half a second, doubling each try up to a minute. After five tries the link has failed and the caller closes it. All *provisional*.
   - **Window.** A sender may send up to 8 sequence numbers past its oldest unacknowledged message (*provisional*), matching the receiver's window. Counting outstanding messages instead would let acknowledgements that arrive out of order push the sender past what the receiver accepts. A full window returns `WindowFull`, and the caller queues.
@@ -334,6 +334,38 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Who the initiator is.** Inbound links are known by ID only, until links can identify their initiator.
   - **Fair shares between peers.** One peer may hold all the links peers can start. Per-identity limits need the initiator's identity; until then `ami-core` limits link requests per interface (D23).
 - **Revisit when:** the interop rig keeps a link open and closes it with the reference, or field data shows the timeouts hurt LoRa links.
+
+### D26. Chunked transfer
+
+- **Choice:**
+  - **Its own crate.** `ami-transfer` splits payloads larger than one message, reassembles them and enforces the D8 limits. It depends only on `ami-types` and `ami-crypto`; `ami-core` carries its frames as link messages. `ami-link` stays within its budget, and the code that guards the most memory has its own budget and review.
+  - **Over link messages.** A transfer travels as acknowledged link messages (D24), which are already reliable, in order and authenticated. So a chunk needs no offset and no retransmission of its own.
+  - **Frames.** Every message on an Ami link starts with a frame byte (Ami's own layout, not the reference's):
+    - 0x00, an application message;
+    - 0x01, a transfer's start: its 4-byte ID, 4-byte total size and the payload's SHA-256;
+    - 0x02, a chunk: the transfer ID, then the next bytes;
+    - 0x03, the sender abandoning a transfer, by ID;
+    - 0x04, the receiver refusing or dropping one, by ID.
+  - **Size.** An application message on a link holds at most 408 bytes: the 409-byte channel message less the frame byte. That is what `max_payload` reports over a link. A chunk carries 404 bytes.
+  - **Limits before allocation.** A start states the total size. One over 8 MiB, past 4 transfers or 8 MiB from that peer, past 32 transfers in all, or past 32 MiB reserved in all is refused before anything is allocated, and the sender is told. The per-peer byte limit is new in D8: without it one link could reserve the whole 32 MiB.
+  - **Memory.** A transfer's buffer grows by doubling as chunks arrive, but never past the stated size, and through fallible allocation, so memory held never exceeds what was reserved. A chunk that would pass the stated size drops the transfer.
+  - **IDs.** A sender's transfer IDs on a link increase and are never reused, so a refusal can't name a newer transfer. A start whose ID doesn't increase is refused, and drops the transfer it names.
+  - **Refusals.** The receiver tells the sender at most once per ID, and only for an ID that peer started. Chunks for IDs never started, or already refused, get no reply, so junk earns nothing back.
+  - **Integrity.** The finished payload must hash to the start's SHA-256, or it is dropped and refused. Each chunk is already authenticated by the link; the hash catches assembly mistakes and names the payload end to end.
+  - **Stalls and slow transfers.** A transfer with no chunk for 120 seconds is dropped and its reservation freed. A transfer must also finish within 120 seconds plus its size at 512 bytes a second, so trickling chunks can't hold a reservation forever: 8 MiB gets about 4.6 hours. Both are *provisional*. Large transfers over LoRa are out of reach anyway (§13).
+  - **Peers.** Reassembly is keyed by the caller's peer key, which for now is the link, and the caller drops a peer's transfers when its link closes.
+  - **No I/O.** Like the link table, it takes the time from the caller.
+- **What it doesn't give:**
+  - **Interop with the reference's own transfer protocol.** The reference uses its own contexts and part hashing for large transfers. Ami-to-Ami transfers don't need it; the interop suite will say whether the MVP does.
+  - **Fairness between peers.** Peers are links until links identify their initiator (D25). One link reserves at most 8 MiB, but a peer with four links can reserve the whole 32 MiB until its transfers finish or time out.
+  - **Resuming.** A dropped transfer starts again from the beginning.
+  - **Low-bandwidth refusal** (§13). Refusing large transfers on interfaces flagged as low bandwidth is `ami-core`'s job, since only it knows the interface.
+- **Left to `ami-core` and the spec:**
+  - **An API.** Spec §12 says applications ask for chunked transfer explicitly but has no call for it, nor the "necessary" flag §13 mentions. That is a protected §12 change, needed before `ami-core` offers transfers.
+  - **Sequence numbers.** An 8 MiB transfer is about 20,800 link messages, and a link carries at most 65,536 (D24). `ami-core` checks a link has enough left before starting a transfer, or opens a new link.
+  - **Bytes upward and outward.** A delivered transfer frees its reservation at once, so the inbound stream's 8 MiB byte limit (D8) must count it. The outbound queue counts messages, not bytes, so it needs a byte limit before it holds transfers.
+  - **Refusals and stalls.** The caller sends `Refused::reply` and a refusal for each transfer `poll` drops, stops an `Outgoing` when its peer refuses it, and calls `drop_peer` when a link closes.
+- **Revisit when:** Kizuna or the interop suite needs the reference's transfer protocol, or field data shows the stall timeout or limits hurt.
 
 ## Deferred past the MVP
 

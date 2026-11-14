@@ -1,9 +1,9 @@
-//! Encrypted sessions, delivery and chunked transfer (spec §9, §10).
+//! Encrypted sessions and delivery (spec §9, §10).
 //!
 //! So far: encrypted single packets to a destination's identity, signed
 //! delivery proofs, links opened by the three-packet handshake, and numbered,
 //! acknowledged messages on links, and the table that keeps links alive and
-//! times them out. Chunked transfer follows.
+//! times them out. Chunked transfer is in `ami-transfer` (D26).
 //!
 //! Sizes follow ADR 0004: the 383-byte limit and the handshake's packet sizes
 //! are stated there. The layouts are *observe*, Ami's working assumption until

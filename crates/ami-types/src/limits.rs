@@ -21,8 +21,8 @@ pub const ENCRYPTED_MDU: usize = 383;
 pub const LINK_MDU: usize = 415;
 
 /// Largest message on an open link, in bytes: [`LINK_MDU`] less the 6-byte
-/// envelope that numbers it (decision register D24). What `max_payload`
-/// reports for a peer reached over a link.
+/// envelope that numbers it (decision register D24). An application message
+/// gets one byte less, for its frame (D26).
 pub const CHANNEL_MDU: usize = 409;
 
 /// Most hops a path may have (spec §8).
@@ -79,6 +79,10 @@ pub const TRANSFERS_TOTAL_MAX: usize = 32;
 /// before anything is allocated.
 pub const TRANSFER_BYTES_MAX: usize = 8_388_608;
 
+/// Bytes held for incoming chunked transfers from one peer: 8 MiB, so no one
+/// peer can hold the whole budget (decision register D26).
+pub const TRANSFER_PEER_BYTES_MAX: usize = 8_388_608;
+
 /// Bytes held for incoming chunked transfers in all: 32 MiB.
 pub const TRANSFER_TOTAL_BYTES_MAX: usize = 33_554_432;
 
@@ -87,4 +91,5 @@ const _: () = assert!(ENCRYPTED_MDU < PLAIN_MDU && PLAIN_MDU < MTU);
 const _: () = assert!(ENCRYPTED_MDU < LINK_MDU && LINK_MDU < PLAIN_MDU);
 const _: () = assert!(CHANNEL_MDU + 6 == LINK_MDU);
 const _: () = assert!(TRANSFERS_PER_PEER_MAX <= TRANSFERS_TOTAL_MAX);
-const _: () = assert!(TRANSFER_BYTES_MAX <= TRANSFER_TOTAL_BYTES_MAX);
+const _: () = assert!(TRANSFER_BYTES_MAX <= TRANSFER_PEER_BYTES_MAX);
+const _: () = assert!(TRANSFER_PEER_BYTES_MAX <= TRANSFER_TOTAL_BYTES_MAX);
