@@ -1,5 +1,6 @@
-//! An open link (spec §9, decision register D23): a shared token key and a
-//! measured round-trip time.
+//! An open link (spec §9, §10, decision register D23, D24): a shared token
+//! key, a signing key for acknowledgements, the peer's signing key, a
+//! measured round-trip time and numbered messages.
 //!
 //! The initiator's link is established once the proof verifies. The
 //! responder's waits for the RTT packet, the first proof that the initiator
@@ -7,26 +8,37 @@
 //! use one key (*observe*).
 //!
 //! The token's MAC doesn't cover the packet's type or context byte, so a
-//! sealed payload could be relabelled. Each end remembers the RTT packet's
-//! token and refuses it as data. Replay and relabelling of data in general
-//! are left to acknowledgements, which number their packets (D23).
+//! sealed payload could be relabelled. Data therefore travels only as
+//! numbered messages in the channel context, delivered once and in order.
+//! Each end also refuses the RTT packet's token and its own outstanding
+//! packets reflected back.
 
-use ami_crypto::{SHA256_LEN, Token, TokenKey, decrypt_token};
-use ami_types::limits::LINK_MDU;
-use ami_wire::{DestinationType, Packet, PacketType};
+use ami_crypto::{Ed25519Public, Ed25519Secret, SHA256_LEN, TokenKey, decrypt_token};
+use ami_wire::{DestinationType, Packet, PacketType, packet_hash};
 
+use crate::channel::{CONTEXT_CHANNEL, Channel, seal_packet};
 use crate::packet::{CONTEXT_LINK_RTT, CONTEXT_NONE, LinkPacket, is_addressed};
 use crate::shape::is_token_shape;
-use crate::{LinkError, LinkId};
+use crate::{DeliveryProof, LinkError, LinkId};
 
 /// One end of a link.
 #[derive(Debug)]
 pub struct Link {
     id: LinkId,
-    key: TokenKey,
+    keys: LinkKeys,
     state: State,
-    /// The MAC of the RTT packet's token, refused as data.
+    /// The MAC of the RTT packet's token, refused as a message.
     rtt_mac: Option<[u8; SHA256_LEN]>,
+    channel: Channel,
+}
+
+/// A link's keys: the token key both ends share, this end's signing key for
+/// acknowledgements, and the peer's.
+#[derive(Debug)]
+pub(crate) struct LinkKeys {
+    pub(crate) token: TokenKey,
+    pub(crate) signing: Ed25519Secret,
+    pub(crate) peer: Ed25519Public,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -35,22 +47,33 @@ enum State {
     Established { rtt_us: u64 },
 }
 
+/// What a message packet brought: the messages now deliverable, in order,
+/// and the acknowledgement to send back.
+#[derive(Debug)]
+pub struct Received {
+    /// Messages to deliver, oldest first. Empty for a duplicate or for one
+    /// that arrived ahead of a gap.
+    pub messages: Vec<Vec<u8>>,
+    /// The acknowledgement to send, even for a duplicate.
+    pub proof: LinkPacket,
+}
+
 impl Link {
-    pub(crate) const fn established(id: LinkId, key: TokenKey, rtt_us: u64) -> Self {
-        Self {
-            id,
-            key,
-            state: State::Established { rtt_us },
-            rtt_mac: None,
-        }
+    pub(crate) fn established(id: LinkId, keys: LinkKeys, rtt_us: u64) -> Self {
+        Self::new(id, keys, State::Established { rtt_us })
     }
 
-    pub(crate) const fn awaiting_rtt(id: LinkId, key: TokenKey, proof_sent_at_us: u64) -> Self {
+    pub(crate) fn awaiting_rtt(id: LinkId, keys: LinkKeys, proof_sent_at_us: u64) -> Self {
+        Self::new(id, keys, State::AwaitingRtt { proof_sent_at_us })
+    }
+
+    fn new(id: LinkId, keys: LinkKeys, state: State) -> Self {
         Self {
             id,
-            key,
-            state: State::AwaitingRtt { proof_sent_at_us },
+            keys,
+            state,
             rtt_mac: None,
+            channel: Channel::default(),
         }
     }
 
@@ -60,14 +83,14 @@ impl Link {
         self.id
     }
 
-    /// Whether the link can send and receive data.
+    /// Whether the link can send and receive messages.
     #[must_use]
     pub const fn is_established(&self) -> bool {
         matches!(self.state, State::Established { .. })
     }
 
-    /// The round-trip time measured during the handshake, in microseconds,
-    /// once the link is established.
+    /// The smoothed round-trip time in microseconds, once the link is
+    /// established: first the handshake's, then updated by acknowledgements.
     #[must_use]
     pub const fn rtt_us(&self) -> Option<u64> {
         match self.state {
@@ -89,7 +112,7 @@ impl Link {
         let State::AwaitingRtt { proof_sent_at_us } = self.state else {
             return Err(LinkError::Malformed);
         };
-        if !self.is_for_link(packet, CONTEXT_LINK_RTT) {
+        if !self.is_data_for_link(packet, CONTEXT_LINK_RTT) {
             return Err(LinkError::Malformed);
         }
         self.decrypt(packet.payload)?;
@@ -100,39 +123,127 @@ impl Link {
         Ok(())
     }
 
-    /// Seals `plaintext` into a data packet on the link.
+    /// Sends `message` as the next numbered message, at `now_us`. It stays
+    /// outstanding until acknowledged.
     ///
     /// # Errors
     ///
     /// [`LinkError::NotEstablished`], [`LinkError::TooLarge`] above
-    /// [`LINK_MDU`] bytes, [`LinkError::Random`] or [`LinkError::Internal`].
-    pub fn seal(&self, plaintext: &[u8]) -> Result<LinkPacket, LinkError> {
+    /// `CHANNEL_MDU` bytes, [`LinkError::WindowFull`] while
+    /// [`crate::CHANNEL_WINDOW`] messages are outstanding,
+    /// [`LinkError::Exhausted`] once 65,536 messages have been sent, or
+    /// [`LinkError::Random`] or [`LinkError::Internal`].
+    pub fn send(&mut self, message: &[u8], now_us: u64) -> Result<LinkPacket, LinkError> {
         if !self.is_established() {
             return Err(LinkError::NotEstablished);
         }
-        self.seal_with_context(plaintext, CONTEXT_NONE)
+        self.channel
+            .send(&self.keys.token, self.id, message, now_us)
     }
 
-    /// Opens a data packet sent on the link. Its type, address and length
-    /// are checked before the key is used.
+    /// Opens a message packet. Its type, address and length, and whether it
+    /// is this end's own packet reflected back, are checked before the key
+    /// is used. Proves every packet that opens, even a duplicate.
     ///
     /// # Errors
     ///
     /// [`LinkError::NotEstablished`], [`LinkError::Malformed`] if the packet
-    /// isn't data on this link or carries the RTT packet's token, or
+    /// isn't a message on this link, is the RTT packet or this end's own,
+    /// or its envelope or sequence number doesn't fit, or
     /// [`LinkError::Decrypt`].
-    pub fn open(&self, packet: &Packet<'_>) -> Result<Vec<u8>, LinkError> {
+    pub fn receive(&mut self, packet: &Packet<'_>) -> Result<Received, LinkError> {
         if !self.is_established() {
             return Err(LinkError::NotEstablished);
         }
-        if !self.is_for_link(packet, CONTEXT_NONE) || self.is_rtt_token(packet.payload) {
+        if !self.is_data_for_link(packet, CONTEXT_CHANNEL) || self.is_rtt_token(packet.payload) {
             return Err(LinkError::Malformed);
         }
-        self.decrypt(packet.payload)
+        if self.channel.is_outstanding(&packet_hash(packet)) {
+            return Err(LinkError::Malformed);
+        }
+        let plaintext = self.decrypt(packet.payload)?;
+        let messages = self.channel.receive(&plaintext)?;
+        let proof = DeliveryProof::signed_with(&self.keys.signing, packet);
+        let proof = LinkPacket::new(
+            PacketType::Proof,
+            DestinationType::Link,
+            self.id.destination(),
+            CONTEXT_NONE,
+            proof.to_bytes().to_vec(),
+        );
+        Ok(Received { messages, proof })
     }
 
-    /// Remembers the RTT packet's token, so it can't be opened as data.
-    pub(crate) fn remember_rtt(&mut self, token: &[u8]) {
+    /// Takes the peer's acknowledgement, received at `now_us`. The proof's
+    /// hash must match an outstanding packet before its signature is
+    /// checked.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError::NotEstablished`], [`LinkError::Malformed`] if the packet
+    /// isn't an acknowledgement on this link or matches nothing outstanding,
+    /// or [`LinkError::BadProof`] if the peer didn't sign it.
+    pub fn accept_ack(&mut self, packet: &Packet<'_>, now_us: u64) -> Result<(), LinkError> {
+        let State::Established { rtt_us } = self.state else {
+            return Err(LinkError::NotEstablished);
+        };
+        let destination = self.id.destination();
+        let addressed = is_addressed(
+            packet,
+            PacketType::Proof,
+            DestinationType::Link,
+            destination,
+            CONTEXT_NONE,
+        );
+        if !addressed {
+            return Err(LinkError::Malformed);
+        }
+        let proof = DeliveryProof::parse(packet.payload)?;
+        if let Some(sample) = self.channel.acknowledge(&proof, &self.keys.peer, now_us)? {
+            let smoothed = rtt_us.saturating_mul(7).saturating_add(sample) / 8;
+            self.state = State::Established { rtt_us: smoothed };
+        }
+        Ok(())
+    }
+
+    /// Sends again every message whose acknowledgement is overdue at
+    /// `now_us`.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError::NotEstablished`], [`LinkError::Unacknowledged`] once a
+    /// message has gone unacknowledged after [`crate::MAX_TRIES`] tries, when
+    /// the caller closes the link, or [`LinkError::Random`] or
+    /// [`LinkError::Internal`].
+    pub fn poll(&mut self, now_us: u64) -> Result<Vec<LinkPacket>, LinkError> {
+        let State::Established { rtt_us } = self.state else {
+            return Err(LinkError::NotEstablished);
+        };
+        self.channel.poll(&self.keys.token, self.id, rtt_us, now_us)
+    }
+
+    /// When [`Link::poll`] next has something to send, if anything is
+    /// outstanding.
+    #[must_use]
+    pub fn next_deadline(&self) -> Option<u64> {
+        let rtt_us = self.rtt_us()?;
+        self.channel.next_deadline(rtt_us)
+    }
+
+    /// Messages sent and not yet acknowledged.
+    #[must_use]
+    pub fn outstanding(&self) -> usize {
+        self.channel.outstanding()
+    }
+
+    /// Seals the RTT packet and remembers its token.
+    pub(crate) fn seal_rtt(&mut self, plaintext: &[u8]) -> Result<LinkPacket, LinkError> {
+        let packet = seal_packet(&self.keys.token, self.id, CONTEXT_LINK_RTT, plaintext)?;
+        self.remember_rtt(packet.packet().payload);
+        Ok(packet)
+    }
+
+    fn remember_rtt(&mut self, token: &[u8]) {
         self.rtt_mac = token.last_chunk::<SHA256_LEN>().copied();
     }
 
@@ -140,25 +251,7 @@ impl Link {
         payload.last_chunk::<SHA256_LEN>() == self.rtt_mac.as_ref()
     }
 
-    pub(crate) fn seal_with_context(
-        &self,
-        plaintext: &[u8],
-        context: u8,
-    ) -> Result<LinkPacket, LinkError> {
-        if plaintext.len() > LINK_MDU {
-            return Err(LinkError::TooLarge { max: LINK_MDU });
-        }
-        let token = Token::encrypt(&self.key, plaintext).map_err(LinkError::from)?;
-        Ok(LinkPacket::new(
-            PacketType::Data,
-            DestinationType::Link,
-            self.id.destination(),
-            context,
-            token.into_bytes(),
-        ))
-    }
-
-    fn is_for_link(&self, packet: &Packet<'_>, context: u8) -> bool {
+    fn is_data_for_link(&self, packet: &Packet<'_>, context: u8) -> bool {
         is_addressed(
             packet,
             PacketType::Data,
@@ -172,6 +265,6 @@ impl Link {
         if !is_token_shape(payload.len(), 0) {
             return Err(LinkError::Decrypt);
         }
-        decrypt_token(&self.key, payload).map_err(|_| LinkError::Decrypt)
+        decrypt_token(&self.keys.token, payload).map_err(|_| LinkError::Decrypt)
     }
 }

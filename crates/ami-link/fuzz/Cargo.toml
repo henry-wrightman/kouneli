@@ -58,3 +58,10 @@ path = "fuzz_targets/link_data.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "envelope"
+path = "fuzz_targets/envelope.rs"
+test = false
+doc = false
+bench = false

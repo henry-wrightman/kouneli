@@ -1,19 +1,20 @@
-//! Opening arbitrary data and RTT packets on a link (invariant WIRE-1):
-//! never panics, and an arbitrary payload never opens.
+//! Arbitrary message, acknowledgement and RTT packets on a link (invariant
+//! WIRE-1): never panics, and an arbitrary payload is never accepted.
 
 #![no_main]
 
 use std::sync::{Mutex, OnceLock};
 
 use ami_crypto::{Ed25519Secret, X25519Secret};
-use ami_link::{CONTEXT_LINK_RTT, Link, PendingLink, respond};
+use ami_link::{CONTEXT_CHANNEL, CONTEXT_LINK_RTT, Link, PendingLink, respond};
 use ami_types::Destination;
 use ami_wire::{DestinationType, Flags, IdentityKeys, Packet, PacketType, Propagation};
 use libfuzzer_sys::fuzz_target;
 
-/// An established link, and a responder's link still waiting for its RTT.
-fn links() -> &'static (Link, Mutex<Link>) {
-    static LINKS: OnceLock<(Link, Mutex<Link>)> = OnceLock::new();
+/// An established link with one message outstanding, and a responder's
+/// link still waiting for its RTT packet.
+fn links() -> &'static Mutex<(Link, Link)> {
+    static LINKS: OnceLock<Mutex<(Link, Link)>> = OnceLock::new();
     LINKS.get_or_init(|| {
         let keys = IdentityKeys::from_secrets(
             X25519Secret::from_bytes([1; 32]),
@@ -22,18 +23,19 @@ fn links() -> &'static (Link, Mutex<Link>) {
         let destination = Destination::from_bytes([3; 16]);
         let mut pending = PendingLink::initiate(destination, &keys.public(), 0).unwrap();
         let (waiting, proof) = respond(&keys, destination, &pending.request(), 0).unwrap();
-        let (open, _) = pending.accept_proof(&proof.packet(), 0).unwrap();
-        (open, Mutex::new(waiting))
+        let (mut open, _) = pending.accept_proof(&proof.packet(), 0).unwrap();
+        open.send(b"outstanding", 0).unwrap();
+        Mutex::new((open, waiting))
     })
 }
 
-fn data<'a>(link: &Link, context: u8, payload: &'a [u8]) -> Packet<'a> {
+fn on_link<'a>(link: &Link, packet_type: PacketType, context: u8, payload: &'a [u8]) -> Packet<'a> {
     Packet {
         flags: Flags {
             context_flag: false,
             propagation: Propagation::Broadcast,
             destination_type: DestinationType::Link,
-            packet_type: PacketType::Data,
+            packet_type,
         },
         hops: 0,
         transport_id: None,
@@ -44,9 +46,12 @@ fn data<'a>(link: &Link, context: u8, payload: &'a [u8]) -> Packet<'a> {
 }
 
 fuzz_target!(|bytes: &[u8]| {
-    let (open, waiting) = links();
-    assert!(open.open(&data(open, 0, bytes)).is_err());
-    let mut waiting = waiting.lock().unwrap();
-    let packet = data(&waiting, CONTEXT_LINK_RTT, bytes);
-    assert!(waiting.accept_rtt(&packet, 0).is_err());
+    let mut links = links().lock().unwrap();
+    let (open, waiting) = &mut *links;
+    let message = on_link(open, PacketType::Data, CONTEXT_CHANNEL, bytes);
+    assert!(open.receive(&message).is_err());
+    let ack = on_link(open, PacketType::Proof, 0, bytes);
+    assert!(open.accept_ack(&ack, 0).is_err());
+    let rtt = on_link(waiting, PacketType::Data, CONTEXT_LINK_RTT, bytes);
+    assert!(waiting.accept_rtt(&rtt, 0).is_err());
 });

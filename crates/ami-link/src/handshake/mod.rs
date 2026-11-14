@@ -12,6 +12,10 @@
 //! the two fresh keys, salted with the link ID. The identity key only signs,
 //! so a leaked identity key doesn't expose past links. Every layout and the
 //! derivation are *observe*.
+//!
+//! Each end then signs acknowledgements with its own link signing key (D24):
+//! the responder with its identity key, the initiator with the fresh Ed25519
+//! key it sent in the request.
 
 use ami_crypto::{
     Ed25519Public, Ed25519Secret, KEY_LEN, SIGNATURE_LEN, SharedKey, Signature, TokenKey,
@@ -20,7 +24,8 @@ use ami_crypto::{
 use ami_types::Destination;
 use ami_wire::{DestinationType, IdentityKeys, IdentityPublic, Packet, PacketType};
 
-use crate::packet::{CONTEXT_LINK_PROOF, CONTEXT_LINK_RTT, CONTEXT_NONE, is_addressed, unrouted};
+use crate::packet::{CONTEXT_LINK_PROOF, CONTEXT_NONE, is_addressed, unrouted};
+use crate::session::LinkKeys;
 use crate::{Link, LinkError, LinkId, LinkPacket};
 
 /// Length of a link request's payload: two public keys.
@@ -33,15 +38,23 @@ pub const LINK_PROOF_LEN: usize = SIGNATURE_LEN + KEY_LEN;
 const MSGPACK_FLOAT64: u8 = 0xcb;
 
 /// The initiator's side of a handshake, waiting for the proof. It is spent
-/// once a proof is accepted, and its secret is dropped then.
+/// once a proof is accepted: its X25519 secret is dropped then, and its
+/// signing key moves to the link.
 #[derive(Debug)]
 pub struct PendingLink {
-    secret: Option<X25519Secret>,
+    ephemeral: Option<Ephemeral>,
     destination: Destination,
     identity: IdentityPublic,
     request: Vec<u8>,
     id: LinkId,
     sent_at_us: u64,
+}
+
+/// The initiator's fresh keys.
+#[derive(Debug)]
+struct Ephemeral {
+    x25519: X25519Secret,
+    ed25519: Ed25519Secret,
 }
 
 impl PendingLink {
@@ -60,7 +73,7 @@ impl PendingLink {
         let signing = Ed25519Secret::generate().map_err(LinkError::from)?;
         Ok(Self::with_keys(
             secret,
-            &signing.public_key(),
+            signing,
             destination,
             identity,
             now_us,
@@ -70,17 +83,20 @@ impl PendingLink {
     /// A request carrying these keys. Only tests choose the keys.
     fn with_keys(
         secret: X25519Secret,
-        signing: &Ed25519Public,
+        signing: Ed25519Secret,
         destination: Destination,
         identity: &IdentityPublic,
         now_us: u64,
     ) -> Self {
         let mut request = Vec::with_capacity(LINK_REQUEST_LEN);
         request.extend_from_slice(secret.public_key().as_bytes());
-        request.extend_from_slice(&signing.to_bytes());
+        request.extend_from_slice(&signing.public_key().to_bytes());
         let id = LinkId::of_request(&request_packet(destination, &request));
         Self {
-            secret: Some(secret),
+            ephemeral: Some(Ephemeral {
+                x25519: secret,
+                ed25519: signing,
+            }),
             destination,
             identity: *identity,
             request,
@@ -119,17 +135,40 @@ impl PendingLink {
         proof: &Packet<'_>,
         now_us: u64,
     ) -> Result<(Link, LinkPacket), LinkError> {
-        let destination = self.id.destination();
-        let Some(secret) = &self.secret else {
-            return Err(LinkError::Malformed);
+        let ephemeral = self.ephemeral.take().ok_or(LinkError::Malformed)?;
+        let token = match self.check_proof(proof, &ephemeral.x25519) {
+            Ok(token) => token,
+            Err(error) => {
+                self.ephemeral = Some(ephemeral);
+                return Err(error);
+            }
         };
-        if !is_addressed(
+        let keys = LinkKeys {
+            token,
+            signing: ephemeral.ed25519,
+            peer: *self.identity.ed25519(),
+        };
+        let rtt_us = now_us.saturating_sub(self.sent_at_us);
+        let mut link = Link::established(self.id, keys, rtt_us);
+        let rtt = link.seal_rtt(&rtt_plaintext(rtt_us))?;
+        Ok((link, rtt))
+    }
+
+    /// The link's token key, if `proof` is this link's proof from the
+    /// destination: shape first, then the signature, then key agreement.
+    fn check_proof(
+        &self,
+        proof: &Packet<'_>,
+        secret: &X25519Secret,
+    ) -> Result<TokenKey, LinkError> {
+        let addressed = is_addressed(
             proof,
             PacketType::Proof,
             DestinationType::Link,
-            destination,
+            self.id.destination(),
             CONTEXT_LINK_PROOF,
-        ) {
+        );
+        if !addressed {
             return Err(LinkError::Malformed);
         }
         let (signature, key) = split_proof(proof.payload)?;
@@ -140,12 +179,7 @@ impl PendingLink {
         let shared = secret
             .diffie_hellman(&key)
             .map_err(|_| LinkError::InvalidKey)?;
-        let rtt_us = now_us.saturating_sub(self.sent_at_us);
-        let mut link = Link::established(self.id, link_key(&shared, self.id)?, rtt_us);
-        let rtt = link.seal_with_context(&rtt_plaintext(rtt_us), CONTEXT_LINK_RTT)?;
-        link.remember_rtt(rtt.packet().payload);
-        self.secret = None;
-        Ok((link, rtt))
+        link_key(&shared, self.id)
     }
 }
 
@@ -194,12 +228,12 @@ pub fn respond(
 fn answer(
     keys: &IdentityKeys,
     id: LinkId,
-    initiator: &X25519Public,
+    initiator: &InitiatorKeys,
     secret: X25519Secret,
     now_us: u64,
 ) -> Result<(Link, LinkPacket), LinkError> {
     let shared = secret
-        .diffie_hellman(initiator)
+        .diffie_hellman(&initiator.x25519)
         .map_err(|_| LinkError::InvalidKey)?;
     let key = secret.public_key();
     let signer = keys.ed25519();
@@ -207,7 +241,12 @@ fn answer(
     let mut payload = Vec::with_capacity(LINK_PROOF_LEN);
     payload.extend_from_slice(&signature.to_bytes());
     payload.extend_from_slice(key.as_bytes());
-    let link = Link::awaiting_rtt(id, link_key(&shared, id)?, now_us);
+    let link_keys = LinkKeys {
+        token: link_key(&shared, id)?,
+        signing: Ed25519Secret::from_bytes(&signer.to_bytes()),
+        peer: initiator.ed25519,
+    };
+    let link = Link::awaiting_rtt(id, link_keys, now_us);
     let proof = LinkPacket::new(
         PacketType::Proof,
         DestinationType::Link,
@@ -228,9 +267,16 @@ const fn request_packet(destination: Destination, payload: &[u8]) -> Packet<'_> 
     )
 }
 
-/// The initiator's X25519 key from a request, after checking the length and
-/// both keys' encodings. The Ed25519 key is checked and not yet kept.
-fn parse_request(payload: &[u8]) -> Result<X25519Public, LinkError> {
+/// The initiator's public keys from a request.
+#[derive(Debug)]
+struct InitiatorKeys {
+    x25519: X25519Public,
+    ed25519: Ed25519Public,
+}
+
+/// The initiator's keys from a request, after checking the length and both
+/// keys' encodings.
+fn parse_request(payload: &[u8]) -> Result<InitiatorKeys, LinkError> {
     let (encryption, signing) = payload
         .split_first_chunk::<KEY_LEN>()
         .ok_or(LinkError::Malformed)?;
@@ -239,8 +285,11 @@ fn parse_request(payload: &[u8]) -> Result<X25519Public, LinkError> {
     if !encryption.is_canonical() {
         return Err(LinkError::Malformed);
     }
-    Ed25519Public::from_bytes(*signing).map_err(|_| LinkError::Malformed)?;
-    Ok(encryption)
+    let signing = Ed25519Public::from_bytes(*signing).map_err(|_| LinkError::Malformed)?;
+    Ok(InitiatorKeys {
+        x25519: encryption,
+        ed25519: signing,
+    })
 }
 
 /// The signature and responder key from a proof, after checking the length
@@ -284,52 +333,4 @@ fn rtt_plaintext(rtt_us: u64) -> Vec<u8> {
 }
 
 #[cfg(test)]
-mod tests {
-    use ami_crypto::{Ed25519Secret, TokenKey, X25519Secret, decrypt_token};
-    use ami_types::Destination;
-    use ami_wire::IdentityKeys;
-
-    use super::{PendingLink, answer, parse_request, rtt_plaintext};
-
-    fn secret(byte: u8) -> X25519Secret {
-        X25519Secret::from_bytes([byte; 32])
-    }
-
-    #[test]
-    fn the_link_key_is_hkdf_over_the_fresh_keys_salted_with_the_link_id() {
-        let identity = IdentityKeys::from_secrets(secret(1), Ed25519Secret::from_bytes(&[2; 32]));
-        let signing = Ed25519Secret::from_bytes(&[5; 32]).public_key();
-        let destination = Destination::from_bytes([6; 16]);
-        let mut pending =
-            PendingLink::with_keys(secret(3), &signing, destination, &identity.public(), 0);
-        let initiator = parse_request(pending.request().payload).unwrap();
-        let id = pending.link_id();
-        let (_, proof) = answer(&identity, id, &initiator, secret(4), 0).unwrap();
-        let (_, rtt) = pending.accept_proof(&proof.packet(), 1_500_000).unwrap();
-        let shared = secret(3).diffie_hellman(&secret(4).public_key()).unwrap();
-        let key = TokenKey::derive(shared.as_bytes(), Some(id.as_bytes()), &[]).unwrap();
-        let plaintext = decrypt_token(&key, rtt.packet().payload).unwrap();
-        assert_eq!(plaintext, rtt_plaintext(1_500_000));
-    }
-
-    fn float(bytes: &[u8]) -> f64 {
-        assert_eq!(bytes.len(), 9);
-        assert_eq!(bytes[0], 0xcb);
-        f64::from_be_bytes(bytes[1..].try_into().unwrap())
-    }
-
-    #[test]
-    fn the_rtt_is_sent_in_seconds() {
-        assert_eq!(
-            float(&rtt_plaintext(1_500_000)).to_bits(),
-            1.5_f64.to_bits()
-        );
-        assert_eq!(float(&rtt_plaintext(0)).to_bits(), 0.0_f64.to_bits());
-    }
-
-    #[test]
-    fn a_huge_rtt_is_clamped() {
-        let max = f64::from(u32::MAX) / 1_000_000.0;
-        assert_eq!(float(&rtt_plaintext(u64::MAX)).to_bits(), max.to_bits());
-    }
-}
+mod tests;

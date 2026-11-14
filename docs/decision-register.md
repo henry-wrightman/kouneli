@@ -293,6 +293,27 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **The RTT packet's size.** Ami's is 83 bytes; ADR 0004's 99 bytes suggests a longer plaintext. The rig decides.
 - **Revisit when:** the interop rig opens a link with the reference in both directions.
 
+### D24. Acknowledged messages on links
+
+- **Choice:**
+  - **Sequenced messages only.** Application data on a link travels as numbered messages, each in an envelope: a 2-byte message type, a 2-byte sequence number and a 2-byte length, then the message (*observe*). They are sent with the channel context, 0x0E (*observe*). Unsequenced link data is neither sent nor accepted, so the D23 replay fix can't be bypassed with another context.
+  - **Size.** A message holds at most 409 bytes (`CHANNEL_MDU`): the 415-byte link plaintext less the envelope. What `max_payload` reports for a peer reached over a link.
+  - **Acknowledgements.** The receiver proves each message packet it opens with a delivery proof: the packet hash, then a signature by its link signing key (D22's layout, *observe*). The responder signs with its identity key and the initiator with the fresh Ed25519 key from its request, which it now keeps. Proofs are signed only for packets that decrypt and parse, and are checked against an outstanding packet's hash before the signature.
+  - **Retransmission.** A message unacknowledged after the timeout is sealed again with a fresh IV, so duplicate suppression by packet hash doesn't drop the retry. An acknowledgement of any of its transmissions counts. The timeout is two and a half round trips, at least half a second, doubling each try up to a minute. After five tries the link has failed and the caller closes it. All *provisional*.
+  - **Window.** At most 8 messages are outstanding in each direction (*provisional*). A full window returns `WindowFull`, and the caller queues.
+  - **Order and duplicates.** Messages are delivered in sequence order. Ones that arrive early wait within the window. A message already delivered is proved again, so a lost acknowledgement doesn't stall the sender, but it is never delivered twice. One beyond the window is refused.
+  - **No wrapping.** Sequence numbers don't wrap. After 65,536 messages a link refuses to send more (`Exhausted`) and the caller opens a new one. A replay can never reuse a number, which a wrapping counter would allow after 65,536 messages.
+  - **Round-trip time.** Each acknowledgement of a first transmission updates a smoothed round-trip time (one eighth of each new sample). Retransmissions give no sample.
+  - **Memory.** Each link holds at most 8 outstanding messages with their transmission hashes and 8 early ones: about 8 KiB, so 8 MiB for a full link table.
+  - **No I/O.** The caller passes the time, sends the packets returned and calls `poll` when `next_deadline` passes.
+- **What it doesn't give:**
+  - **Reflection is only partly stopped.** Both directions use one key (D23). A reflected packet is refused while it's outstanding. After that it is delivered only if its sequence number falls in the receive window and hasn't arrived yet. Applications sign what they need to attribute. Native mode, with a key per direction, would close this.
+  - **Interop with a reference peer's raw link packets.** They are refused. If the interop suite needs them, they get their own context handling.
+  - **Signing cost.** Each replayed message packet costs a signature for its proof. `ami-core` rate-limits link packets per interface (D23).
+  - **Adaptive windows and loss figures.** The window is fixed, and loss for `link_quality` (D14) is counted by `ami-core` from retries.
+- **Not yet:** keepalives, closing a link and the link table, which come next.
+- **Revisit when:** the interop rig exchanges channel messages with the reference, or the simulator shows the window or timeouts hurt LoRa links.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

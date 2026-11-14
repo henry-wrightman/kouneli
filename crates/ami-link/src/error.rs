@@ -28,6 +28,13 @@ pub enum LinkError {
     BadProof,
     /// The link is still waiting for its handshake to finish.
     NotEstablished,
+    /// The link already has as many messages outstanding as its window
+    /// allows. Send again after an acknowledgement.
+    WindowFull,
+    /// The link has sent every sequence number it can. Open a new link.
+    Exhausted,
+    /// A message went unacknowledged after every try: the link has failed.
+    Unacknowledged,
     /// A cryptographic step failed in a way it shouldn't, such as key
     /// derivation refusing a fixed length.
     Internal,
@@ -55,6 +62,9 @@ impl fmt::Display for LinkError {
             Self::Malformed => f.write_str("malformed proof or unexpected packet"),
             Self::BadProof => f.write_str("proof doesn't verify"),
             Self::NotEstablished => f.write_str("the link is not established yet"),
+            Self::WindowFull => f.write_str("the link's send window is full"),
+            Self::Exhausted => f.write_str("the link has used up its sequence numbers"),
+            Self::Unacknowledged => f.write_str("a message went unacknowledged; the link failed"),
             Self::Internal => f.write_str("an internal cryptographic step failed"),
         }
     }

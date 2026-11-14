@@ -118,6 +118,9 @@ fn errors_have_distinct_messages() {
         (LinkError::InvalidKey, "key is invalid"),
         (LinkError::Internal, "internal"),
         (LinkError::NotEstablished, "not established"),
+        (LinkError::WindowFull, "window is full"),
+        (LinkError::Exhausted, "sequence numbers"),
+        (LinkError::Unacknowledged, "unacknowledged"),
     ];
     for (error, text) in errors {
         assert!(error.to_string().contains(text), "{error:?}");
