@@ -29,10 +29,14 @@ impl SeenAnnounces {
         self.keys.len()
     }
 
-    /// Records `key`, returning whether it was already there.
-    pub(crate) fn check_and_insert(&mut self, key: Key) -> bool {
+    pub(crate) fn contains(&self, key: &Key) -> bool {
+        self.keys.contains(key)
+    }
+
+    /// Records `key`, forgetting the oldest when full.
+    pub(crate) fn insert(&mut self, key: Key) {
         if self.keys.contains(&key) {
-            return true;
+            return;
         }
         if self.keys.len() >= self.max
             && let Some(oldest) = self.order.pop_front()
@@ -41,6 +45,5 @@ impl SeenAnnounces {
         }
         self.order.push_back(key);
         self.keys.insert(key);
-        false
     }
 }

@@ -298,6 +298,7 @@ fn no_limit_may_exceed_its_hard_cap() {
         known_identities_max: limits::KNOWN_IDENTITIES_MAX,
         announce_cache_max: limits::ANNOUNCE_CACHE_MAX,
         path_expiry: Millis(1),
+        ..RouterConfig::default()
     };
     assert_eq!(at_caps.validate(), Ok(()));
 }

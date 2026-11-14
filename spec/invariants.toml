@@ -64,6 +64,8 @@ tests = [
     "ami-route::limits::res_1_the_least_recently_announced_identity_is_forgotten_first",
     "ami-route::limits::res_1_a_full_duplicate_cache_still_blocks_replaying_the_current_announce",
     "ami-route::limits::res_1_refreshing_a_path_moves_it_in_the_eviction_order",
+    "ami-route::admission::res_1_rate_limit_state_stays_within_its_limit",
+    "ami-route::budgets::res_1_interfaces_past_the_limit_are_refused",
 ]
 
 [[invariant]]

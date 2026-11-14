@@ -48,6 +48,7 @@ fn caps_match_the_decision_register() {
     assert_eq!(limits::PENDING_PATH_REQUESTS_MAX, 1_024);
     assert_eq!(limits::LINK_TABLE_MAX, 1_024);
     assert_eq!(limits::RATE_LIMIT_ENTRIES_MAX, 16_384);
+    assert_eq!(limits::INTERFACES_MAX, 256);
     assert_eq!(limits::OUTBOUND_QUEUE_PER_CLASS, 256);
     assert_eq!(limits::INBOUND_STREAM_DEFAULT, 256);
     assert_eq!(limits::INBOUND_TOTAL_BYTES_MAX, 8 << 20);

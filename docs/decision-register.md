@@ -98,7 +98,8 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 | Seen packet hashes (duplicate suppression) | 65,536, oldest evicted first |
 | Pending path requests | 1,024 |
 | Link table | 1,024 links |
-| Rate-limit state per identity | 16,384 entries, least recently used evicted first |
+| Announce rate-limit state, per identity | 16,384 entries, least recently used evicted first |
+| Interfaces with admission state | 256 |
 | Outbound queue | 256 messages per priority class |
 | Inbound stream | 256 messages per stream by default, at most 8 MiB across all streams |
 | Incoming chunked transfers | 4 per peer and 32 in all; each at most 8 MiB, at most 32 MiB in all |
@@ -201,10 +202,17 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - A new announce replaces the path when it has no more hops, or when the current path has expired.
   - Paths may have up to 128 hops (spec §8), counted as received.
 - **Why:** hops and the transport ID aren't signed, and which of two announces is older can't be told until the interop rig observes the random hash. These rules keep a recorded announce from holding a path open forever.
-- **Not yet covered:** both of these wait for the rate limits and sender scores in the next `ami-route` change (spec §13).
-  - Once the duplicate cache has forgotten an older announce, a replay of it at equal hops can still refresh the path.
-  - A flood of announces for attacker-owned destinations can evict honest paths. The tables stay within their limits (RES-1), but what they hold is not protected.
-- **Revisit when:** the rig shows the random hash's timestamp, which allows "older announces are dropped" (§8), and when rate limits land.
+- **Admission (spec §8, §13):** these limits bound the risks below. All values are *provisional*.
+  - Each interface and the node have a budget of signature checks, keyed only by interface and taken from both or neither.
+  - Failed announces lower an interface's score. The score is recorded, but the interface is not muted: on a shared medium, muting would let anyone silence it with garbage.
+  - Each identity may change routing state at most once a minute, with a burst of five, across all its destinations. Shortened copies don't count, so relaying copies with fewer hops can't drain an honest identity's budget.
+  - Each interface may introduce at most 30 new destinations a minute, with a burst of 60.
+  - The node must remove an interface's state when it closes. Past 64 tracked interfaces, new ones are refused.
+- **Still open:**
+  - Once the duplicate cache has forgotten an older announce, a replay of it at equal hops can still refresh the path. The identity's rate limit slows this, but doesn't stop it.
+  - The new-destination rate slows displacement but doesn't prevent it. Each accepted attacker destination still evicts the path that expires first, which may be honest. With many interfaces, the node-wide rate is the per-interface rate times the number of interfaces. Many cheap identities also get around the per-identity limit.
+  - Eviction by priority (§8), such as keeping paths from well-scored interfaces, comes with field data.
+- **Revisit when:** the rig shows the random hash's timestamp, which allows "older announces are dropped" (§8), and field data shows realistic announce rates.
 
 ## Deferred past the MVP
 

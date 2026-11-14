@@ -6,7 +6,8 @@ use ami_types::limits::MAX_HOPS;
 use ami_types::{Destination, InterfaceId};
 use ami_wire::{IdentityPublic, RANDOM_HASH_LEN, VerifiedAnnounce};
 
-use crate::identities::KnownIdentities;
+use crate::admission::Admission;
+use crate::lru::LruMap;
 use crate::paths::PathTable;
 use crate::seen::SeenAnnounces;
 use crate::{ConfigError, Millis, Path, RouterConfig};
@@ -29,6 +30,10 @@ pub enum AnnounceOutcome {
     Duplicate,
     /// A valid announce over a longer path than the current one, which stays.
     Kept,
+    /// A valid announce that would have changed routing state, refused
+    /// because its identity or interface is over its rate (spec §13).
+    /// Nothing was recorded, so a later copy is not treated as a replay.
+    RateLimited,
     /// The announce is past the hop limit (spec §8). Nothing was recorded.
     TooManyHops,
 }
@@ -37,8 +42,9 @@ pub enum AnnounceOutcome {
 pub struct Router {
     config: RouterConfig,
     paths: PathTable,
-    identities: KnownIdentities,
+    identities: LruMap<Destination, IdentityPublic>,
     seen: SeenAnnounces,
+    admission: Admission,
 }
 
 impl Router {
@@ -51,8 +57,9 @@ impl Router {
         config.validate()?;
         Ok(Self {
             paths: PathTable::new(config.path_table_max),
-            identities: KnownIdentities::new(config.known_identities_max),
+            identities: LruMap::new(config.known_identities_max),
             seen: SeenAnnounces::new(config.announce_cache_max),
+            admission: Admission::new(config.admission),
             config,
         })
     }
@@ -77,12 +84,24 @@ impl Router {
             return AnnounceOutcome::TooManyHops;
         }
         let destination = announce.destination();
-        self.identities
-            .record(destination, announce.identity(), now);
         let random_hash = announce.random_hash();
-        let seen = self.seen.check_and_insert((destination, random_hash));
+        let seen = self.seen.contains(&(destination, random_hash));
         let current = self.paths.get(&destination).copied();
         let outcome = decide(current.as_ref(), seen, random_hash, hops, now);
+        // Shortened copies are replays of the current announce, so they don't
+        // spend the identity's budget: otherwise anyone could drain it.
+        let charged = matches!(outcome, AnnounceOutcome::New | AnnounceOutcome::Replaced);
+        let new_path = outcome == AnnounceOutcome::New;
+        if charged
+            && !self
+                .admission
+                .allow_change(announce.identity_hash(), interface, new_path, now)
+        {
+            return AnnounceOutcome::RateLimited;
+        }
+        self.identities
+            .insert(destination, announce.identity(), now);
+        self.seen.insert((destination, random_hash));
         let next_hop = announce.transport_id();
         let path = match (outcome, current) {
             (AnnounceOutcome::New | AnnounceOutcome::Replaced, _) => Path {
@@ -116,7 +135,32 @@ impl Router {
     /// The public keys behind `destination`, if an announce gave them.
     #[must_use]
     pub fn identity(&self, destination: &Destination) -> Option<IdentityPublic> {
-        self.identities.get(destination)
+        self.identities.get(destination).copied()
+    }
+
+    /// Takes one signature check from `interface`'s budget and the node's
+    /// (spec §8). Call before verifying an announce; refuse the announce when
+    /// this returns `false`.
+    pub fn admit_for_verification(&mut self, interface: InterfaceId, now: Millis) -> bool {
+        self.admission.admit_for_verification(interface, now)
+    }
+
+    /// Records an announce from `interface` that failed to parse or verify,
+    /// lowering the interface's score (spec §8).
+    pub fn report_bad_announce(&mut self, interface: InterfaceId, now: Millis) {
+        self.admission.report_bad(interface, now);
+    }
+
+    /// `interface`'s score: how many more failed announces it has room for
+    /// before it reaches the bottom. `None` for an untracked interface.
+    pub fn interface_score(&mut self, interface: InterfaceId, now: Millis) -> Option<u32> {
+        self.admission.score(interface, now)
+    }
+
+    /// Forgets `interface`'s admission state, freeing its slot. Call when the
+    /// interface closes.
+    pub fn remove_interface(&mut self, interface: InterfaceId) {
+        self.admission.remove_interface(interface);
     }
 
     /// Removes paths that have expired at `now`, returning how many.
@@ -140,6 +184,18 @@ impl Router {
     #[must_use]
     pub fn seen_count(&self) -> usize {
         self.seen.len()
+    }
+
+    /// Interfaces with admission state.
+    #[must_use]
+    pub fn interface_count(&self) -> usize {
+        self.admission.interface_count()
+    }
+
+    /// Identities with rate-limit state.
+    #[must_use]
+    pub fn rate_limit_count(&self) -> usize {
+        self.admission.rate_limit_count()
     }
 }
 
@@ -181,6 +237,8 @@ impl fmt::Debug for Router {
             .field("paths", &self.paths.len())
             .field("identities", &self.identities.len())
             .field("seen", &self.seen.len())
+            .field("interfaces", &self.admission.interface_count())
+            .field("rate_limits", &self.admission.rate_limit_count())
             .finish_non_exhaustive()
     }
 }
