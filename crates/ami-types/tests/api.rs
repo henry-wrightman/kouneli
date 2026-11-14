@@ -105,3 +105,11 @@ fn derived_order_puts_the_highest_class_first() {
     assert_eq!(Priority::ALL.iter().min(), Some(&Priority::Control));
     assert_eq!(Priority::ALL.iter().max(), Some(&Priority::Bulk));
 }
+
+#[test]
+fn interface_ids_keep_their_number() {
+    let id = ami_types::InterfaceId::new(7);
+    assert_eq!(id.get(), 7);
+    assert_eq!(id.to_string(), "if7");
+    assert!(ami_types::InterfaceId::new(1) < id);
+}

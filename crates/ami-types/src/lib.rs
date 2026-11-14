@@ -10,6 +10,7 @@
 mod aspect;
 mod error;
 mod hash;
+mod interface;
 pub mod limits;
 mod priority;
 mod quality;
@@ -18,6 +19,7 @@ mod receipt;
 pub use aspect::{ASPECT_MAX_LEN, Aspect, AspectError};
 pub use error::SendError;
 pub use hash::{Destination, GroupId, IdentityHash, TRUNCATED_HASH_LEN};
+pub use interface::InterfaceId;
 pub use priority::Priority;
 pub use quality::{ALL_LOST_PPM, LinkQuality};
 pub use receipt::{GroupReceipt, SendReceipt};

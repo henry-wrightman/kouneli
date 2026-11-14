@@ -1,0 +1,266 @@
+//! Routing state from announces (spec §8): the path table, known identities
+//! and duplicate suppression. Invariants ROUTE-1 (state half) and RES-1.
+
+// Marks this file as test code, so Clippy lets it unwrap and index.
+#![cfg(test)]
+
+use ami_route::{AnnounceOutcome, ConfigError, Millis, Router, RouterConfig};
+use ami_types::{Aspect, Destination, InterfaceId, limits};
+use ami_wire::{
+    Announce, IdentityKeys, NameHash, Packet, Propagation, VerifiedAnnounce, sign_announce,
+};
+
+const IFACE: InterfaceId = InterfaceId::new(1);
+const HOUR: u64 = 3_600_000;
+
+fn name() -> NameHash {
+    NameHash::of(&Aspect::new("app.test").unwrap())
+}
+
+/// Wire bytes of a signed announce for `keys`, as received after `hops` hops,
+/// relayed by `via` if given.
+fn announce_bytes(keys: &IdentityKeys, random: u8, hops: u8, via: Option<u8>) -> Vec<u8> {
+    let signed = sign_announce(keys, &name(), &[random; 10], None, b"").unwrap();
+    let mut packet = signed.packet();
+    packet.hops = hops;
+    if let Some(id) = via {
+        packet.transport_id = Some([id; 16]);
+        packet.flags.propagation = Propagation::Transport;
+    }
+    packet.encode(limits::MTU).unwrap()
+}
+
+fn verified(bytes: &[u8]) -> VerifiedAnnounce<'_> {
+    let packet = Packet::parse(bytes, limits::MTU).unwrap();
+    Announce::parse(&packet).unwrap().verify().unwrap()
+}
+
+fn router() -> Router {
+    Router::new(RouterConfig::default()).unwrap()
+}
+
+fn small(paths: usize, identities: usize, seen: usize) -> Router {
+    Router::new(RouterConfig {
+        path_table_max: paths,
+        known_identities_max: identities,
+        announce_cache_max: seen,
+        ..RouterConfig::default()
+    })
+    .unwrap()
+}
+
+#[test]
+fn route_1_a_verified_announce_creates_a_path_and_a_known_identity() {
+    let keys = IdentityKeys::generate().unwrap();
+    let bytes = announce_bytes(&keys, 1, 2, Some(7));
+    let announce = verified(&bytes);
+    let mut router = router();
+    assert_eq!(
+        router.on_announce(&announce, IFACE, Millis(0)),
+        AnnounceOutcome::New
+    );
+    let path = router.path(&announce.destination(), Millis(0)).unwrap();
+    assert_eq!(path.hops(), 2);
+    assert_eq!(path.next_hop(), Some([7; 16]));
+    assert_eq!(path.interface(), IFACE);
+    assert_eq!(
+        router.identity(&announce.destination()),
+        Some(keys.public())
+    );
+}
+
+#[test]
+fn route_1_announces_that_fail_verification_never_reach_the_router() {
+    // The router only takes a VerifiedAnnounce. A forged announce stops at
+    // verify, so nothing about it can be recorded.
+    let keys = IdentityKeys::generate().unwrap();
+    let mut bytes = announce_bytes(&keys, 1, 0, None);
+    let last = bytes.len() - 1;
+    bytes[last] ^= 1; // inside the signature
+    let packet = Packet::parse(&bytes, limits::MTU).unwrap();
+    assert!(Announce::parse(&packet).unwrap().verify().is_err());
+    let router = router();
+    assert_eq!(router.path_count(), 0);
+    assert_eq!(router.identity_count(), 0);
+    assert_eq!(router.seen_count(), 0);
+}
+
+#[test]
+fn a_duplicate_announce_changes_nothing() {
+    let keys = IdentityKeys::generate().unwrap();
+    let bytes = announce_bytes(&keys, 1, 3, None);
+    let mut router = router();
+    router.on_announce(&verified(&bytes), IFACE, Millis(0));
+    let before = router
+        .path(&verified(&bytes).destination(), Millis(0))
+        .copied();
+    assert_eq!(
+        router.on_announce(&verified(&bytes), InterfaceId::new(2), Millis(HOUR)),
+        AnnounceOutcome::Duplicate
+    );
+    let after = router
+        .path(&verified(&bytes).destination(), Millis(HOUR))
+        .copied();
+    assert_eq!(before, after);
+}
+
+#[test]
+fn a_shorter_path_replaces_a_longer_one() {
+    let keys = IdentityKeys::generate().unwrap();
+    let mut router = router();
+    let far = announce_bytes(&keys, 1, 5, Some(1));
+    let near = announce_bytes(&keys, 1, 2, Some(2));
+    router.on_announce(&verified(&far), IFACE, Millis(0));
+    assert_eq!(
+        router.on_announce(&verified(&near), IFACE, Millis(1)),
+        AnnounceOutcome::Replaced
+    );
+    let path = router
+        .path(&verified(&near).destination(), Millis(1))
+        .unwrap();
+    assert_eq!((path.hops(), path.next_hop()), (2, Some([2; 16])));
+}
+
+#[test]
+fn a_longer_path_waits_until_the_shorter_one_expires() {
+    let keys = IdentityKeys::generate().unwrap();
+    let mut router = router();
+    let expiry = RouterConfig::default().path_expiry.0;
+    let near = announce_bytes(&keys, 1, 2, Some(1));
+    let far = announce_bytes(&keys, 2, 5, Some(2));
+    router.on_announce(&verified(&near), IFACE, Millis(0));
+    assert_eq!(
+        router.on_announce(&verified(&far), IFACE, Millis(1)),
+        AnnounceOutcome::Kept
+    );
+    assert_eq!(
+        router.on_announce(&verified(&far), IFACE, Millis(expiry)),
+        AnnounceOutcome::Replaced
+    );
+}
+
+#[test]
+fn a_new_announce_at_equal_hops_refreshes_the_path() {
+    let keys = IdentityKeys::generate().unwrap();
+    let mut router = router();
+    let first = announce_bytes(&keys, 1, 3, Some(1));
+    let second = announce_bytes(&keys, 2, 3, Some(2));
+    router.on_announce(&verified(&first), IFACE, Millis(0));
+    assert_eq!(
+        router.on_announce(&verified(&second), IFACE, Millis(HOUR)),
+        AnnounceOutcome::Replaced
+    );
+    let path = router
+        .path(&verified(&second).destination(), Millis(HOUR))
+        .unwrap();
+    assert_eq!(path.next_hop(), Some([2; 16]));
+    assert_eq!(
+        path.expires(),
+        Millis(HOUR + RouterConfig::default().path_expiry.0)
+    );
+}
+
+#[test]
+fn announces_at_the_hop_limit_are_ignored() {
+    let keys = IdentityKeys::generate().unwrap();
+    let mut router = router();
+    let at_limit = announce_bytes(&keys, 1, limits::MAX_HOPS, Some(1));
+    assert_eq!(
+        router.on_announce(&verified(&at_limit), IFACE, Millis(0)),
+        AnnounceOutcome::TooManyHops
+    );
+    assert_eq!((router.path_count(), router.identity_count()), (0, 0));
+    let below = announce_bytes(&keys, 2, limits::MAX_HOPS - 1, Some(1));
+    assert_eq!(
+        router.on_announce(&verified(&below), IFACE, Millis(0)),
+        AnnounceOutcome::New
+    );
+}
+
+#[test]
+fn expired_paths_are_hidden_then_removed() {
+    let keys = IdentityKeys::generate().unwrap();
+    let mut router = router();
+    let expiry = RouterConfig::default().path_expiry.0;
+    let bytes = announce_bytes(&keys, 1, 1, None);
+    let destination = verified(&bytes).destination();
+    router.on_announce(&verified(&bytes), IFACE, Millis(0));
+    assert!(router.path(&destination, Millis(expiry - 1)).is_some());
+    assert!(router.path(&destination, Millis(expiry)).is_none());
+    assert_eq!(router.expire(Millis(expiry - 1)), 0);
+    assert_eq!(router.expire(Millis(expiry)), 1);
+    assert_eq!(router.path_count(), 0);
+}
+
+#[test]
+fn res_1_the_path_table_stays_within_its_limit_and_evicts_the_oldest() {
+    let mut router = small(4, 100, 100);
+    let mut destinations = Vec::new();
+    for i in 0..10u64 {
+        let keys = IdentityKeys::generate().unwrap();
+        let bytes = announce_bytes(&keys, 1, 1, None);
+        destinations.push(verified(&bytes).destination());
+        router.on_announce(&verified(&bytes), IFACE, Millis(i * HOUR));
+        assert!(router.path_count() <= 4);
+    }
+    let now = Millis(10 * HOUR);
+    let kept: Vec<Destination> = destinations
+        .iter()
+        .copied()
+        .filter(|d| router.path(d, now).is_some())
+        .collect();
+    assert_eq!(kept, destinations[6..]);
+}
+
+#[test]
+fn res_1_known_identities_and_seen_announces_stay_within_their_limits() {
+    let mut router = small(100, 3, 5);
+    for i in 0..12u64 {
+        let keys = IdentityKeys::generate().unwrap();
+        let bytes = announce_bytes(&keys, 1, 1, None);
+        router.on_announce(&verified(&bytes), IFACE, Millis(i));
+        assert!(router.identity_count() <= 3);
+        assert!(router.seen_count() <= 5);
+    }
+    assert_eq!((router.identity_count(), router.seen_count()), (3, 5));
+}
+
+#[test]
+fn res_1_random_announce_streams_never_exceed_any_limit() {
+    let identities: Vec<IdentityKeys> =
+        (0..12).map(|_| IdentityKeys::generate().unwrap()).collect();
+    let mut router = small(5, 4, 6);
+    let mut state: u64 = 0x5eed_0000_0000_0004;
+    for step in 0..600u64 {
+        state ^= state.wrapping_shl(13);
+        state ^= state.wrapping_shr(7);
+        state ^= state.wrapping_shl(17);
+        let pick = usize::try_from(state.checked_rem(12).unwrap()).unwrap();
+        let bytes = state.to_le_bytes();
+        let hops = bytes[1].checked_rem(130).unwrap();
+        let random = bytes[2].checked_rem(3).unwrap();
+        let wire = announce_bytes(&identities[pick], random, hops, Some(bytes[3]));
+        router.on_announce(&verified(&wire), IFACE, Millis(step * HOUR / 10));
+        assert!(router.path_count() <= 5);
+        assert!(router.identity_count() <= 4);
+        assert!(router.seen_count() <= 6);
+        if step % 50 == 0 {
+            router.expire(Millis(step * HOUR / 10));
+        }
+    }
+}
+
+#[test]
+fn configuration_may_lower_limits_but_never_raise_them() {
+    let raised = RouterConfig {
+        path_table_max: limits::PATH_TABLE_MAX + 1,
+        ..RouterConfig::default()
+    };
+    assert_eq!(Router::new(raised).err(), Some(ConfigError::AboveHardCap));
+    let zero = RouterConfig {
+        announce_cache_max: 0,
+        ..RouterConfig::default()
+    };
+    assert_eq!(Router::new(zero).err(), Some(ConfigError::Zero));
+    assert!(Router::new(RouterConfig::default()).is_ok());
+}
