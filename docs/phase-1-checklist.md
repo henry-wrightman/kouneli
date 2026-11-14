@@ -19,12 +19,14 @@ Goal (spec §16): Ami's own Reticulum-compatible backend behind the public API i
 
 ## Work (agent unless marked; one concern per PR)
 
-4. [ ] **Reference pin (ADR 0004).** Choose the Python Reticulum release that interop runs against. From its behaviour and public descriptions only (§4), record the facts the spec marks *verify*:
+4. [x] **Reference pin (ADR 0004).** Pinned `rns` 1.6.0 for interop, and recorded from its public descriptions only (§4) the facts the spec marks *verify*:
    - identity and destination hash sizes (§5)
    - header layout and the 500-byte packet limit (§6)
    - the token format (§9)
    - **Kizuna depends on two of these.** It caps every one-packet message at 380 bytes, assuming about 465 bytes of payload in an encrypted single packet. It also keeps votes at about 100 bytes to fit a 124-byte LoRa frame. Send Kizuna the pinned payload size, and flag anything that breaks either assumption.
-5. [ ] **Interop rig.** Run the pinned reference daemon as a separate program, never a Cargo dependency, so tests can exchange packets with it. Add a nightly CI job for it. COMPAT-1.
+5. [ ] **Interop rig.** Run the pinned reference daemon as a separate program, never a Cargo dependency, so tests can exchange packets with it. Install it with hash checking (ADR 0004). Add a nightly CI job for it. COMPAT-1.
+   - Confirm every fact ADR 0004 marks *observe*, from captured packets. These include the name-hash length, the hash inputs, the link payload, HKDF parameters, context values, how announces are ordered, and where stamps sit.
+   - Save known-answer values for items 7 and 8.
 6. [ ] **`ami-types`.** Identity hashes, destinations, aspects, priority classes and limits. Also the §12 types that carry no payload: `SendError`, receipts and `LinkQuality`. `ami-types` depends on nothing (§3).
 7. [ ] **`ami-crypto`.** Thin wrappers over the approved libraries:
    - secrets are zeroized and never logged

@@ -1,0 +1,129 @@
+# ADR 0004: Pin the reference Reticulum at rns 1.6.0
+
+Status: accepted (2026-11-14) for the Phase 1 MVP. Each fact marked *observe* below is confirmed or corrected by the interop rig (Phase 1 item 5).
+
+## Context
+
+Spec §4 and §15 pin compatibility mode to one version of the reference implementation and test against it (COMPAT-1). Spec §5, §6, §8 and §9 mark several facts *verify*, and Kizuna sizes its messages from §6.
+
+**Sources.** These facts come only from public descriptions, as spec §4 requires:
+
+- the package index entry for `rns` (pypi.org/pypi/rns/json)
+- the reference's GitHub release notes
+- the manual's Understanding, Reference and Interfaces pages (markqvist.github.io/Reticulum/manual)
+
+Nothing was taken from the reference's source code, and nothing was downloaded or run. They were read on 2026-11-14.
+
+## Decision
+
+**Pin `rns` 1.6.0,** released 2026-11-07. Pip installs it with hash checking, into its own virtual environment:
+
+| File | SHA-256 |
+| --- | --- |
+| `rns-1.6.0-py3-none-any.whl` | `fcf2d07eebafea7e56a94542bd74646e451b0f33bb3efb5f914bbbba38b39f36` |
+| `rns-1.6.0.tar.gz` | `aa99d550dacd0c895d81cac6d0740fbd8e89bdb3d452c555a51ef2305a6e5e4d` |
+
+Its declared dependencies are `cryptography` and `pyserial`. The rig pins those by hash as well.
+
+**Why not 1.5.7,** the last release before stamps (see Consequences)? 1.6.0 is the newest release. The stamp changes after it are only planned, so there is no later release to pin to, and an older pin would only age faster. 1.6.0 checks stamps without requiring them, so the MVP can interoperate without producing them. The pin will have a short shelf life, because stamp enforcement is the next planned change.
+
+**The reference has no protocol version.** The documents name none apart from the package version, so "the pinned version" in spec §4 means a package release.
+
+## Facts recorded
+
+*Stated* means the documents say it. *Inferred* means it was worked out from stated numbers. *Observe* means the interop rig must confirm it.
+
+**Identity and addressing (§5)**
+
+- An identity is an X25519 key and an Ed25519 key, 32 bytes each, so the public key is 64 bytes. *Stated*
+- Hashes are SHA-256. Identity and destination hashes are truncated to 16 bytes. *Stated*
+- Names are an app name followed by aspects, joined with dots. *Stated*
+- The name hash is 10 bytes, worked out from the size of an announce. *Inferred; observe*
+- Exactly what goes into a destination hash. *Observe*
+
+**Packets (§6)**
+
+- The flags byte, from the most significant bit:
+
+  | Bits | Field | Values |
+  | --- | --- | --- |
+  | 7 | Interface access code present | |
+  | 6 | Header type | |
+  | 5 | Context flag | |
+  | 4 | Propagation type | broadcast, transport |
+  | 3–2 | Destination type | single, group, plain, link |
+  | 1–0 | Packet type | data, announce, link request, proof |
+
+  *Stated*
+- After the flags byte come a hops byte, one 16-byte address (header type 1) or two (header type 2, where the first is the transport ID), and a context byte. *Stated, except naming the transport ID, which is inferred*
+- So the headers are 19 and 35 bytes. *Inferred*
+- An interface access code of 1 to 64 bytes follows the first two bytes when the flag is set. *Stated*
+- The MTU is 500 bytes. *Stated*
+- The payload limits are:
+  - plain packets: 464 bytes. *Stated*
+  - encrypted single packets: 383 bytes. *Stated*
+  - links: about 415 bytes. *Inferred; observe*
+
+  The manual's packet description allows up to 465 bytes of data. The 464-byte limit appears to leave room for the 35-byte header a relay may add and one byte of interface access code. The encrypted limit appears to also leave room for a 32-byte ephemeral key, a 16-byte IV and a 32-byte HMAC, with padding to 16-byte blocks. *Inferred*
+- Link MTU discovery can raise a link's MTU above 500 bytes. *Stated*
+- Context byte values. *Observe*
+
+**Announces (§8)**
+
+- An announce carries:
+  - the destination hash
+  - the public key
+  - a name hash
+  - a random part
+  - optional app data
+  - an Ed25519 signature
+  - a 32-byte ratchet key, if ratchets are on
+
+  The aspect names are not sent. *Stated*
+- A minimal announce is 167 bytes. *Stated*
+- Since 1.6.0, announces may carry stamps and a link-request cost. *Stated; where they sit: observe*
+- Whether the random part holds a timestamp, and how a node decides which announcement is newer. *Observe*
+
+**Links (§9)**
+
+- The handshake is three packets:
+  - **Link request** (83 bytes) carrying the initiator's ephemeral keys.
+  - **Proof** (115 bytes) carrying the responder's X25519 key and a signature from the destination's key over the link ID and that key.
+  - **RTT packet** (99 bytes).
+
+  *Stated*
+- The link ID is a hash of the link request. *Stated; exact input: observe*
+- Transport nodes verify a relayed link proof before they use it. *Stated*
+
+**Encryption (§9)**
+
+- The token format is Fernet without its version and timestamp fields: AES-256-CBC with PKCS7 padding, HMAC-SHA256 and a random IV. *Stated*
+- Key exchange uses HKDF. *Stated* How its output feeds the token's keys, and HKDF's parameters. *Observe*
+- The token adds 48 bytes plus padding. *Inferred*
+
+**Optional features the MVP leaves out**
+
+- **Ratchets** are turned on per destination. They rotate every 30 minutes, and a received ratchet expires after 30 days. *Stated* Senders appear to encrypt to the newest ratchet key announced. *Inferred; observe* The MVP must still accept announces that carry a ratchet key.
+- **Interface access codes** sign each packet with a key derived from a network name or passphrase. *Stated* They are deferred under decision register D12.
+
+## Consequences
+
+- **Spec patch for the human.** These facts update spec §4 (no protocol version), §6 (the full flags byte and the payload limits) and §8 and §9 (relayed link proofs are verified; the token format). The facts marked *observe* keep their *verify* markers.
+- **Kizuna.** `max_payload` for an encrypted single packet is 383 bytes. Kizuna's 380-byte cap covers its whole payload, including its own message tag, so it fits with 3 bytes to spare.
+- **Stamps.**
+  - The release notes plan the rollout. Neither later release exists yet:
+    - 1.6.1 sends stamps by default but doesn't require them.
+    - 1.6.2 requires them, dropping announces, path requests and link requests that lack them.
+  - Before the pin moves to 1.6.2 or later, Ami must generate and check stamps.
+  - That conflicts with spec §13, which leaves proof of work out of v0. It needs a spec change when the pin moves.
+  - Until then, Ami accepts stamps it receives and produces none.
+  - In 1.6.0, a destination may already announce a cost for link requests, and an operator may configure it to require one. The MVP can't open links to such a destination. It still reaches it with single packets.
+- **The interop rig (item 5)** confirms every *observe* fact by capturing the pinned reference's packets. It also produces the known-answer values for `ami-crypto` and `ami-wire` (items 7 and 8).
+- **Moving the pin** is a deliberate PR that updates this ADR's hashes and reruns the interop suite.
+- **License.** The reference uses the "Reticulum License". The spec §17 review of it remains deferred (decision register).
+
+## Not verified
+
+- Nothing was observed on the wire. Every *inferred* and *observe* fact can still change once the rig runs.
+- The release notes call stamps backwards-compatible. Whether a strict parser that rejects trailing bytes (§6) accepts 1.6.0 announces is unknown until the rig runs. If the rig finds stamps where §6's rules would reject them, a spec patch must follow before `ami-wire` (item 8) is done.
+- The GitHub release notes were read in summary only. The stamp plan rests on that summary.

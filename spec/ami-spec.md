@@ -77,13 +77,13 @@ Ami implements Reticulum's wire protocol itself, behind a stable API. Its intern
 Rules:
 
 - The backend MUST sit behind an internal trait. No backend type appears in the public API.
-- Compatibility mode is pinned to a named Reticulum protocol version and tested against the reference implementation.
+- Compatibility mode is pinned to a named release of the reference implementation and tested against it. The reference has no protocol version apart from its release number (ADR 0004).
 - Ami MUST NOT copy code or documentation text from the reference Reticulum implementation, whose license adds clauses beyond standard open source. Reimplement from observed behavior and public descriptions, and get the license question reviewed before Phase 1.
 - Reticulum-rs describes itself as a port of the reference implementation, so it is treated as possibly derived from it. Ami MUST NOT copy or adapt its code or documentation text unless the license review allows it. Ami MAY run it as a separate program to observe behavior, for example as an extra interop peer, but MUST NOT add it as a Cargo dependency.
 
 ## 5. Identity and addressing
 
-These details follow Reticulum as understood when this spec was written, and MUST be verified against the protocol before implementation.
+The key types and hash sizes below match the pinned reference's public descriptions (ADR 0004). The exact inputs to each hash MUST be confirmed against the reference before implementation.
 
 - An identity is an X25519 key pair for encryption plus an Ed25519 key pair for signing.
 - A destination address is a 16-byte truncated hash of the identity and an application name with aspects, for example `kizuna.zone.<zone_id>`.
@@ -92,7 +92,7 @@ These details follow Reticulum as understood when this spec was written, and MUS
 
 ## 6. Packets
 
-In compatibility mode, packets follow Reticulum's format: a flags byte (header type, propagation, destination type, packet type), a hop count, an optional 16-byte transport ID, the 16-byte destination, a context byte and the payload. Maximum packet size is 500 bytes, leaving roughly 465 bytes for payload after headers (*verify*).
+In compatibility mode, packets follow Reticulum's format: a flags byte (interface access code flag, header type, context flag, propagation type, destination type, packet type), a hop count, an optional interface access code, an optional 16-byte transport ID, the 16-byte destination, a context byte and the payload. Maximum packet size is 500 bytes. The largest payload is 464 bytes in a plain packet and 383 bytes in an encrypted single packet (ADR 0004). The payload of a link packet is about 415 bytes (*verify*).
 
 Parsing rules:
 
@@ -134,7 +134,7 @@ Encryption is allowed on ISM bands. Amateur bands generally forbid it, so Ami MU
 - Nodes broadcast signed announcements of their destinations and public keys.
 - `ami-wire` verifies each announcement before it reaches `ami-route`. The packet's destination field MUST equal the address derived (§5) from the public keys and name hash in the announcement, and the signature MUST be valid. The binding check runs first because it is cheaper.
 - `ami-route` takes announcements only as a verified type that `ami-wire` constructs after both checks pass. `ami-wire` also signs the node's own announcements and exposes the packet hash of each parsed packet, so `ami-route` needs no crypto dependency.
-- Link proofs that a transport node relays are verified the same way before they change link-table state (*verify* against the protocol).
+- Link proofs that a transport node relays are verified the same way before they change link-table state.
 - Before verification, announcements MUST pass a per-interface limit and a node-wide limit on signature verifications. Neither limit keeps state derived from the announcement's contents. A packet whose hash matches an announcement already verified MAY be dropped before verification. Per-identity and per-destination limits (§13) apply only after verification.
 - Verification proves only that the key holder created the announcement. Hops and transport ID are unsigned, and announcements for a destination that are older than the newest one seen are dropped (*verify*).
 - Transport nodes keep path tables built from announcements, with hop limits (maximum 128) and expiry.
@@ -145,7 +145,7 @@ Encryption is allowed on ISM bands. Amateur bands generally forbid it, so Ami MU
 ## 9. Links and encryption
 
 - A link is an encrypted session set up by a three-packet handshake with fresh ephemeral keys, giving forward secrecy.
-- Content is encrypted and authenticated (AES-256 with HMAC-SHA256 in Reticulum's token format; *verify*).
+- Content is encrypted and authenticated with Reticulum's token format: AES-256-CBC with PKCS7 padding and HMAC-SHA256, without Fernet's version and timestamp fields (ADR 0004). Ami checks the MAC in constant time before it decrypts anything.
 - Ami uses only reviewed crypto libraries through `ami-crypto`, and implements no primitives itself.
 - Secrets use zeroizing types and are never logged.
 
