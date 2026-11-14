@@ -4,17 +4,30 @@
 [[invariant]]
 id = "WIRE-1"
 text = "Parsing never panics and never allocates more than the interface maximum, for any input."
-tests = []
+tests = [
+    "ami-wire::packet::wire_1_oversize_input_is_rejected_before_anything_else",
+    "ami-wire::packet::wire_1_the_limit_never_exceeds_the_mtu",
+    "ami-wire::packet::wire_1_input_exactly_at_the_limit_is_accepted",
+    "ami-wire::packet::wire_1_parsing_random_input_never_panics",
+]
 
 [[invariant]]
 id = "WIRE-2"
 text = "Encoding a parsed packet reproduces the original bytes exactly."
-tests = []
+tests = [
+    "ami-wire::packet::wire_2_encoding_a_parsed_packet_reproduces_its_bytes",
+    "ami-wire::packet::wire_2_every_valid_flags_byte_round_trips_through_a_packet",
+]
 
 [[invariant]]
 id = "WIRE-3"
 text = "Packets with unknown flags, trailing bytes or oversize payloads are rejected."
-tests = []
+tests = [
+    "ami-wire::packet::wire_3_packets_with_an_interface_access_code_are_rejected",
+    "ami-wire::packet::wire_3_flag_combinations_ami_rejects",
+    "ami-wire::packet::wire_3_oversize_payloads_are_rejected",
+    "ami-wire::packet::wire_3_truncated_headers_are_rejected",
+]
 
 [[invariant]]
 id = "ID-1"
