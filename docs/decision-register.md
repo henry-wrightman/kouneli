@@ -1,0 +1,207 @@
+# Decision register
+
+This register records the technical decisions taken to reach a working MVP, and what is deferred past it. The agent recommended each one on 2026-11-14, at the human's request, balancing security, reliability and scale. None of them has been reviewed yet.
+
+Each entry says what was chosen, why, and when to revisit it. A decision that needs spec text goes into a spec patch for the human. Once the human applies it, the spec is authoritative and the entry here only records why.
+
+## The MVP
+
+Two or more `amid` nodes on Linux exchange announces, single packets, links and chunked transfers with each other and with the pinned reference Reticulum, over TCP and UDP. Kizuna validators on one machine finalize transfers through Ami (Kizuna's milestone M2).
+
+The MVP covers Phase 1 checklist items 4–14 without RNode. RNode and the real-radio measurements come straight after it, and Phase 1 still needs them to pass its gate.
+
+## Decisions
+
+### D1. Async runtime
+
+Tokio, kept to the edges: its runtime runs only in `ami-iface` and `amid`, and `ami-core` uses only its `sync` primitives. The full reasoning is in ADR 0003.
+
+### D2. Crypto libraries
+
+- **Choice:** RustCrypto and dalek crates, all from one release generation:
+  - `x25519-dalek` and `ed25519-dalek`
+  - `aes` with `cbc`, `hmac`, `hkdf` and `sha2`
+  - `rand_core` with `getrandom`, for the operating system's random number generator
+  - `zeroize` for secrets
+  - `subtle` for constant-time comparison
+- **Use:** only inside `ami-crypto` (spec §9).
+- **Token handling:** the MAC is checked in constant time before any decryption or padding check. Failure returns a single error with no detail, so the code never acts as a padding oracle.
+- **Why:** these crates are widely reviewed and used, and come with no C toolchain or `unsafe` of our own. Using one generation keeps `multiple-versions = "deny"` passing.
+- **Revisit when:** a crate has a security advisory, or the external review in Phase 4 asks for a change.
+
+### D3. Ed25519 verification is strict
+
+- **Choice:** announce and proof signatures are checked with strict verification. On top of the plain check, it rejects weak (small-order) public keys and signature points, and non-canonical point encodings.
+- **Why:** honest peers never produce those. Accepting them allows signatures that several keys or messages satisfy, and verifiers that disagree about validity.
+- **Revisit when:** the interop suite shows the reference producing signatures that strict verification rejects.
+
+### D4. Other dependencies
+
+| Crate | Where | Why |
+| --- | --- | --- |
+| `bytes` 1.x | `ami-core` and up | The §12 API uses `Bytes`. Spec §3 lets `ami-types` depend on nothing, so the §12 types that carry payloads live in `ami-core` (D5). |
+| `tokio` 1.x | Runtime in `ami-iface` and `amid`; `sync` only in `ami-core` | D1 |
+| `serialport` | `ami-iface`, behind a feature | RNode over USB. Default features stay off, so release builds don't link the system udev library, and ports are named in the configuration. `deny.toml` checks all features, so the udev crates still need approval. |
+| `toml` with `serde` | `amid` configuration; dev-dependency of `ami-core` for the vector runner | Both are approved today with reasons that start "xtask only", and `check-release-deps` fails any shipped crate that reaches them. Shipping them in `amid` means the human rewrites those reasons in `deny.toml`. The dev-dependency needs no change. |
+| `tracing` | `ami-core`, `ami-iface`, `amid`; `tracing-subscriber` with default features off (plain-text output only) in `amid` | Structured logs for operating relays. |
+| `proptest` | Dev-dependency only, if it passes `multiple-versions = "deny"` | The round-trip property tests that spec §6 requires. If it brings duplicate `rand` or `getrandom` versions, each fuzz target asserts the round trip instead, and unit tests replay its saved inputs. |
+
+- **Not requested:** a command-line parser crate. `amid` has few flags, so it parses its arguments with the standard library.
+- **Approval:** merging this register approves these crates in principle. Each crate's first PR carries the `deny.toml` and root `Cargo.toml` patch for the human to apply. That patch lists every transitive crate with a major-version pin and a reason.
+
+### D5. `Inbound` methods (spec §12 patch)
+
+- **Choice:** `Inbound` gets:
+  - `try_recv`, which never waits
+  - `async fn recv`, which works on any executor. After the node closes, it still returns the messages already queued, then `None`.
+  - the number of queued messages and the number of dropped messages
+- **Where:** `Inbound` and the message type it yields live in `ami-core`, which may use Tokio's `sync` primitives to wake `recv` (D1). `ami-types` keeps the plain types: hashes, destinations, priority classes, limits, `SendError` and receipts.
+- **Why:** these match Kizuna's placeholder, which already has `try_recv` and the counters, and they force no runtime on applications (D1).
+- **Revisit when:** an application needs a `Stream`. One can be added later without breaking these methods.
+
+### D6. Group delivery before Phase 3 (spec §12 patch)
+
+- **Choice:** `SendError` gains an `Unsupported` variant, meaning this node doesn't offer the operation. Until group delivery (§11) lands in Phase 3, `send_group` returns it. Kizuna's `kz-net` sends to each committee member with `send` and handles each member's result on its own.
+- **Why:**
+  - `NoPath` would read as "retry after path discovery", and an application would retry forever.
+  - `SendError` is `#[non_exhaustive]`, so a new variant breaks no caller.
+  - This needs no API for group membership, which §12 doesn't define yet.
+  - For a committee of 4 to about 20 validators over TCP and UDP, sending to each member costs little.
+- **Kizuna:** its spec §14 says validator traffic uses group delivery, so Kizuna needs a matching note until Phase 3.
+- **Revisit when:** Phase 3 starts, or Kizuna runs over LoRa. There, sending one copy per member multiplies the airtime used.
+
+### D7. Facts the spec marks *verify*
+
+- **Choice:** until ADR 0004 confirms them against the pinned reference, Ami implements the spec text as written, taking the stricter reading wherever one exists:
+  - relayed link proofs are verified
+  - older announcements are dropped
+  - packets are limited to 500 bytes
+  - content uses the token format in §9
+- **Why:** the strict reading fails closed (spec §2).
+- **Revisit when:** if the strict reading breaks interop with honest peers, an ADR and a spec patch follow.
+
+### D8. Limits
+
+Every limit is a named constant in `ami-types`. `amid` may lower one but never raise it above the hard cap. These are the starting values, all *provisional*:
+
+| Table or queue | Value |
+| --- | --- |
+| Path table | 16,384 entries |
+| Known identities | 16,384 entries |
+| Announce cache | 16,384 entries |
+| Seen packet hashes (duplicate suppression) | 65,536, oldest evicted first |
+| Pending path requests | 1,024 |
+| Link table | 1,024 links |
+| Rate-limit state per identity | 16,384 entries, least recently used evicted first |
+| Outbound queue | 256 messages per priority class |
+| Inbound stream | 256 messages per stream by default, at most 8 MiB across all streams |
+| Incoming chunked transfers | 4 per peer and 32 in all; each at most 8 MiB, at most 32 MiB in all |
+| Announce bandwidth | The §8 cap, 2% per interface |
+
+- **Chunked transfers:** a transfer states its total size before any data arrives. One that would pass a cap is refused before anything is allocated, and one that stalls is dropped after a timeout. Reassembly buffers are the most likely target for exhausting memory.
+- **Why:** these values fit a Raspberry Pi relay with memory to spare, and every table that RES-1 covers stays bounded (spec §2).
+- **Revisit when:** field measurements or the simulator show eviction under normal load.
+
+### D9. Outbound priority
+
+- **Choice:** strict priority across the per-class queues. A full queue returns `QueueFull { class }`. This satisfies PRIO-1: a lower class never delays a higher one.
+- **Deferred to Phase 2:** the capacity that §11 reserves for each class, which keeps lower classes moving under load.
+- **Untrusted peers:** the class on an incoming packet is whatever the sender claimed, so a peer could flood `control` to starve everyone else. The per-identity and per-interface rate limits (§13) apply before a packet is queued, so one peer can't take more than its share in any class.
+- **Why:** this is simple and keeps consensus and payment traffic first. `bulk` can starve under sustained honest load, which is acceptable for the MVP.
+- **Revisit when:** Phase 2, or sooner if `sync` starvation delays Kizuna's catch-up.
+
+### D10. Identity keys
+
+- **Choice:**
+  - Keys are stored as a file in a data directory that the node is given: `amid`'s own, or the one an application passes when it links `ami-core` in-process (D11).
+  - The file is created in one step with mode 0600, so the umask never leaves it readable even for a moment. Creation fails if the file already exists.
+  - On load, the node refuses to start if any of these hold:
+    - the file is a symlink
+    - the file isn't owned by the current user
+    - the file is readable by anyone else
+    - the directory is writable by anyone else
+  - Keys are not encrypted at rest, and no command exports them.
+- **Why:** this meets spec §5 (keys never leave the device) with the least machinery.
+- **Revisit when:** the Android keystore arrives in Phase 2, or before any shared-machine deployment.
+
+### D11. Control interface and Kizuna integration
+
+- **Control interface:** `amid` is controlled over a Unix socket with mode 0600, using length-prefixed frames. There is no network control port.
+- **Kizuna integration:** for the MVP, Kizuna links `ami-core` in-process. `amid` serves relays and testing.
+- **Why:** a local socket can't be reached from the network. Running in-process avoids an IPC protocol that nothing else needs yet.
+- **Revisit when:** several applications share one node on a device, which means `amid` takes clients over IPC.
+
+### D12. Interface exposure
+
+- **Choice:**
+  - TCP listeners are off by default and bind only to the addresses configured.
+  - UDP broadcast uses only the interface named in the configuration.
+  - Reticulum's interface access codes are not in the MVP.
+- **Why:** without interface access codes, anyone who can reach a listener can join. Off by default limits that to networks the operator chose.
+- **Revisit when:** before any deployment that is exposed to the internet.
+
+### D13. State that survives a restart
+
+- **Choice:** only the identity persists. Path tables and known identities live in memory and are rebuilt from announcements.
+- **Why:** this avoids stale or corrupted state on disk, at the cost of slower convergence after a restart.
+- **Revisit when:** measured convergence time after a restart hurts, most likely on LoRa.
+
+### D14. Link quality
+
+- **Choice:** `link_quality` reports round-trip time and recent loss for peers with an open link, and `None` for every other peer.
+- **Revisit when:** Kizuna needs capacity estimates (§11).
+
+### D15. Logging
+
+- **Choice:**
+  - The protocol crates don't log.
+  - Other crates log packet sizes, hashes and decisions.
+  - Payloads and secrets are never logged.
+- **Why:** spec §9 forbids logging secrets. Payloads can carry application data.
+
+### D16. Reference pin
+
+- **Choice:**
+  - Pin the newest stable Python Reticulum release at the time of ADR 0004, by exact version and package hash.
+  - The interop job runs it in its own virtual environment.
+  - Upgrades are deliberate PRs.
+- **Revisit when:** interop needs a fix that is only in a newer release.
+
+### D17. Test code
+
+- **Choice:**
+  - Tests may use `unwrap`, `expect` and indexing, under the exemptions in `clippy.toml`.
+  - Integration test files start with `#![cfg(test)]`.
+  - Property tests use `proptest` (D4).
+
+### D18. Platforms
+
+- **Choice:** Linux on x86-64 and arm64 for the MVP. macOS is for development only.
+
+## Deferred past the MVP
+
+| Item | Until | Note |
+| --- | --- | --- |
+| RNode over USB serial, real-radio measurements | Right after the MVP | Still needed for the Phase 1 gate |
+| RNode over Bluetooth | Phase 2 | Arrives with Android |
+| Reserved capacity per class (§11) | Phase 2 | See D9 |
+| `ami-ffi` (UniFFI, WASM) | Phase 2 | |
+| Keys encrypted at rest, OS keystores | Phase 2 | See D10 |
+| Group delivery, store-and-forward | Phase 3 | Spec §16; see D6 |
+| Interface access codes | Before any internet-exposed deployment | See D12 |
+| Ratchets, if the pinned reference has them | After the MVP, unless interop needs them | Confirmed in ADR 0004 |
+| Persistent path tables | When restart convergence hurts | See D13 |
+| Collisions at a receiver and use of idle gaps in `ami-sim` | Before LoRa capacity planning relies on the simulator | |
+| `check-arch` rules for third-party crates and features | Before the Phase 1 gate | Harness change, so the human makes it |
+| Native mode and Ami extensions | When Kizuna needs something compatibility mode can't carry | Spec §4 |
+| Announcement spam control beyond rate limits | After Phase 1 field data | Spec §17 default |
+
+## Left to the human
+
+| Item | Recommendation |
+| --- | --- |
+| Branch protection (Phase 0 item 1) | Defer while there is one contributor. Until then the hooks, CI and CODEOWNERS are the guard, and an accidental push to `main` is the risk. |
+| Heartbeat (Phase 0 item 10) | Do it now: it takes about five minutes on healthchecks.io. Until it exists, every nightly run fails at its pings. |
+| Reticulum license review | Defer. The spec §17 default (reimplement only from behavior and public descriptions) stays in force. It must be done before a public release. |
+| Ami's own license | Keep the Apache-2.0 OR MIT default, and confirm it before the first public commit. |
+| Radio regulations (§7 *verify*) | Before any real transmission (Phase 1 item 15). |

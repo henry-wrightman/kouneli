@@ -4,16 +4,18 @@ Goal (spec §16): Ami's own Reticulum-compatible backend behind the public API i
 
 **Gate:** the interop suite passes against the pinned reference Reticulum (COMPAT-1), real-radio measurements are published (spec §15), and every invariant names a passing test (`--require-tests` on).
 
+**MVP first:** items 4–14 over TCP and UDP, without RNode. Then the RNode half of item 11 and item 15 complete the gate. The decisions behind this cut, and everything deferred past it, are in `docs/decision-register.md`.
+
 ## Before protocol code (human)
 
 1. [ ] **Harness lock:** create `.harness-locked`. Phase 0 items 1 (branch protection) and 10 (heartbeat) can follow.
-2. [ ] **License review** of the reference implementation (spec §4, §17: before Phase 1).
-3. [ ] **Dependency approvals** in `deny.toml`, each pinned to a major version with a reason:
+2. [ ] **License review** of the reference implementation (spec §4, §17). Deferred until before a public release; the §17 default holds until then (decision register).
+3. [ ] **Dependency approvals** in `deny.toml`, each pinned to a major version with a reason. The crates are chosen in decision register D2 and D4; each crate's first PR carries the patch:
    - Crypto (§9), only inside `ami-crypto`: X25519, Ed25519, AES-256-CBC, HMAC-SHA256, HKDF, SHA-256, a CSPRNG, zeroizing secrets and constant-time comparison.
    - `bytes`, for the §12 API.
    - `tokio` 1.x (ADR 0003): the runtime in `ami-iface` and `amid` only; `ami-core` gets just its `sync` feature.
    - `serialport` for RNode, on its own blocking thread behind an `ami-iface` feature (ADR 0003). Its MPL exception doesn't cover its transitive crates.
-   - A TOML reader as a dev-dependency for the vector runner.
+   - `toml` and `serde`: approved "xtask only" today. Shipping them in `amid` means rewriting those reasons; the vector runner only needs a dev-dependency. Also `tracing`, and `proptest` for tests.
 
 ## Work (agent unless marked; one concern per PR)
 
@@ -21,8 +23,9 @@ Goal (spec §16): Ami's own Reticulum-compatible backend behind the public API i
    - identity and destination hash sizes (§5)
    - header layout and the 500-byte packet limit (§6)
    - the token format (§9)
+   - **Kizuna depends on two of these.** It caps every one-packet message at 380 bytes, assuming about 465 bytes of payload in an encrypted single packet. It also keeps votes at about 100 bytes to fit a 124-byte LoRa frame. Send Kizuna the pinned payload size, and flag anything that breaks either assumption.
 5. [ ] **Interop rig.** Run the pinned reference daemon as a separate program, never a Cargo dependency, so tests can exchange packets with it. Add a nightly CI job for it. COMPAT-1.
-6. [ ] **`ami-types`.** Identity hashes, destinations, aspects, priority classes and limits. Also the §12 public types: `SendError`, receipts, `LinkQuality` and `Inbound` with the §12 drop and order rules, a non-blocking `try_recv` and an `async fn recv` that works on any executor (ADR 0003). Those two methods need a §12 change from the human, agreed with Kizuna, first. Kizuna then swaps out its placeholder copy.
+6. [ ] **`ami-types`.** Identity hashes, destinations, aspects, priority classes and limits. Also the §12 types that carry no payload: `SendError`, receipts and `LinkQuality`. `ami-types` depends on nothing (§3).
 7. [ ] **`ami-crypto`.** Thin wrappers over the approved libraries:
    - secrets are zeroized and never logged
    - MAC comparison runs in constant time
@@ -48,14 +51,15 @@ Goal (spec §16): Ami's own Reticulum-compatible backend behind the public API i
     - Signed delivery receipts.
     - Chunked transfer (§9, §10).
 11. [ ] **`ami-iface`.**
-    - TCP, UDP broadcast, and RNode over USB serial.
+    - TCP and UDP broadcast for the MVP, then RNode over USB serial.
     - The largest payload per interface.
     - Region radio limits (§7, RADIO-1).
     - No encrypted traffic on amateur-band interfaces (CRYPTO-1).
 12. [ ] **`ami-core`.**
     - The internal backend trait.
     - The Reticulum-compatible backend, and `ami-sim` as a second backend.
-    - The §12 `Network` implementation.
+    - `Inbound` with the §12 drop and order rules, a non-blocking `try_recv` and an `async fn recv` that works on any executor (decision register D5). This needs the §12 change from the human, agreed with Kizuna, first. Kizuna then swaps out its placeholder copy.
+    - The §12 `Network` implementation. `send_group` returns `SendError::Unsupported` until Phase 3 (decision register D6).
     - A runner for `spec/vectors/` against both backends: API-1, API-2, RES-1, PRIO-1. This closes Phase 0 item 9.
 13. [ ] **`amid`.**
     - The Linux daemon and command-line interface.

@@ -193,6 +193,7 @@ pub enum SendError {
     RateLimited,                    // a §13 rate limit applies
     NotPermitted,                   // no allowed interface can carry it (§7, §13)
     Closed,                         // the node is shutting down
+    Unsupported,                    // this node doesn't offer the operation yet
 }
 ```
 
@@ -202,6 +203,8 @@ Rules:
 - Every inbound stream is bounded. Its capacity comes from node configuration: a default per stream, optional overrides per aspect, and a total in bytes across all streams.
 - When a stream is full, the message to drop is chosen from the queued messages and the arriving one: the lowest priority class present, and within that class the oldest. Every drop is counted. A lower class never displaces a higher one.
 - A stream yields higher classes first and, within a class, messages in the order they arrived at this node. No other order is guaranteed: not across classes, not across senders, and not the order a sender sent in.
+- `Inbound` offers `try_recv`, which never waits, and `async fn recv`, which waits for the next message. After the node closes, `recv` still returns the messages already queued, then `None`. Both follow the order rule above. Neither needs a particular async runtime, and no runtime type appears in this API. `Inbound` also reports how many messages are queued and how many have been dropped.
+- Until group delivery (§11) arrives in Phase 3, `send_group` returns `SendError::Unsupported`. Applications send to each member with `send`.
 - The API is identical in the real backends and the simulator.
 - Conformance test vectors for this API live in `spec/vectors/` and are shared with Kizuna.
 
