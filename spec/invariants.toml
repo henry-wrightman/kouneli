@@ -75,6 +75,7 @@ tests = [
     "ami-link::channel::res_1_early_messages_never_exceed_the_window",
     "ami-link::channel::res_1_the_send_window_spans_sequence_numbers_not_a_count",
     "ami-link::table::res_1_the_table_never_exceeds_its_capacity",
+    "ami-transfer::reassembly::res_1_reassembly_never_holds_more_than_its_limits",
 ]
 
 [[invariant]]
@@ -102,6 +103,7 @@ text = "Payloads above max_payload are rejected, never silently split or truncat
 tests = [
     "ami-link::single::api_1_a_plaintext_over_the_limit_is_refused_not_split",
     "ami-link::link::api_1_a_link_plaintext_over_the_limit_is_refused_not_split",
+    "ami-transfer::sending::api_1_a_transfer_over_the_limit_is_refused_not_truncated",
 ]
 
 [[invariant]]
