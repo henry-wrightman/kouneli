@@ -96,6 +96,7 @@ allow = [
     "ami-iface",
     "ami-transfer",
     "ami-core",
+    "ami-node",
     "ami-sim",
     "ami-ffi",
     "amid",

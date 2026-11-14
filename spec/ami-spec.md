@@ -62,9 +62,10 @@ Status: draft for Phase 0. Values marked *provisional* must be confirmed by meas
 | `ami-iface` | Interface drivers: TCP, UDP, RNode serial or Bluetooth | types, wire | 3,000 |
 | `ami-transfer` | Chunked transfer: splitting, reassembly and its limits | types, crypto | 2,000 |
 | `ami-core` | Public API, wiring, backend trait | all of the above | 1,500 |
-| `ami-sim` | Deterministic link simulator, dev-only | all | 3,000 |
+| `ami-node` | The Reticulum-compatible backend: a node engine with no I/O that wires routing, links, transfers and identity | types, crypto, wire, route, link, transfer, core | 5,000 |
+| `ami-sim` | Deterministic link simulator and simulator backend, dev-only | all | 4,500 |
 | `ami-ffi` | UniFFI (Kotlin, Swift) and WASM bindings | core | 1,000 |
-| `amid` | Daemon and command-line interface | core, iface | 1,000 |
+| `amid` | Daemon and command-line interface | core, iface, node | 1,000 |
 
 ## 4. Compatibility and backends
 

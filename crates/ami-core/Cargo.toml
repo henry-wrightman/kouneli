@@ -13,6 +13,8 @@ ami-crypto.workspace = true
 ami-wire.workspace = true
 ami-route.workspace = true
 ami-link.workspace = true
+bytes.workspace = true
+tokio = { workspace = true, features = ["sync"] }
 
 [lints]
 workspace = true

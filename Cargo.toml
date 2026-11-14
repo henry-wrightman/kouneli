@@ -20,7 +20,12 @@ ami-wire = { path = "crates/ami-wire" }
 ami-route = { path = "crates/ami-route" }
 ami-link = { path = "crates/ami-link" }
 ami-iface = { path = "crates/ami-iface" }
+ami-transfer = { path = "crates/ami-transfer" }
 ami-core = { path = "crates/ami-core" }
+ami-node = { path = "crates/ami-node" }
+
+# The section 12 API carries payloads as Bytes (decision register D4).
+bytes = "1"
 
 # Crypto (spec section 9, decision register D2), only for ami-crypto. Features
 # are kept narrow: no OS RNG or serde inside the curve crates, since ami-crypto

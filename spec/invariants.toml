@@ -81,6 +81,9 @@ tests = [
     "ami-iface::tcp::res_1_an_acceptor_holds_at_most_its_connections",
     "ami-iface::tcp::res_1_an_acceptor_holds_at_most_its_share_from_one_address",
     "ami-iface::slots::res_1_slots_stay_within_both_limits_and_come_back",
+    "ami-core::inbound::res_1_streams_share_a_byte_budget",
+    "ami-core::inbound::res_1_nothing_is_evicted_unless_that_makes_room",
+    "ami-core::inbound::res_1_an_exact_fit_evicts_nothing",
 ]
 
 [[invariant]]
@@ -100,7 +103,10 @@ tests = [
 [[invariant]]
 id = "PRIO-1"
 text = "Under load, higher priority classes are never starved by lower ones."
-tests = []
+tests = [
+    "ami-core::inbound::prio_1_a_full_stream_drops_the_oldest_of_the_lowest_class",
+    "ami-core::inbound::prio_1_a_lower_class_never_displaces_a_higher_one",
+]
 
 [[invariant]]
 id = "API-1"
@@ -109,6 +115,7 @@ tests = [
     "ami-link::single::api_1_a_plaintext_over_the_limit_is_refused_not_split",
     "ami-link::link::api_1_a_link_plaintext_over_the_limit_is_refused_not_split",
     "ami-transfer::sending::api_1_a_transfer_over_the_limit_is_refused_not_truncated",
+    "ami-core::network::api_1_a_payload_over_max_payload_never_reaches_the_backend",
 ]
 
 [[invariant]]

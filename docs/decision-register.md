@@ -404,6 +404,30 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **What it doesn't give:** reconnection with backoff, eviction of a poor peer to make room for a new one, interface access codes (D12), TLS, and IPv6 multicast discovery. A peer that sends one valid frame within each idle period keeps its slot; per-interface scoring in `ami-core` closes interfaces whose packets keep failing.
 - **Revisit when:** `amid` and the interop rig run the drivers against the reference, or the queues or timeouts drop traffic under normal load.
 
+### D29. The core and its backend
+
+- **Choice:**
+  - **Four places.**
+    - `ami-core` keeps the section 12 API: `Network`, `Inbound`, the backend trait, and the `Network` implementation that dispatches to a backend.
+    - A new crate, `ami-node`, is the Reticulum-compatible backend: a node engine with no I/O that wires routing, links, transfers, identity, duplicate suppression and outbound priority.
+    - `ami-sim` drives `ami-node` over simulated links as the second backend, and runs the `spec/vectors/` conformance runner against both.
+    - `amid` connects `ami-core`, `ami-node` and `ami-iface`.
+
+    `ami-core` stays within its 1,500 lines and holds no engine code, and the engine is tested without sockets. The human approved the split and its spec section 3 rows.
+  - **The priority class travels with the payload.** Reticulum packets have no field for Ami's classes (§11), and the section 12 inbound rules need the sender's class. So every Ami application payload starts with one class byte inside the encryption: 0 for `control` up to 4 for `bulk`. Relays can't change it, and a payload with an unknown class byte is dropped. The class is whatever the sender claimed (D9).
+  - **Sizes.** The class byte costs one byte, so `max_payload` reports 382 bytes for a destination reached with single packets and 407 over a link (D24, D26). Kizuna's 380-byte cap still fits.
+  - **Destinations.** Each subscribed aspect is a destination of the node's identity (§5), announced once subscribed. Sending to a destination with no known path returns `NoPath`.
+  - **Who sent it.** An inbound message's sender is `from: Option<IdentityHash>`, set only when Ami has authenticated the sender. Single packets are anonymous (D22), so it is `None` until links can identify their initiator. Kizuna's placeholder has a plain `IdentityHash`, so Kizuna changes to read the sender from its own signed payloads.
+  - **`Inbound`.** Its methods take `&self`, and it reports `len`, `is_empty` and `dropped`, as Kizuna's placeholder does. A stream ends when its last handle is dropped, freeing what it holds. Streams are made only by local `subscribe` calls, never by the network.
+  - **The byte budget.** Messages are copied when delivered, so the budget counts what is held. When a message doesn't fit, nothing is evicted unless that makes room: the arrival alone is dropped. Eviction only takes from the arrival's own stream, so one busy stream can hold most of the budget; chunked transfers delivered through streams will need a share per stream.
+  - **Sends are lazy.** A `send` future does nothing until awaited, like the `async fn` §12 writes. Closing, or dropping the node, refuses sends, ends streams and registers nothing more.
+  - **Sends.** `send` checks the size and queues the payload in its class's outbound queue (D9), and its receipt means accepted. Delivery proofs reach receipts later.
+  - **Order of work.** First the `ami-core` API with `Inbound`, tested against a stub backend. Then `ami-node` in parts. Then the simulator backend and the vector runner, which closes Phase 0 item 9. `amid` last.
+- **Not yet:**
+  - **`ami-ffi`** will need `ami-node` too, a spec section 3 change for Phase 2.
+  - **Interop with reference applications.** They don't speak Ami's class byte; the interop suite (item 14) covers announces, links and single packets.
+- **Revisit when:** native mode (§4) carries the class in a header, or Kizuna needs the extra byte.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
