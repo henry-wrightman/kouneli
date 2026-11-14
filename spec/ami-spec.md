@@ -58,7 +58,7 @@ Status: draft for Phase 0. Values marked *provisional* must be confirmed by meas
 | `ami-crypto` | Wrappers over reviewed crypto libraries | types | 1,200 |
 | `ami-wire` | Packet encoding, strict parsing, packet hashes, and announce signing and verification for each mode | types, crypto | 2,500 |
 | `ami-route` | Announces, path tables, bandwidth budgets | types, wire | 3,000 |
-| `ami-link` | Encrypted sessions, delivery, chunked transfer | types, crypto, wire | 3,000 |
+| `ami-link` | Encrypted sessions, delivery, chunked transfer | types, crypto, wire | 5,000 |
 | `ami-iface` | Interface drivers: TCP, UDP, RNode serial or Bluetooth | types, wire | 3,000 |
 | `ami-core` | Public API, wiring, backend trait | all of the above | 1,500 |
 | `ami-sim` | Deterministic link simulator, dev-only | all | 3,000 |

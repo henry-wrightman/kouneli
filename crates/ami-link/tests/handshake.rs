@@ -60,14 +60,16 @@ fn with_payload<'a>(packet: &Packet<'_>, payload: &'a [u8]) -> Packet<'a> {
 #[test]
 fn a_three_packet_handshake_opens_a_link_both_ways() {
     let keys = keys();
-    let (initiator, responder) = handshake(&keys);
+    let (mut initiator, mut responder) = handshake(&keys);
     assert_eq!(initiator.id(), responder.id());
     assert!(initiator.is_established());
     assert!(responder.is_established());
-    let sent = initiator.seal(b"hello").unwrap();
-    assert_eq!(responder.open(&sent.packet()).unwrap(), b"hello");
-    let reply = responder.seal(b"hi").unwrap();
-    assert_eq!(initiator.open(&reply.packet()).unwrap(), b"hi");
+    let sent = initiator.send(b"hello", 0).unwrap();
+    let received = responder.receive(&sent.packet()).unwrap();
+    assert_eq!(received.messages, [b"hello".to_vec()]);
+    let reply = responder.send(b"hi", 0).unwrap();
+    let received = initiator.receive(&reply.packet()).unwrap();
+    assert_eq!(received.messages, [b"hi".to_vec()]);
 }
 
 #[test]
@@ -133,14 +135,14 @@ fn every_link_gets_fresh_keys() {
     let second = initiate(&keys);
     assert_ne!(first.link_id(), second.link_id());
     assert_ne!(first.request().payload, second.request().payload);
-    let (a, _) = handshake(&keys);
-    let (b, _) = handshake(&keys);
-    let sealed = a.seal(b"for a").unwrap();
+    let (mut a, _) = handshake(&keys);
+    let (_, mut b) = handshake(&keys);
+    let sealed = a.send(b"for a", 0).unwrap();
     let readdressed = Packet {
         destination: b.id().destination(),
         ..sealed.packet()
     };
-    assert_eq!(b.open(&readdressed), Err(LinkError::Decrypt));
+    assert_eq!(b.receive(&readdressed).err(), Some(LinkError::Decrypt));
 }
 
 #[test]

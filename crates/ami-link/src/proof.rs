@@ -4,7 +4,7 @@
 //! Layout, *observe*: the 32-byte packet hash, then the 64-byte Ed25519
 //! signature over it.
 
-use ami_crypto::{SHA256_LEN, SIGNATURE_LEN, Signature};
+use ami_crypto::{Ed25519Public, Ed25519Secret, SHA256_LEN, SIGNATURE_LEN, Signature};
 use ami_wire::{IdentityKeys, IdentityPublic, Packet, packet_hash};
 
 use crate::LinkError;
@@ -25,10 +25,15 @@ impl DeliveryProof {
     /// bytes on request.
     #[must_use]
     pub fn for_packet(keys: &IdentityKeys, packet: &Packet<'_>) -> Self {
+        Self::signed_with(keys.ed25519(), packet)
+    }
+
+    /// Proves receipt of `packet` with a link signing key (D24).
+    pub(crate) fn signed_with(signer: &Ed25519Secret, packet: &Packet<'_>) -> Self {
         let hash = packet_hash(packet);
         Self {
             packet_hash: hash,
-            signature: keys.ed25519().sign(&hash),
+            signature: signer.sign(&hash),
         }
     }
 
@@ -80,12 +85,24 @@ impl DeliveryProof {
         signer: &IdentityPublic,
         expected_hash: &[u8; SHA256_LEN],
     ) -> Result<(), LinkError> {
+        self.verify_key(signer.ed25519(), expected_hash)
+    }
+
+    /// Checks that the holder of `key`, such as a link's signing key, signed
+    /// this proof for `expected_hash`.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError::BadProof`] for another packet or key, or a bad signature.
+    pub fn verify_key(
+        &self,
+        key: &Ed25519Public,
+        expected_hash: &[u8; SHA256_LEN],
+    ) -> Result<(), LinkError> {
         if self.packet_hash != *expected_hash {
             return Err(LinkError::BadProof);
         }
-        signer
-            .ed25519()
-            .verify(&self.packet_hash, &self.signature)
+        key.verify(&self.packet_hash, &self.signature)
             .map_err(|_| LinkError::BadProof)
     }
 }

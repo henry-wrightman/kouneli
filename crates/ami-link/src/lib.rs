@@ -1,18 +1,21 @@
 //! Encrypted sessions, delivery and chunked transfer (spec §9, §10).
 //!
 //! So far: encrypted single packets to a destination's identity, signed
-//! delivery proofs, and links opened by the three-packet handshake.
-//! Acknowledgements on links and chunked transfer follow.
+//! delivery proofs, links opened by the three-packet handshake, and numbered,
+//! acknowledged messages on links. Chunked transfer follows.
 //!
 //! Sizes follow ADR 0004: the 383-byte limit and the handshake's packet sizes
 //! are stated there. The layouts are *observe*, Ami's working assumption until
 //! the interop rig confirms them: the ephemeral key first, the token's key
 //! split and HKDF output, the key derivation inputs, the proof layouts, the
-//! link ID and the context values (decision register D22, D23).
+//! link ID, the context values and the message envelope (decision register
+//! D22, D23, D24).
 //!
 //! The handshake does no I/O and reads no clock: callers pass the time in
 //! microseconds and send the packets returned.
 
+mod channel;
+mod envelope;
 mod error;
 mod handshake;
 mod packet;
@@ -21,9 +24,11 @@ mod session;
 mod shape;
 mod single;
 
+pub use channel::{CHANNEL_WINDOW, CONTEXT_CHANNEL, MAX_TRIES};
+pub use envelope::{ENVELOPE_LEN, Envelope, INITIATOR_MESSAGE_TYPE, RESPONDER_MESSAGE_TYPE};
 pub use error::LinkError;
 pub use handshake::{LINK_PROOF_LEN, LINK_REQUEST_LEN, PendingLink, respond};
 pub use packet::{CONTEXT_LINK_PROOF, CONTEXT_LINK_RTT, LinkId, LinkPacket};
 pub use proof::{DeliveryProof, PROOF_LEN};
-pub use session::Link;
+pub use session::{Link, Received};
 pub use single::{EncryptedPayload, SINGLE_OVERHEAD_MIN, open_single, seal_single};

@@ -20,6 +20,11 @@ pub const ENCRYPTED_MDU: usize = 383;
 /// MAC). ADR 0004 infers about 415; the interop rig confirms it (*observe*).
 pub const LINK_MDU: usize = 415;
 
+/// Largest message on an open link, in bytes: [`LINK_MDU`] less the 6-byte
+/// envelope that numbers it (decision register D24). What `max_payload`
+/// reports for a peer reached over a link.
+pub const CHANNEL_MDU: usize = 409;
+
 /// Most hops a path may have (spec §8).
 pub const MAX_HOPS: u8 = 128;
 
@@ -80,5 +85,6 @@ pub const TRANSFER_TOTAL_BYTES_MAX: usize = 33_554_432;
 // Checked when the crate builds, so a bad edit can't compile.
 const _: () = assert!(ENCRYPTED_MDU < PLAIN_MDU && PLAIN_MDU < MTU);
 const _: () = assert!(ENCRYPTED_MDU < LINK_MDU && LINK_MDU < PLAIN_MDU);
+const _: () = assert!(CHANNEL_MDU + 6 == LINK_MDU);
 const _: () = assert!(TRANSFERS_PER_PEER_MAX <= TRANSFERS_TOTAL_MAX);
 const _: () = assert!(TRANSFER_BYTES_MAX <= TRANSFER_TOTAL_BYTES_MAX);

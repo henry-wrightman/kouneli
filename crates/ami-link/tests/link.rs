@@ -1,14 +1,16 @@
-//! An open link (spec §9, decision register D23): the responder waits for
-//! the RTT packet before it sends or accepts anything, and data is sealed in
-//! a token under the link's key, at most 415 bytes per packet. Invariants
-//! CRYPTO-1 and API-1.
+//! An open link (spec §9, decision register D23, D24): the responder waits
+//! for the RTT packet before it sends or accepts anything, and data travels
+//! as numbered messages sealed under the link's key, at most 409 bytes each.
+//! Invariants CRYPTO-1 and API-1.
 
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
 
-use ami_link::{CONTEXT_LINK_RTT, Link, LinkError, LinkPacket, PendingLink, respond};
+use ami_link::{
+    CONTEXT_CHANNEL, CONTEXT_LINK_RTT, Link, LinkError, LinkPacket, PendingLink, respond,
+};
 use ami_types::Destination;
-use ami_types::limits::{LINK_MDU, PLAIN_MDU};
+use ami_types::limits::{CHANNEL_MDU, PLAIN_MDU};
 use ami_wire::{DestinationType, IdentityKeys, Packet, PacketType};
 
 fn dest() -> Destination {
@@ -43,17 +45,17 @@ fn with_payload<'a>(packet: &Packet<'_>, payload: &'a [u8]) -> Packet<'a> {
 
 #[test]
 fn the_responder_sends_and_accepts_nothing_before_the_rtt() {
-    let (responder, _, initiator) = half_open();
+    let (mut responder, _, mut initiator) = half_open();
     assert!(!responder.is_established());
     assert_eq!(responder.rtt_us(), None);
     assert_eq!(
-        responder.seal(b"early").err(),
+        responder.send(b"early", 0).err(),
         Some(LinkError::NotEstablished)
     );
-    let sent = initiator.seal(b"early").unwrap();
+    let sent = initiator.send(b"early", 0).unwrap();
     assert_eq!(
-        responder.open(&sent.packet()),
-        Err(LinkError::NotEstablished)
+        responder.receive(&sent.packet()).err(),
+        Some(LinkError::NotEstablished)
     );
 }
 
@@ -78,9 +80,9 @@ fn a_bad_rtt_packet_leaves_the_link_waiting() {
 
 #[test]
 fn an_rtt_packet_must_fit_the_link() {
-    let (mut responder, rtt, initiator) = half_open();
+    let (mut responder, rtt, mut initiator) = half_open();
     let good = rtt.packet();
-    let data = initiator.seal(b"not an rtt").unwrap();
+    let data = initiator.send(b"not an rtt", 0).unwrap();
     let (_, other_rtt, _) = half_open();
     let mut wrong_type = good;
     wrong_type.flags.packet_type = PacketType::Proof;
@@ -112,17 +114,24 @@ fn an_rtt_packet_must_fit_the_link() {
 }
 
 #[test]
-fn the_rtt_packet_is_never_opened_as_data() {
-    let (mut responder, rtt, initiator) = half_open();
+fn the_rtt_packet_is_never_opened_as_a_message() {
+    let (mut responder, rtt, mut initiator) = half_open();
     responder.accept_rtt(&rtt.packet(), 0).unwrap();
     let relabelled = Packet {
-        context: 0,
+        context: CONTEXT_CHANNEL,
         ..rtt.packet()
     };
-    assert_eq!(responder.open(&relabelled), Err(LinkError::Malformed));
-    assert_eq!(initiator.open(&relabelled), Err(LinkError::Malformed));
-    let sent = initiator.seal(b"real data").unwrap();
-    assert_eq!(responder.open(&sent.packet()).unwrap(), b"real data");
+    assert_eq!(
+        responder.receive(&relabelled).err(),
+        Some(LinkError::Malformed)
+    );
+    assert_eq!(
+        initiator.receive(&relabelled).err(),
+        Some(LinkError::Malformed)
+    );
+    let sent = initiator.send(b"real data", 0).unwrap();
+    let received = responder.receive(&sent.packet()).unwrap();
+    assert_eq!(received.messages, [b"real data".to_vec()]);
 }
 
 #[test]
@@ -137,83 +146,84 @@ fn a_resent_rtt_packet_opens_the_link_once() {
 }
 
 #[test]
-fn link_data_round_trips_at_every_size() {
-    let (initiator, responder) = open();
-    for len in [0, 1, 15, 16, 17, 200, LINK_MDU] {
-        let plaintext: Vec<u8> = (0..len).map(|i: usize| i.to_le_bytes()[0]).collect();
-        let sealed = initiator.seal(&plaintext).unwrap();
-        assert_eq!(
-            responder.open(&sealed.packet()).unwrap(),
-            plaintext,
-            "{len}"
-        );
+fn messages_round_trip_at_every_size() {
+    let (mut initiator, mut responder) = open();
+    for len in [0, 1, 15, 16, 17, 200, CHANNEL_MDU] {
+        let message: Vec<u8> = (0..len).map(|i: usize| i.to_le_bytes()[0]).collect();
+        let sent = initiator.send(&message, 0).unwrap();
+        let received = responder.receive(&sent.packet()).unwrap();
+        assert_eq!(received.messages, [message], "{len}");
+        initiator.accept_ack(&received.proof.packet(), 0).unwrap();
     }
 }
 
 #[test]
-fn the_largest_link_plaintext_fills_a_plain_payload_exactly() {
-    let (initiator, _) = open();
-    assert_eq!(LINK_MDU, 415);
-    let sealed = initiator.seal(&[0; LINK_MDU]).unwrap();
-    assert_eq!(sealed.packet().payload.len(), PLAIN_MDU);
+fn the_largest_message_fills_a_plain_payload_exactly() {
+    let (mut initiator, _) = open();
+    assert_eq!(CHANNEL_MDU, 409);
+    let sent = initiator.send(&[0; CHANNEL_MDU], 0).unwrap();
+    assert_eq!(sent.packet().payload.len(), PLAIN_MDU);
 }
 
 #[test]
 fn api_1_a_link_plaintext_over_the_limit_is_refused_not_split() {
-    let (initiator, _) = open();
+    let (mut initiator, _) = open();
     assert_eq!(
-        initiator.seal(&[0; LINK_MDU + 1]).err(),
-        Some(LinkError::TooLarge { max: LINK_MDU })
+        initiator.send(&[0; CHANNEL_MDU + 1], 0).err(),
+        Some(LinkError::TooLarge { max: CHANNEL_MDU })
     );
+    assert_eq!(initiator.outstanding(), 0);
 }
 
 #[test]
 fn crypto_1_link_data_never_contains_its_plaintext() {
-    let (initiator, _) = open();
-    let plaintext: Vec<u8> = (0..64).map(|i: u8| i.wrapping_mul(37)).collect();
-    let sealed = initiator.seal(&plaintext).unwrap();
-    let payload = sealed.packet().payload;
+    let (mut initiator, _) = open();
+    let message: Vec<u8> = (0..64).map(|i: u8| i.wrapping_mul(37)).collect();
+    let sent = initiator.send(&message, 0).unwrap();
+    let payload = sent.packet().payload;
     assert!(
         !payload
             .windows(16)
-            .any(|w| plaintext.windows(16).any(|p| p == w))
+            .any(|w| message.windows(16).any(|p| p == w))
     );
 }
 
 #[test]
-fn link_data_is_addressed_to_the_link() {
-    let (initiator, _) = open();
-    let sealed = initiator.seal(b"data").unwrap();
-    let packet = sealed.packet();
+fn messages_are_addressed_to_the_link_with_the_channel_context() {
+    let (mut initiator, _) = open();
+    let sent = initiator.send(b"data", 0).unwrap();
+    let packet = sent.packet();
     assert_eq!(packet.flags.packet_type, PacketType::Data);
     assert_eq!(packet.flags.destination_type, DestinationType::Link);
     assert_eq!(packet.destination, initiator.id().destination());
-    assert_eq!(packet.context, 0);
+    assert_eq!(packet.context, CONTEXT_CHANNEL);
+    assert_eq!(CONTEXT_CHANNEL, 0x0E);
 }
 
 #[test]
-fn a_changed_data_bit_is_refused() {
-    let (initiator, responder) = open();
-    let sealed = initiator.seal(b"payment").unwrap();
-    let good = sealed.packet();
+fn a_changed_bit_is_refused() {
+    let (mut initiator, mut responder) = open();
+    let sent = initiator.send(b"payment", 0).unwrap();
+    let good = sent.packet();
     for i in 0..good.payload.len() {
         for bit in 0..8 {
             let mut changed = good.payload.to_vec();
             changed[i] ^= 1 << bit;
             assert_eq!(
-                responder.open(&with_payload(&good, &changed)),
-                Err(LinkError::Decrypt),
+                responder.receive(&with_payload(&good, &changed)).err(),
+                Some(LinkError::Decrypt),
                 "byte {i} bit {bit}"
             );
         }
     }
+    assert!(responder.receive(&good).is_ok());
 }
 
 #[test]
-fn badly_sized_data_is_refused() {
-    let (initiator, responder) = open();
-    let sealed = initiator.seal(&[0; LINK_MDU]).unwrap();
-    let good = sealed.packet();
+fn badly_sized_payloads_are_refused() {
+    let (mut initiator, mut responder) = open();
+    let sent = initiator.send(&[0; CHANNEL_MDU], 0).unwrap();
+    let good = sent.packet();
     let mut longer = good.payload.to_vec();
     longer.extend_from_slice(&[0; 16]);
     for bad in [
@@ -224,8 +234,8 @@ fn badly_sized_data_is_refused() {
         &[],
     ] {
         assert_eq!(
-            responder.open(&with_payload(&good, bad)),
-            Err(LinkError::Decrypt),
+            responder.receive(&with_payload(&good, bad)).err(),
+            Some(LinkError::Decrypt),
             "{}",
             bad.len()
         );
@@ -233,10 +243,10 @@ fn badly_sized_data_is_refused() {
 }
 
 #[test]
-fn data_must_fit_the_link() {
-    let (initiator, responder) = open();
-    let sealed = initiator.seal(b"data").unwrap();
-    let good = sealed.packet();
+fn messages_must_fit_the_link() {
+    let (mut initiator, mut responder) = open();
+    let sent = initiator.send(b"data", 0).unwrap();
+    let good = sent.packet();
     let mut wrong_type = good;
     wrong_type.flags.packet_type = PacketType::Proof;
     let mut wrong_destination_type = good;
@@ -244,6 +254,7 @@ fn data_must_fit_the_link() {
     let rejected = [
         wrong_type,
         wrong_destination_type,
+        Packet { context: 0, ..good },
         Packet {
             context: CONTEXT_LINK_RTT,
             ..good
@@ -255,8 +266,8 @@ fn data_must_fit_the_link() {
     ];
     for packet in rejected {
         assert_eq!(
-            responder.open(&packet),
-            Err(LinkError::Malformed),
+            responder.receive(&packet).err(),
+            Some(LinkError::Malformed),
             "{packet:?}"
         );
     }
