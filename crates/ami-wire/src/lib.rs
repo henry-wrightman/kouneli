@@ -11,10 +11,21 @@
 //! parser for that payload accepts it: those parsers reject trailing bytes,
 //! and announces must pass verification before routing sees them (§8).
 
+mod announce;
 mod flags;
+mod hash;
+mod identity;
+mod naming;
 mod packet;
 
+pub use announce::{
+    ANNOUNCE_MIN_LEN, Announce, AnnounceError, RANDOM_HASH_LEN, RATCHET_LEN, SignedAnnounce,
+    VerifiedAnnounce, sign_announce,
+};
 pub use flags::{DestinationType, Flags, PacketType, Propagation};
+pub use hash::packet_hash;
+pub use identity::{IdentityKeys, IdentityPublic, PUBLIC_KEY_LEN};
+pub use naming::{NAME_HASH_LEN, NameHash, destination_hash};
 pub use packet::{
     HEADER_1_LEN, HEADER_2_LEN, MAX_PAYLOAD, Packet, ParseError, TransportId, WireError,
 };
