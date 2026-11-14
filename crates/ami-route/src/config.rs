@@ -17,6 +17,13 @@ pub const DEFAULT_PATH_EXPIRY: Millis = Millis(7 * 24 * 60 * 60 * 1000);
 /// The longest a configured path expiry may be: thirty days, *provisional*.
 pub const MAX_PATH_EXPIRY: Millis = Millis(30 * 24 * 60 * 60 * 1000);
 
+/// How long a relay may wait in a queue before it is dropped: ten minutes,
+/// *provisional*.
+pub const DEFAULT_RELAY_MAX_AGE: Millis = Millis(10 * 60 * 1000);
+
+/// The longest a configured relay age may be: one hour, *provisional*.
+pub const MAX_RELAY_MAX_AGE: Millis = Millis(60 * 60 * 1000);
+
 /// The router's limits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RouterConfig {
@@ -40,6 +47,9 @@ pub struct RouterConfig {
     pub announce_share_ppm: u32,
     /// Relayed announces queued per interface, at most [`ANNOUNCE_QUEUE_MAX`].
     pub announce_queue_max: usize,
+    /// How long a relay may wait before it is dropped as stale, at most
+    /// [`MAX_RELAY_MAX_AGE`].
+    pub announce_relay_max_age: Millis,
 }
 
 /// Why a configuration was refused.
@@ -63,6 +73,7 @@ impl Default for RouterConfig {
             transport: None,
             announce_share_ppm: ANNOUNCE_BANDWIDTH_PPM,
             announce_queue_max: ANNOUNCE_QUEUE_MAX,
+            announce_relay_max_age: DEFAULT_RELAY_MAX_AGE,
         }
     }
 }
@@ -80,6 +91,7 @@ impl RouterConfig {
             || self.path_expiry.0 == 0
             || self.announce_share_ppm == 0
             || self.announce_queue_max == 0
+            || self.announce_relay_max_age.0 == 0
         {
             return Err(ConfigError::Zero);
         }
@@ -89,6 +101,7 @@ impl RouterConfig {
             || self.path_expiry.0 > MAX_PATH_EXPIRY.0
             || self.announce_share_ppm > ANNOUNCE_BANDWIDTH_PPM
             || self.announce_queue_max > ANNOUNCE_QUEUE_MAX
+            || self.announce_relay_max_age.0 > MAX_RELAY_MAX_AGE.0
         {
             return Err(ConfigError::AboveHardCap);
         }

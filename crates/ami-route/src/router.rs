@@ -1,6 +1,7 @@
 //! Turning verified announces into routing state (spec §8).
 
 use core::fmt;
+use std::sync::Arc;
 
 use ami_types::limits::{MAX_HOPS, MTU};
 use ami_types::{Destination, InterfaceId};
@@ -8,7 +9,7 @@ use ami_wire::{IdentityPublic, RANDOM_HASH_LEN, VerifiedAnnounce};
 
 use crate::admission::Admission;
 use crate::lru::LruMap;
-use crate::outbound::Relays;
+use crate::outbound::{Medium, Relays};
 use crate::paths::PathTable;
 use crate::seen::SeenAnnounces;
 use crate::{ConfigError, Millis, Path, RouterConfig};
@@ -110,7 +111,7 @@ impl Router {
         };
         self.paths.insert(destination, path);
         if outcome != AnnounceOutcome::Shortened {
-            self.relay(announce, interface);
+            self.relay(announce, interface, now);
         }
         outcome
     }
@@ -144,10 +145,11 @@ impl Router {
         }
     }
 
-    /// Queues a fresh announce for rebroadcast on every open interface but
-    /// the one it arrived on, if this node is a transport node and the relayed
-    /// copy stays within the hop limit (spec §8).
-    fn relay(&mut self, announce: &VerifiedAnnounce<'_>, arrival: InterfaceId) {
+    /// Queues a fresh announce for rebroadcast on the open interfaces, if this
+    /// node is a transport node and the relayed copy stays within the hop
+    /// limit (spec §8, decision register D21). The context byte is copied as
+    /// received (*observe*).
+    fn relay(&mut self, announce: &VerifiedAnnounce<'_>, arrival: InterfaceId, now: Millis) {
         let Some(transport_id) = self.config.transport else {
             return;
         };
@@ -157,8 +159,11 @@ impl Router {
         if packet.hops > MAX_HOPS {
             return;
         }
+        // Can't fail: MAX_PAYLOAD leaves room for the transport ID.
         if let Ok(bytes) = packet.encode(MTU) {
-            self.relays.enqueue_except(arrival, packet.hops, &bytes);
+            let bytes: Arc<[u8]> = bytes.into();
+            self.relays
+                .enqueue(arrival, announce.destination(), &bytes, now);
         }
     }
 
@@ -204,20 +209,25 @@ impl Router {
     }
 
     /// Opens `interface` for rebroadcasts, with its bitrate in bits per
-    /// second. Its announce budget is the configured share of that bitrate.
-    /// Returns `false` for a zero bitrate or when the interface limit is
-    /// reached. Opening an open interface updates its bitrate.
+    /// second and its kind of medium. Its announce budget is the configured
+    /// share of that bitrate, starting empty. Returns `false` when the share
+    /// comes to less than a byte per 8,000 seconds, or when the interface
+    /// limit is reached. Opening an open interface updates its bitrate and
+    /// medium but keeps its budget. Relay and admission state share the
+    /// interface limit but are kept apart; `remove_interface` clears both.
     pub fn open_interface(
         &mut self,
         interface: InterfaceId,
         bitrate_bps: u64,
+        medium: Medium,
         now: Millis,
     ) -> bool {
-        self.relays.open(interface, bitrate_bps, now)
+        self.relays.open(interface, bitrate_bps, medium, now)
     }
 
-    /// The next relayed announce to send on `interface`, if one is queued and
-    /// the interface's announce budget allows it at `now`. Fewest hops first.
+    /// The next relayed announce to send on `interface`, if one is queued,
+    /// not stale, and the interface's announce budget allows it at `now`.
+    /// Oldest first. Best effort: a relay the radio then refuses is lost.
     pub fn next_announce(&mut self, interface: InterfaceId, now: Millis) -> Option<Vec<u8>> {
         self.relays.next(interface, now)
     }

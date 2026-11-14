@@ -1,11 +1,15 @@
-//! Relayed announces waiting to go out (spec §8): one bounded queue per open
-//! interface, sent fewest hops first, within a byte budget that is a share of
-//! the interface's bitrate.
+//! Relayed announces waiting to go out (spec §8, decision register D21): one
+//! bounded first-in, first-out queue per open interface, sent within a byte
+//! budget that is a share of the interface's bitrate.
+//!
+//! This is an announce budget, not a duty-cycle limiter: radio limits
+//! (RADIO-1) are enforced per radio by `ami-iface`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::Arc;
 
-use ami_types::InterfaceId;
 use ami_types::limits::MTU;
+use ami_types::{Destination, InterfaceId};
 
 use crate::bucket::TokenBucket;
 use crate::{Millis, Rate, RouterConfig};
@@ -15,21 +19,39 @@ use crate::{Millis, Rate, RouterConfig};
 /// its share in parts per thousand.
 const BUDGET_PERIOD: Millis = Millis(8_000_000);
 
+/// How an interface reaches its neighbours.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Medium {
+    /// Many nodes hear every frame, as on LoRa or UDP broadcast. A relay also
+    /// goes back out on the interface it arrived on, or multi-hop paths over
+    /// one radio would never form.
+    Shared,
+    /// One peer per interface, such as a TCP connection. A relay never goes
+    /// back where it came from.
+    PointToPoint,
+}
+
+#[derive(Debug)]
+struct Queued {
+    destination: Destination,
+    enqueued: Millis,
+    bytes: Arc<[u8]>,
+}
+
 #[derive(Debug)]
 struct Outbound {
     rate: Rate,
     budget: TokenBucket,
-    /// Keyed by hops then arrival order: the first is sent next, the last is
-    /// dropped when the queue is full.
-    queue: BTreeMap<(u8, u64), Vec<u8>>,
+    medium: Medium,
+    queue: VecDeque<Queued>,
 }
 
 #[derive(Debug)]
 pub(crate) struct Relays {
     interfaces: BTreeMap<InterfaceId, Outbound>,
-    next_seq: u64,
     share_ppm: u32,
     queue_max: usize,
+    max_age: Millis,
     max_interfaces: usize,
 }
 
@@ -37,19 +59,29 @@ impl Relays {
     pub(crate) fn new(config: &RouterConfig) -> Self {
         Self {
             interfaces: BTreeMap::new(),
-            next_seq: 0,
             share_ppm: config.announce_share_ppm,
             queue_max: config.announce_queue_max,
+            max_age: config.announce_relay_max_age,
             max_interfaces: config.admission.max_interfaces,
         }
     }
 
-    pub(crate) fn open(&mut self, id: InterfaceId, bitrate_bps: u64, now: Millis) -> bool {
+    /// Opens `id`, or updates its bitrate and medium if it is open. A new
+    /// interface's budget starts empty and an open one keeps its budget, so
+    /// reopening never grants a fresh burst.
+    pub(crate) fn open(
+        &mut self,
+        id: InterfaceId,
+        bitrate_bps: u64,
+        medium: Medium,
+        now: Millis,
+    ) -> bool {
         let Some(rate) = self.rate_for(bitrate_bps) else {
             return false;
         };
         if let Some(outbound) = self.interfaces.get_mut(&id) {
             outbound.rate = rate;
+            outbound.medium = medium;
             return true;
         }
         if self.interfaces.len() >= self.max_interfaces {
@@ -57,8 +89,9 @@ impl Relays {
         }
         let outbound = Outbound {
             rate,
-            budget: TokenBucket::full(&rate, now),
-            queue: BTreeMap::new(),
+            budget: TokenBucket::empty(now),
+            medium,
+            queue: VecDeque::new(),
         };
         self.interfaces.insert(id, outbound);
         true
@@ -74,40 +107,61 @@ impl Relays {
             .map_or(0, |outbound| outbound.queue.len())
     }
 
-    /// Queues `bytes` on every open interface except `arrival`. A full queue
-    /// keeps its fewest-hop announces.
-    pub(crate) fn enqueue_except(&mut self, arrival: InterfaceId, hops: u8, bytes: &[u8]) {
-        let key = (hops, self.next_seq);
-        self.next_seq = self.next_seq.saturating_add(1);
+    /// Queues a relay for `destination` on every open interface, except the
+    /// arrival interface when it is point-to-point. A queued relay for the
+    /// same destination is replaced in place. A full queue keeps what it has:
+    /// a newcomer, however few hops it claims, never pushes out a queued relay.
+    pub(crate) fn enqueue(
+        &mut self,
+        arrival: InterfaceId,
+        destination: Destination,
+        bytes: &Arc<[u8]>,
+        now: Millis,
+    ) {
         for (id, outbound) in &mut self.interfaces {
-            if *id == arrival {
+            if *id == arrival && outbound.medium == Medium::PointToPoint {
                 continue;
             }
-            if outbound.queue.len() >= self.queue_max {
-                match outbound.queue.last_key_value() {
-                    Some((last, _)) if *last > key => {
-                        outbound.queue.pop_last();
-                    }
-                    _ => continue,
-                }
+            let existing = outbound
+                .queue
+                .iter_mut()
+                .find(|q| q.destination == destination);
+            if let Some(queued) = existing {
+                queued.bytes = Arc::clone(bytes);
+                queued.enqueued = now;
+            } else if outbound.queue.len() < self.queue_max {
+                outbound.queue.push_back(Queued {
+                    destination,
+                    enqueued: now,
+                    bytes: Arc::clone(bytes),
+                });
             }
-            outbound.queue.insert(key, bytes.to_vec());
         }
     }
 
-    /// The next queued announce for `id`, if its budget covers it at `now`.
+    /// The oldest queued relay for `id` that hasn't gone stale, if the budget
+    /// covers it at `now`. Stale relays are dropped: sent late, they would act
+    /// as replays.
     pub(crate) fn next(&mut self, id: InterfaceId, now: Millis) -> Option<Vec<u8>> {
+        let max_age = self.max_age;
         let outbound = self.interfaces.get_mut(&id)?;
-        let len = outbound.queue.first_key_value()?.1.len();
+        outbound
+            .queue
+            .retain(|queued| queued.enqueued.saturating_add(max_age) > now);
+        let len = outbound.queue.front()?.bytes.len();
         let len = u64::try_from(len).unwrap_or(u64::MAX);
         if !outbound.budget.take_n(&outbound.rate, now, len) {
             return None;
         }
-        outbound.queue.pop_first().map(|(_, bytes)| bytes)
+        outbound
+            .queue
+            .pop_front()
+            .map(|queued| queued.bytes.to_vec())
     }
 
     /// The byte budget for a link of `bitrate_bps`: its share, with room for
     /// at least one full packet or a second's worth, whichever is larger.
+    /// `None` when the share comes to less than a byte per 8,000 seconds.
     fn rate_for(&self, bitrate_bps: u64) -> Option<Rate> {
         let per_period = bitrate_bps
             .saturating_mul(u64::from(self.share_ppm))

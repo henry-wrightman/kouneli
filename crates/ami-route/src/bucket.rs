@@ -46,6 +46,15 @@ impl TokenBucket {
         }
     }
 
+    /// An empty bucket, as of `now`.
+    pub(crate) const fn empty(now: Millis) -> Self {
+        Self {
+            milli_tokens: 0,
+            remainder: 0,
+            last: now,
+        }
+    }
+
     /// Whether a token is available at `now`, without taking it.
     pub(crate) fn has(&mut self, rate: &Rate, now: Millis) -> bool {
         self.refill(rate, now);
