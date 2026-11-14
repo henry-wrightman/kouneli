@@ -149,7 +149,16 @@ allow = [
     { crate = "cmov@0.5", reason = "required by ctutils: constant-time selection" },
     { crate = "rand_core@0.10", reason = "required by x25519-dalek and curve25519-dalek: RNG traits only" },
     { crate = "cfg-if@1", reason = "required by curve25519-dalek and getrandom" },
-    { crate = "libc@0.2", reason = "required by getrandom and cpufeatures" },
+    { crate = "libc@0.2", reason = "required by getrandom, cpufeatures, tokio, mio and socket2" },
+    # Tokio, kept to the edges (decision register D1, D4, ADR 0003): the runtime
+    # only in ami-iface and amid, sync primitives only in ami-core. Approved by
+    # the human on 2026-11-14 by applying this list. windows-sys, windows-link
+    # and wasi are left out of the graph's targets, so need no entry.
+    { crate = "tokio@1", reason = "async runtime for the interface drivers and amid; sync only in ami-core (D1)" },
+    { crate = "bytes@1", reason = "required by tokio's io-util; the section 12 API's Bytes type (D4)" },
+    { crate = "mio@1", reason = "required by tokio: non-blocking sockets" },
+    { crate = "socket2@0.6", reason = "required by tokio: socket options" },
+    { crate = "pin-project-lite@0.2", reason = "required by tokio" },
     { crate = "rustc_version@0.4", reason = "build time only: curve25519-dalek's build script" },
     { crate = "semver@1", reason = "build time only: required by rustc_version" },
 ]
