@@ -73,7 +73,13 @@ dependencies = [
 name = "ami-node"
 version = "0.0.0"
 dependencies = [
+ "ami-core",
+ "ami-crypto",
+ "ami-link",
+ "ami-route",
  "ami-types",
+ "ami-wire",
+ "bytes",
 ]
 
 [[package]]
