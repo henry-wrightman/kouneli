@@ -10,7 +10,7 @@ use ami_crypto::{Ed25519Public, SHA256_LEN, Token, TokenKey};
 use ami_types::limits::{CHANNEL_MDU, LINK_MDU};
 use ami_wire::{DestinationType, PacketType, packet_hash};
 
-use crate::envelope::AMI_MESSAGE_TYPE;
+use crate::envelope::{INITIATOR_MESSAGE_TYPE, RESPONDER_MESSAGE_TYPE};
 use crate::{DeliveryProof, Envelope, LinkError, LinkId, LinkPacket};
 
 /// Context byte of a numbered message (*observe*).
@@ -31,9 +31,34 @@ const RETRY_MAX_US: u64 = 60_000_000;
 const WINDOW_SPAN: u32 = 8;
 const _: () = assert!(CHANNEL_WINDOW == 8 && WINDOW_SPAN == 8);
 
+/// Which end of the link this is, which fixes the message type it sends and
+/// the one it accepts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Role {
+    Initiator,
+    Responder,
+}
+
+impl Role {
+    const fn sends(self) -> u16 {
+        match self {
+            Self::Initiator => INITIATOR_MESSAGE_TYPE,
+            Self::Responder => RESPONDER_MESSAGE_TYPE,
+        }
+    }
+
+    const fn accepts(self) -> u16 {
+        match self {
+            Self::Initiator => RESPONDER_MESSAGE_TYPE,
+            Self::Responder => INITIATOR_MESSAGE_TYPE,
+        }
+    }
+}
+
 /// One end's message state.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct Channel {
+    role: Role,
     /// The next sequence number to send; past `u16::MAX` the link is spent.
     next_send: u32,
     outstanding: Vec<Outstanding>,
@@ -45,6 +70,7 @@ pub(crate) struct Channel {
 
 #[derive(Debug)]
 struct Outstanding {
+    sequence: u32,
     envelope: Vec<u8>,
     /// The hash of every transmission, at most [`MAX_TRIES`].
     hashes: Vec<[u8; SHA256_LEN]>,
@@ -54,6 +80,16 @@ struct Outstanding {
 }
 
 impl Channel {
+    pub(crate) const fn new(role: Role) -> Self {
+        Self {
+            role,
+            next_send: 0,
+            outstanding: Vec::new(),
+            next_receive: 0,
+            early: BTreeMap::new(),
+        }
+    }
+
     pub(crate) fn send(
         &mut self,
         key: &TokenKey,
@@ -64,18 +100,22 @@ impl Channel {
         if message.len() > CHANNEL_MDU {
             return Err(LinkError::TooLarge { max: CHANNEL_MDU });
         }
-        if self.outstanding.len() >= CHANNEL_WINDOW {
+        // The window spans sequence numbers from the oldest unacknowledged
+        // message, as the receiver's does, not a count of messages.
+        let oldest = self.outstanding.iter().map(|o| o.sequence).min();
+        if self.next_send >= oldest.unwrap_or(self.next_send).saturating_add(WINDOW_SPAN) {
             return Err(LinkError::WindowFull);
         }
         let sequence = u16::try_from(self.next_send).map_err(|_| LinkError::Exhausted)?;
         let envelope = Envelope {
-            message_type: AMI_MESSAGE_TYPE,
+            message_type: self.role.sends(),
             sequence,
             message,
         }
         .encode()?;
         let packet = seal_packet(key, id, CONTEXT_CHANNEL, &envelope)?;
         self.outstanding.push(Outstanding {
+            sequence: self.next_send,
             envelope,
             hashes: vec![packet_hash(&packet.packet())],
             first_sent_us: now_us,
@@ -86,21 +126,23 @@ impl Channel {
         Ok(packet)
     }
 
-    /// Whether a packet with this hash is one this end sent and is still
-    /// waiting on: a reflection, if it arrives here.
-    pub(crate) fn is_outstanding(&self, hash: &[u8; SHA256_LEN]) -> bool {
-        self.outstanding.iter().any(|o| o.hashes.contains(hash))
-    }
-
     /// Takes a decrypted envelope and returns the messages now deliverable
     /// in order: none for a duplicate or one that arrived early.
+    ///
+    /// A duplicate within a window of the next expected number is accepted,
+    /// to be proved again in case its acknowledgement was lost. One further
+    /// back is refused: the sender's window can't reach it, so it can only
+    /// be a replay.
     pub(crate) fn receive(&mut self, plaintext: &[u8]) -> Result<Vec<Vec<u8>>, LinkError> {
         let envelope = Envelope::parse(plaintext)?;
-        if envelope.message_type != AMI_MESSAGE_TYPE {
+        if envelope.message_type != self.role.accepts() {
             return Err(LinkError::Malformed);
         }
         let sequence = u32::from(envelope.sequence);
         if sequence < self.next_receive {
+            if sequence.saturating_add(WINDOW_SPAN) < self.next_receive {
+                return Err(LinkError::Malformed);
+            }
             return Ok(Vec::new());
         }
         if sequence >= self.next_receive.saturating_add(WINDOW_SPAN) {
@@ -136,7 +178,8 @@ impl Channel {
         Ok((acked.tries == 1).then(|| now_us.saturating_sub(acked.first_sent_us)))
     }
 
-    /// Seals again every message whose wait has passed.
+    /// Seals again every message whose wait has passed. Nothing is recorded
+    /// unless every one of them seals, so an error loses no retry.
     pub(crate) fn poll(
         &mut self,
         key: &TokenKey,
@@ -144,8 +187,8 @@ impl Channel {
         rtt_us: u64,
         now_us: u64,
     ) -> Result<Vec<LinkPacket>, LinkError> {
-        let mut retries = Vec::new();
-        for outstanding in &mut self.outstanding {
+        let mut sealed = Vec::new();
+        for (index, outstanding) in self.outstanding.iter().enumerate() {
             if now_us < outstanding.deadline(rtt_us) {
                 continue;
             }
@@ -153,12 +196,16 @@ impl Channel {
                 return Err(LinkError::Unacknowledged);
             }
             let packet = seal_packet(key, id, CONTEXT_CHANNEL, &outstanding.envelope)?;
-            outstanding.hashes.push(packet_hash(&packet.packet()));
-            outstanding.tries = outstanding.tries.saturating_add(1);
-            outstanding.last_sent_us = now_us;
-            retries.push(packet);
+            sealed.push((index, packet));
         }
-        Ok(retries)
+        for (index, packet) in &sealed {
+            if let Some(outstanding) = self.outstanding.get_mut(*index) {
+                outstanding.hashes.push(packet_hash(&packet.packet()));
+                outstanding.tries = outstanding.tries.saturating_add(1);
+                outstanding.last_sent_us = now_us;
+            }
+        }
+        Ok(sealed.into_iter().map(|(_, packet)| packet).collect())
     }
 
     pub(crate) fn next_deadline(&self, rtt_us: u64) -> Option<u64> {

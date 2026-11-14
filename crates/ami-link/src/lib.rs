@@ -25,7 +25,7 @@ mod shape;
 mod single;
 
 pub use channel::{CHANNEL_WINDOW, CONTEXT_CHANNEL, MAX_TRIES};
-pub use envelope::{AMI_MESSAGE_TYPE, ENVELOPE_LEN, Envelope};
+pub use envelope::{ENVELOPE_LEN, Envelope, INITIATOR_MESSAGE_TYPE, RESPONDER_MESSAGE_TYPE};
 pub use error::LinkError;
 pub use handshake::{LINK_PROOF_LEN, LINK_REQUEST_LEN, PendingLink, respond};
 pub use packet::{CONTEXT_LINK_PROOF, CONTEXT_LINK_RTT, LinkId, LinkPacket};

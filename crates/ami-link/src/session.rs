@@ -10,13 +10,13 @@
 //! The token's MAC doesn't cover the packet's type or context byte, so a
 //! sealed payload could be relabelled. Data therefore travels only as
 //! numbered messages in the channel context, delivered once and in order.
-//! Each end also refuses the RTT packet's token and its own outstanding
-//! packets reflected back.
+//! Each direction has its own message type, so a packet reflected back to
+//! its sender doesn't parse, and each end refuses the RTT packet's token.
 
 use ami_crypto::{Ed25519Public, Ed25519Secret, SHA256_LEN, TokenKey, decrypt_token};
-use ami_wire::{DestinationType, Packet, PacketType, packet_hash};
+use ami_wire::{DestinationType, Packet, PacketType};
 
-use crate::channel::{CONTEXT_CHANNEL, Channel, seal_packet};
+use crate::channel::{CONTEXT_CHANNEL, Channel, Role, seal_packet};
 use crate::packet::{CONTEXT_LINK_RTT, CONTEXT_NONE, LinkPacket, is_addressed};
 use crate::shape::is_token_shape;
 use crate::{DeliveryProof, LinkError, LinkId};
@@ -60,20 +60,25 @@ pub struct Received {
 
 impl Link {
     pub(crate) fn established(id: LinkId, keys: LinkKeys, rtt_us: u64) -> Self {
-        Self::new(id, keys, State::Established { rtt_us })
+        Self::new(id, keys, Role::Initiator, State::Established { rtt_us })
     }
 
     pub(crate) fn awaiting_rtt(id: LinkId, keys: LinkKeys, proof_sent_at_us: u64) -> Self {
-        Self::new(id, keys, State::AwaitingRtt { proof_sent_at_us })
+        Self::new(
+            id,
+            keys,
+            Role::Responder,
+            State::AwaitingRtt { proof_sent_at_us },
+        )
     }
 
-    fn new(id: LinkId, keys: LinkKeys, state: State) -> Self {
+    const fn new(id: LinkId, keys: LinkKeys, role: Role, state: State) -> Self {
         Self {
             id,
             keys,
             state,
             rtt_mac: None,
-            channel: Channel::default(),
+            channel: Channel::new(role),
         }
     }
 
@@ -141,24 +146,21 @@ impl Link {
             .send(&self.keys.token, self.id, message, now_us)
     }
 
-    /// Opens a message packet. Its type, address and length, and whether it
-    /// is this end's own packet reflected back, are checked before the key
-    /// is used. Proves every packet that opens, even a duplicate.
+    /// Opens a message packet. Its type, address and length are checked
+    /// before the key is used. Proves every packet that opens, even a recent
+    /// duplicate.
     ///
     /// # Errors
     ///
     /// [`LinkError::NotEstablished`], [`LinkError::Malformed`] if the packet
-    /// isn't a message on this link, is the RTT packet or this end's own,
-    /// or its envelope or sequence number doesn't fit, or
+    /// isn't a message on this link, is the RTT packet, is this end's own
+    /// reflected back, or its envelope or sequence number doesn't fit, or
     /// [`LinkError::Decrypt`].
     pub fn receive(&mut self, packet: &Packet<'_>) -> Result<Received, LinkError> {
         if !self.is_established() {
             return Err(LinkError::NotEstablished);
         }
         if !self.is_data_for_link(packet, CONTEXT_CHANNEL) || self.is_rtt_token(packet.payload) {
-            return Err(LinkError::Malformed);
-        }
-        if self.channel.is_outstanding(&packet_hash(packet)) {
             return Err(LinkError::Malformed);
         }
         let plaintext = self.decrypt(packet.payload)?;

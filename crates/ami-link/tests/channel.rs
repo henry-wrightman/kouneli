@@ -26,12 +26,17 @@ struct Pair {
 
 /// Opens a link whose handshake measured a 1 000 µs round trip at both ends.
 fn pair() -> Pair {
+    pair_with_rtt(1_000)
+}
+
+/// Opens a link whose handshake measured `rtt_us` at both ends.
+fn pair_with_rtt(rtt_us: u64) -> Pair {
     let keys = IdentityKeys::generate().unwrap();
     let mut pending = PendingLink::initiate(dest(), &keys.public(), 0).unwrap();
     let signing: [u8; 32] = pending.request().payload[32..].try_into().unwrap();
     let (mut responder, proof) = respond(&keys, dest(), &pending.request(), 0).unwrap();
-    let (initiator, rtt) = pending.accept_proof(&proof.packet(), 1_000).unwrap();
-    responder.accept_rtt(&rtt.packet(), 1_000).unwrap();
+    let (initiator, rtt) = pending.accept_proof(&proof.packet(), rtt_us).unwrap();
+    responder.accept_rtt(&rtt.packet(), rtt_us).unwrap();
     Pair {
         keys,
         initiator_signing: Ed25519Public::from_bytes(signing).unwrap(),
@@ -148,7 +153,7 @@ fn a_duplicate_is_proved_again_but_never_delivered_twice() {
 }
 
 #[test]
-fn a_full_window_refuses_more_until_an_acknowledgement() {
+fn a_full_window_refuses_more_until_the_oldest_is_acknowledged() {
     let Pair {
         mut initiator,
         mut responder,
@@ -161,8 +166,12 @@ fn a_full_window_refuses_more_until_an_acknowledgement() {
     assert_eq!(initiator.send(b"m", 0).err(), Some(LinkError::WindowFull));
     let ack = responder.receive(&sent[3].packet()).unwrap().proof;
     initiator.accept_ack(&ack.packet(), 0).unwrap();
-    assert!(initiator.send(b"m", 0).is_ok());
-    assert_eq!(initiator.outstanding(), CHANNEL_WINDOW);
+    assert_eq!(initiator.send(b"m", 0).err(), Some(LinkError::WindowFull));
+    let ack = responder.receive(&sent[0].packet()).unwrap().proof;
+    initiator.accept_ack(&ack.packet(), 0).unwrap();
+    let next = initiator.send(b"m", 0).unwrap();
+    assert_eq!(initiator.outstanding(), CHANNEL_WINDOW - 1);
+    assert!(responder.receive(&next.packet()).is_ok());
 }
 
 #[test]
@@ -185,9 +194,25 @@ fn an_unacknowledged_message_is_sent_again_with_a_fresh_iv() {
     );
     let received = responder.receive(&retries[0].packet()).unwrap();
     assert_eq!(received.messages, [b"again".to_vec()]);
+    let proof = DeliveryProof::parse(received.proof.packet().payload).unwrap();
+    assert_eq!(proof.packet_hash(), packet_hash(&retries[0].packet()));
     assert!(messages(&mut responder, &first).is_empty());
     assert_eq!(initiator.accept_ack(&received.proof.packet(), 0), Ok(()));
     assert_eq!(initiator.outstanding(), 0);
+}
+
+#[test]
+fn on_a_slow_link_the_wait_is_two_and_a_half_round_trips() {
+    let Pair { mut initiator, .. } = pair_with_rtt(1_000_000);
+    initiator.send(b"slow", 0).unwrap();
+    assert_eq!(initiator.next_deadline(), Some(2_500_000));
+}
+
+#[test]
+fn the_wait_never_passes_a_minute() {
+    let Pair { mut initiator, .. } = pair_with_rtt(100_000_000);
+    initiator.send(b"very slow", 0).unwrap();
+    assert_eq!(initiator.next_deadline(), Some(60_000_000));
 }
 
 #[test]
@@ -295,6 +320,29 @@ fn forged_or_misaddressed_acknowledgements_are_refused() {
 }
 
 #[test]
+fn a_reflected_message_is_refused_even_after_its_acknowledgement() {
+    let Pair {
+        mut initiator,
+        mut responder,
+        ..
+    } = pair();
+    let mine = initiator.send(b"from initiator", 0).unwrap();
+    let ack = responder.receive(&mine.packet()).unwrap().proof;
+    initiator.accept_ack(&ack.packet(), 0).unwrap();
+    assert_eq!(
+        initiator.receive(&mine.packet()).err(),
+        Some(LinkError::Malformed)
+    );
+    let theirs = responder.send(b"from responder", 0).unwrap();
+    assert_eq!(
+        responder.receive(&theirs.packet()).err(),
+        Some(LinkError::Malformed)
+    );
+    let received = initiator.receive(&theirs.packet()).unwrap();
+    assert_eq!(received.messages, [b"from responder".to_vec()]);
+}
+
+#[test]
 fn a_reflected_outstanding_message_is_refused() {
     let Pair { mut initiator, .. } = pair();
     let sent = initiator.send(b"mine", 0).unwrap();
@@ -302,12 +350,19 @@ fn a_reflected_outstanding_message_is_refused() {
         initiator.receive(&sent.packet()).err(),
         Some(LinkError::Malformed)
     );
-    let deadline = initiator.next_deadline().unwrap();
-    let retry = initiator.poll(deadline).unwrap();
-    assert_eq!(
-        initiator.receive(&retry[0].packet()).err(),
-        Some(LinkError::Malformed)
-    );
+}
+
+#[test]
+fn a_clock_running_backwards_gives_a_zero_sample() {
+    let Pair {
+        mut initiator,
+        mut responder,
+        ..
+    } = pair();
+    let sent = initiator.send(b"m", 10_000).unwrap();
+    let ack = responder.receive(&sent.packet()).unwrap().proof;
+    initiator.accept_ack(&ack.packet(), 5_000).unwrap();
+    assert_eq!(initiator.rtt_us(), Some(875));
 }
 
 #[test]

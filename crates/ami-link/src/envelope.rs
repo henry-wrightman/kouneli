@@ -8,8 +8,13 @@ use crate::LinkError;
 /// Length of the envelope's header.
 pub const ENVELOPE_LEN: usize = 6;
 
-/// The message type Ami gives application messages. Any other is refused.
-pub const AMI_MESSAGE_TYPE: u16 = 0x0001;
+/// The message type of application messages from the link's initiator.
+/// Each direction has its own, so a packet reflected back to its sender
+/// doesn't parse there (decision register D24).
+pub const INITIATOR_MESSAGE_TYPE: u16 = 0x0001;
+
+/// The message type of application messages from the link's responder.
+pub const RESPONDER_MESSAGE_TYPE: u16 = 0x0002;
 
 /// One numbered message, borrowing its bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
