@@ -37,7 +37,8 @@ zeroize = { version = "1", default-features = false }
 subtle = { version = "2", default-features = false }
 
 # Tokio (decision register D1, ADR 0003). Default features off, never `full`:
-# ami-iface and amid turn on rt, net, time and io-util; ami-core only sync.
+# ami-iface and amid turn on rt, net, time, io-util and sync for their queues;
+# ami-core only sync.
 tokio = { version = "1.54", default-features = false }
 
 # Phase 0 checklist item 5. Every crate opts in with `[lints] workspace = true`.
