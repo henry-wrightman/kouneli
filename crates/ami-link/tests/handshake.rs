@@ -65,10 +65,10 @@ fn a_three_packet_handshake_opens_a_link_both_ways() {
     assert!(initiator.is_established());
     assert!(responder.is_established());
     let sent = initiator.send(b"hello", 0).unwrap();
-    let received = responder.receive(&sent.packet()).unwrap();
+    let received = responder.receive(&sent.packet(), 0).unwrap();
     assert_eq!(received.messages, [b"hello".to_vec()]);
     let reply = responder.send(b"hi", 0).unwrap();
-    let received = initiator.receive(&reply.packet()).unwrap();
+    let received = initiator.receive(&reply.packet(), 0).unwrap();
     assert_eq!(received.messages, [b"hi".to_vec()]);
 }
 
@@ -142,7 +142,7 @@ fn every_link_gets_fresh_keys() {
         destination: b.id().destination(),
         ..sealed.packet()
     };
-    assert_eq!(b.receive(&readdressed).err(), Some(LinkError::Decrypt));
+    assert_eq!(b.receive(&readdressed, 0).err(), Some(LinkError::Decrypt));
 }
 
 #[test]

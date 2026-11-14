@@ -131,13 +131,14 @@ impl Channel {
     }
 
     /// Takes a decrypted envelope and returns the messages now deliverable
-    /// in order: none for a duplicate or one that arrived early.
+    /// in order, empty for one that arrived early, or `None` for a
+    /// duplicate.
     ///
     /// A duplicate within a window of the next expected number is accepted,
     /// to be proved again in case its acknowledgement was lost. One further
     /// back is refused: the sender's window can't reach it, so it can only
     /// be a replay.
-    pub(crate) fn receive(&mut self, plaintext: &[u8]) -> Result<Vec<Vec<u8>>, LinkError> {
+    pub(crate) fn receive(&mut self, plaintext: &[u8]) -> Result<Option<Vec<Vec<u8>>>, LinkError> {
         let envelope = Envelope::parse(plaintext)?;
         if envelope.message_type != self.role.accepts() {
             return Err(LinkError::Malformed);
@@ -147,20 +148,21 @@ impl Channel {
             if sequence.saturating_add(WINDOW_SPAN) < self.next_receive {
                 return Err(LinkError::Malformed);
             }
-            return Ok(Vec::new());
+            return Ok(None);
         }
         if sequence >= self.next_receive.saturating_add(WINDOW_SPAN) {
             return Err(LinkError::Malformed);
         }
-        self.early
-            .entry(sequence)
-            .or_insert_with(|| envelope.message.to_vec());
+        if self.early.contains_key(&sequence) {
+            return Ok(None);
+        }
+        self.early.insert(sequence, envelope.message.to_vec());
         let mut delivered = Vec::new();
         while let Some(message) = self.early.remove(&self.next_receive) {
             delivered.push(message);
             self.next_receive = self.next_receive.saturating_add(1);
         }
-        Ok(delivered)
+        Ok(Some(delivered))
     }
 
     /// Clears the message `proof` acknowledges, once the peer's signature

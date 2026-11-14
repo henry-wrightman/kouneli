@@ -1,14 +1,18 @@
-//! Keepalives, closing and RTT resends on a link (decision register D25).
+//! Keepalives and closing on a link (decision register D25).
 //!
-//! Each is sealed under the link key, and each plaintext says what it is:
-//! one byte for a keepalive, the link ID for a close. A packet relabelled
-//! into one of these contexts therefore doesn't decrypt to the right bytes.
+//! Each is sealed under the link key, and each plaintext says what it is: a
+//! marker byte and a counter for a keepalive, the link ID for a close. A
+//! packet relabelled into one of these contexts decrypts, since the MAC
+//! doesn't cover the context byte, but not to the right bytes.
+//!
 //! Only the initiator asks for a keepalive and only the responder answers,
-//! so one reflected back to its sender is refused.
+//! so one reflected back to its sender is refused. Each ask carries a
+//! counter: the responder accepts only a higher one than it has seen, and
+//! the initiator accepts only an answer to an ask not yet answered, so a
+//! replayed keepalive can't hold a dead link open.
 
 use ami_wire::Packet;
 
-use crate::handshake::rtt_plaintext;
 use crate::{Link, LinkError, LinkPacket};
 
 /// Context byte of a keepalive (*observe*).
@@ -21,19 +25,40 @@ pub const CONTEXT_LINK_CLOSE: u8 = 0xFC;
 const KEEPALIVE_ASK: u8 = 0xFF;
 const KEEPALIVE_ANSWER: u8 = 0xFE;
 
+/// A keepalive's plaintext: the marker byte, then a big-endian counter.
+const KEEPALIVE_LEN: usize = 5;
+
+/// Keepalive counters. The initiator counts asks sent and the highest
+/// answered; the responder keeps the highest ask it has answered.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Keepalives {
+    asked: u32,
+    answered: u32,
+}
+
+impl Keepalives {
+    pub(crate) const NONE: Self = Self {
+        asked: 0,
+        answered: 0,
+    };
+}
+
 impl Link {
-    /// A keepalive asking the responder to answer. Only the initiator asks.
-    pub(crate) fn keepalive(&self) -> Result<LinkPacket, LinkError> {
+    /// A keepalive asking the responder to answer, with the next counter.
+    /// Only the initiator asks.
+    pub(crate) fn keepalive(&mut self) -> Result<LinkPacket, LinkError> {
         if !self.is_established() || !self.is_initiator() {
             return Err(LinkError::NotEstablished);
         }
-        self.seal_in(CONTEXT_KEEPALIVE, &[KEEPALIVE_ASK])
+        let counter = self.keepalives.asked.saturating_add(1);
+        self.keepalives.asked = counter;
+        self.seal_in(CONTEXT_KEEPALIVE, &keepalive(KEEPALIVE_ASK, counter))
     }
 
-    /// Takes a keepalive. The responder returns its answer; the initiator
-    /// accepts only an answer, and returns nothing.
+    /// Takes a keepalive. The responder answers a new ask; the initiator
+    /// takes an answer to an ask not yet answered, and returns nothing.
     pub(crate) fn take_keepalive(
-        &self,
+        &mut self,
         packet: &Packet<'_>,
     ) -> Result<Option<LinkPacket>, LinkError> {
         if !self.is_established() {
@@ -43,19 +68,22 @@ impl Link {
             return Err(LinkError::Malformed);
         }
         let plaintext = self.decrypt(packet.payload)?;
-        let expected = if self.is_initiator() {
-            KEEPALIVE_ANSWER
-        } else {
-            KEEPALIVE_ASK
-        };
-        if plaintext != [expected] {
-            return Err(LinkError::Malformed);
-        }
+        let (marker, counter) = parse_keepalive(&plaintext)?;
+        let counts = self.keepalives;
         if self.is_initiator() {
+            let fresh = counter > counts.answered && counter <= counts.asked;
+            if marker != KEEPALIVE_ANSWER || !fresh {
+                return Err(LinkError::Malformed);
+            }
+            self.keepalives.answered = counter;
             return Ok(None);
         }
-        self.seal_in(CONTEXT_KEEPALIVE, &[KEEPALIVE_ANSWER])
-            .map(Some)
+        if marker != KEEPALIVE_ASK || counter <= counts.answered {
+            return Err(LinkError::Malformed);
+        }
+        self.keepalives.answered = counter;
+        let answer = keepalive(KEEPALIVE_ANSWER, counter);
+        self.seal_in(CONTEXT_KEEPALIVE, &answer).map(Some)
     }
 
     /// A close for this link: its ID, sealed.
@@ -75,16 +103,17 @@ impl Link {
         }
         Ok(())
     }
+}
 
-    /// The RTT packet sealed again with a fresh IV, so a relay that saw the
-    /// lost copy doesn't drop this one as a duplicate.
-    pub(crate) fn reseal_rtt(&mut self) -> Result<LinkPacket, LinkError> {
-        let rtt_us = self.rtt_us().ok_or(LinkError::NotEstablished)?;
-        if !self.is_initiator() {
-            return Err(LinkError::NotEstablished);
-        }
-        self.seal_rtt(&rtt_plaintext(rtt_us))
-    }
+fn keepalive(marker: u8, counter: u32) -> [u8; KEEPALIVE_LEN] {
+    let [a, b, c, d] = counter.to_be_bytes();
+    [marker, a, b, c, d]
+}
+
+fn parse_keepalive(plaintext: &[u8]) -> Result<(u8, u32), LinkError> {
+    let [marker, a, b, c, d]: [u8; KEEPALIVE_LEN] =
+        plaintext.try_into().map_err(|_| LinkError::Malformed)?;
+    Ok((marker, u32::from_be_bytes([a, b, c, d])))
 }
 
 #[cfg(test)]

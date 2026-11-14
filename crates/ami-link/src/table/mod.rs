@@ -50,6 +50,8 @@ pub enum CloseReason {
     Timeout,
     /// A message ran out of tries.
     Unacknowledged,
+    /// Sealing failed here, such as the random number generator failing.
+    Failed,
 }
 
 /// Every link a node has, open or opening.
@@ -73,12 +75,13 @@ enum Entry {
 struct Open {
     link: Link,
     started_us: u64,
-    /// When the peer last sent something that authenticated.
+    /// When the peer last sent something new that authenticated.
     last_heard_us: u64,
     last_keepalive_us: u64,
-    /// The initiator's last RTT packet, until the responder is heard.
-    rtt_sent_us: Option<u64>,
-    /// The responder's proof, for a replayed request, until the RTT packet.
+    /// Keepalives sent since the peer was last heard.
+    keepalive_tries: u8,
+    /// The responder's proof, for a replayed request, until the link is
+    /// established.
     proof: Option<LinkPacket>,
 }
 
@@ -148,11 +151,15 @@ impl LinkTable {
     /// request the table already holds is refused before any key work,
     /// unless its link is still waiting, when its proof is sent again.
     ///
+    /// Links peers start may fill at most three quarters of the table, and
+    /// unfinished ones at most a quarter (at least one), so a quarter is
+    /// always left for links this node opens.
+    ///
     /// # Errors
     ///
-    /// [`LinkError::TableFull`] when the table, or its share for
-    /// handshakes peers start, is full; [`LinkError::Malformed`] for a
-    /// request already answered; or whatever [`respond`] returns.
+    /// [`LinkError::TableFull`] when the table or a share is full;
+    /// [`LinkError::Malformed`] for a request already answered; or whatever
+    /// [`respond`] returns.
     pub fn accept_request(
         &mut self,
         keys: &IdentityKeys,
@@ -170,7 +177,7 @@ impl LinkTable {
         }
         self.check_room(true)?;
         let (link, proof) = respond(keys, destination, request, now_us)?;
-        let open = Open::new(link, now_us, None, Some(proof.clone()));
+        let open = Open::new(link, now_us, now_us, Some(proof.clone()));
         self.entries.insert(id, Entry::Open(Box::new(open)));
         Ok(Output::sending(proof))
     }
@@ -192,7 +199,7 @@ impl LinkTable {
                 started_us,
             } => {
                 let (link, rtt) = pending.accept_proof(packet, now_us)?;
-                let open = Open::new(link, *started_us, Some(now_us), None);
+                let open = Open::new(link, *started_us, now_us, None);
                 *entry = Entry::Open(Box::new(open));
                 Ok(Output {
                     send: vec![rtt],
@@ -231,7 +238,7 @@ impl LinkTable {
     }
 
     /// Closes link `id` and returns the close to send, if the link has a
-    /// key yet.
+    /// key yet. No [`LinkEvent::Closed`] is reported: the caller asked.
     ///
     /// # Errors
     ///
@@ -247,12 +254,21 @@ impl LinkTable {
         if self.entries.len() >= self.capacity {
             return Err(LinkError::TableFull);
         }
-        let waiting = self
-            .entries
-            .values()
-            .filter(|e| matches!(e, Entry::Open(open) if open.proof.is_some()))
-            .count();
-        if peer_started && waiting >= self.capacity / 4 {
+        if !peer_started {
+            return Ok(());
+        }
+        let quarter = self.capacity / 4;
+        let mut theirs = 0_usize;
+        let mut waiting = 0_usize;
+        for entry in self.entries.values() {
+            if let Entry::Open(open) = entry
+                && !open.link.is_initiator()
+            {
+                theirs = theirs.saturating_add(1);
+                waiting = waiting.saturating_add(usize::from(open.proof.is_some()));
+            }
+        }
+        if theirs >= self.capacity.saturating_sub(quarter) || waiting >= quarter.max(1) {
             return Err(LinkError::TableFull);
         }
         Ok(())
@@ -269,24 +285,19 @@ impl Output {
 }
 
 impl Open {
-    fn new(
-        link: Link,
-        started_us: u64,
-        rtt_sent_us: Option<u64>,
-        proof: Option<LinkPacket>,
-    ) -> Self {
-        let now = rtt_sent_us.unwrap_or(started_us);
+    const fn new(link: Link, started_us: u64, heard_us: u64, proof: Option<LinkPacket>) -> Self {
         Self {
             link,
             started_us,
-            last_heard_us: now,
-            last_keepalive_us: now,
-            rtt_sent_us,
+            last_heard_us: heard_us,
+            last_keepalive_us: heard_us,
+            keepalive_tries: 0,
             proof,
         }
     }
 
-    /// Takes a packet for this open link, by type and context.
+    /// Takes a packet for this open link, by type and context. Only a new
+    /// packet that authenticates counts as hearing from the peer.
     fn handle(
         &mut self,
         id: LinkId,
@@ -294,15 +305,14 @@ impl Open {
         now_us: u64,
     ) -> Result<Output, LinkError> {
         let mut output = Output::default();
+        let was_established = self.link.is_established();
+        let mut fresh = true;
         match (packet.flags.packet_type, packet.context) {
             (PacketType::Proof, CONTEXT_NONE) => self.link.accept_ack(packet, now_us)?,
-            (PacketType::Data, CONTEXT_LINK_RTT) => {
-                self.link.accept_rtt(packet, now_us)?;
-                self.proof = None;
-                output.events.push(LinkEvent::Established(id));
-            }
+            (PacketType::Data, CONTEXT_LINK_RTT) => self.link.accept_rtt(packet, now_us)?,
             (PacketType::Data, CONTEXT_CHANNEL) => {
-                let received = self.link.receive(packet)?;
+                let received = self.link.receive(packet, now_us)?;
+                fresh = !received.duplicate;
                 output.send.push(received.proof);
                 if !received.messages.is_empty() {
                     output
@@ -321,8 +331,14 @@ impl Open {
             }
             _ => return Err(LinkError::Malformed),
         }
-        self.last_heard_us = now_us;
-        self.rtt_sent_us = None;
+        if !was_established && self.link.is_established() {
+            self.proof = None;
+            output.events.insert(0, LinkEvent::Established(id));
+        }
+        if fresh {
+            self.last_heard_us = self.last_heard_us.max(now_us);
+            self.keepalive_tries = 0;
+        }
         Ok(output)
     }
 }

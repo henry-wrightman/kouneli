@@ -1,10 +1,9 @@
-//! Arbitrary packets handed to a link table holding an open link and a
-//! pending one, as link packets and as requests (invariants WIRE-1, RES-1):
-//! never panics and never grows past its capacity.
+//! Arbitrary packets handed to a fresh link table holding an open link and
+//! a pending one, as link packets and as requests, then its timers run at a
+//! time taken from the input (invariants WIRE-1, RES-1): never panics and
+//! never grows past its capacity.
 
 #![no_main]
-
-use std::sync::{Mutex, OnceLock};
 
 use ami_crypto::{Ed25519Secret, X25519Secret};
 use ami_link::LinkTable;
@@ -19,28 +18,32 @@ fn keys() -> IdentityKeys {
     )
 }
 
-fn table() -> &'static Mutex<LinkTable> {
-    static TABLE: OnceLock<Mutex<LinkTable>> = OnceLock::new();
-    TABLE.get_or_init(|| {
-        let keys = keys();
-        let destination = Destination::from_bytes([3; 16]);
-        let mut a = LinkTable::new(8);
-        let mut b = LinkTable::new(8);
-        let (_, request) = a.initiate(destination, &keys.public(), 0).unwrap();
-        let proof = b.accept_request(&keys, destination, &request.packet(), 0).unwrap();
-        let rtt = a.handle(&proof.send[0].packet(), 0).unwrap();
-        b.handle(&rtt.send[0].packet(), 0).unwrap();
-        a.initiate(destination, &keys.public(), 0).unwrap();
-        Mutex::new(a)
-    })
+/// A table with one open link it started and one request pending.
+fn table(keys: &IdentityKeys) -> LinkTable {
+    let destination = Destination::from_bytes([3; 16]);
+    let mut a = LinkTable::new(4);
+    let mut b = LinkTable::new(4);
+    let (_, request) = a.initiate(destination, &keys.public(), 0).unwrap();
+    let proof = b.accept_request(keys, destination, &request.packet(), 0).unwrap();
+    let rtt = a.handle(&proof.send[0].packet(), 0).unwrap();
+    b.handle(&rtt.send[0].packet(), 0).unwrap();
+    a.initiate(destination, &keys.public(), 0).unwrap();
+    a
 }
 
 fuzz_target!(|data: &[u8]| {
-    let Ok(packet) = Packet::parse(data, 500) else {
+    let Some((time, bytes)) = data.split_first_chunk::<8>() else {
         return;
     };
-    let mut table = table().lock().unwrap();
-    let _ = table.handle(&packet, 1);
-    let _ = table.accept_request(&keys(), packet.destination, &packet, 1);
+    let now = u64::from_be_bytes(*time);
+    let Ok(packet) = Packet::parse(bytes, 500) else {
+        return;
+    };
+    let keys = keys();
+    let mut table = table(&keys);
+    let _ = table.handle(&packet, now);
+    let _ = table.accept_request(&keys, packet.destination, &packet, now);
+    let _ = table.poll(now);
+    let _ = table.next_deadline();
     assert!(table.len() <= table.capacity());
 });

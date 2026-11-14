@@ -46,7 +46,7 @@ fn pair_with_rtt(rtt_us: u64) -> Pair {
 }
 
 fn messages(link: &mut Link, packet: &LinkPacket) -> Vec<Vec<u8>> {
-    link.receive(&packet.packet()).unwrap().messages
+    link.receive(&packet.packet(), 0).unwrap().messages
 }
 
 #[test]
@@ -58,13 +58,13 @@ fn messages_flow_both_ways_and_are_acknowledged() {
     } = pair();
     let sent = initiator.send(b"hello", 0).unwrap();
     assert_eq!(initiator.outstanding(), 1);
-    let received = responder.receive(&sent.packet()).unwrap();
+    let received = responder.receive(&sent.packet(), 0).unwrap();
     assert_eq!(received.messages, [b"hello".to_vec()]);
     assert_eq!(initiator.accept_ack(&received.proof.packet(), 0), Ok(()));
     assert_eq!(initiator.outstanding(), 0);
     assert_eq!(initiator.next_deadline(), None);
     let reply = responder.send(b"hi", 0).unwrap();
-    let received = initiator.receive(&reply.packet()).unwrap();
+    let received = initiator.receive(&reply.packet(), 0).unwrap();
     assert_eq!(received.messages, [b"hi".to_vec()]);
     assert_eq!(responder.accept_ack(&received.proof.packet(), 0), Ok(()));
     assert_eq!(responder.outstanding(), 0);
@@ -80,7 +80,7 @@ fn an_acknowledgement_is_a_delivery_proof_by_the_link_signing_key() {
         mut responder,
     } = pair;
     let sent = initiator.send(b"to responder", 0).unwrap();
-    let ack = responder.receive(&sent.packet()).unwrap().proof;
+    let ack = responder.receive(&sent.packet(), 0).unwrap().proof;
     let packet = ack.packet();
     assert_eq!(packet.flags.packet_type, PacketType::Proof);
     assert_eq!(packet.flags.destination_type, DestinationType::Link);
@@ -91,7 +91,7 @@ fn an_acknowledgement_is_a_delivery_proof_by_the_link_signing_key() {
     let hash = packet_hash(&sent.packet());
     assert_eq!(proof.verify(&keys.public(), &hash), Ok(()));
     let reply = responder.send(b"to initiator", 0).unwrap();
-    let ack = initiator.receive(&reply.packet()).unwrap().proof;
+    let ack = initiator.receive(&reply.packet(), 0).unwrap().proof;
     let proof = DeliveryProof::parse(ack.packet().payload).unwrap();
     let hash = packet_hash(&reply.packet());
     assert_eq!(proof.verify_key(&initiator_signing, &hash), Ok(()));
@@ -141,11 +141,11 @@ fn a_duplicate_is_proved_again_but_never_delivered_twice() {
     } = pair();
     let early = initiator.send(b"zero", 0).unwrap();
     let later = initiator.send(b"one", 0).unwrap();
-    let held = responder.receive(&later.packet()).unwrap();
-    let again = responder.receive(&later.packet()).unwrap();
+    let held = responder.receive(&later.packet(), 0).unwrap();
+    let again = responder.receive(&later.packet(), 0).unwrap();
     assert!(held.messages.is_empty() && again.messages.is_empty());
     assert_eq!(messages(&mut responder, &early).len(), 2);
-    let replay = responder.receive(&early.packet()).unwrap();
+    let replay = responder.receive(&early.packet(), 0).unwrap();
     assert!(replay.messages.is_empty());
     assert_eq!(initiator.accept_ack(&replay.proof.packet(), 0), Ok(()));
     assert_eq!(initiator.accept_ack(&again.proof.packet(), 0), Ok(()));
@@ -164,14 +164,14 @@ fn a_full_window_refuses_more_until_the_oldest_is_acknowledged() {
         .map(|_| initiator.send(b"m", 0).unwrap())
         .collect();
     assert_eq!(initiator.send(b"m", 0).err(), Some(LinkError::WindowFull));
-    let ack = responder.receive(&sent[3].packet()).unwrap().proof;
+    let ack = responder.receive(&sent[3].packet(), 0).unwrap().proof;
     initiator.accept_ack(&ack.packet(), 0).unwrap();
     assert_eq!(initiator.send(b"m", 0).err(), Some(LinkError::WindowFull));
-    let ack = responder.receive(&sent[0].packet()).unwrap().proof;
+    let ack = responder.receive(&sent[0].packet(), 0).unwrap().proof;
     initiator.accept_ack(&ack.packet(), 0).unwrap();
     let next = initiator.send(b"m", 0).unwrap();
     assert_eq!(initiator.outstanding(), CHANNEL_WINDOW - 1);
-    assert!(responder.receive(&next.packet()).is_ok());
+    assert!(responder.receive(&next.packet(), 0).is_ok());
 }
 
 #[test]
@@ -192,7 +192,7 @@ fn an_unacknowledged_message_is_sent_again_with_a_fresh_iv() {
         packet_hash(&retries[0].packet()),
         packet_hash(&first.packet())
     );
-    let received = responder.receive(&retries[0].packet()).unwrap();
+    let received = responder.receive(&retries[0].packet(), 0).unwrap();
     assert_eq!(received.messages, [b"again".to_vec()]);
     let proof = DeliveryProof::parse(received.proof.packet().payload).unwrap();
     assert_eq!(proof.packet_hash(), packet_hash(&retries[0].packet()));
@@ -225,7 +225,7 @@ fn an_acknowledgement_of_any_transmission_counts() {
     let first = initiator.send(b"again", 0).unwrap();
     let deadline = initiator.next_deadline().unwrap();
     initiator.poll(deadline).unwrap();
-    let ack = responder.receive(&first.packet()).unwrap().proof;
+    let ack = responder.receive(&first.packet(), 0).unwrap().proof;
     assert_eq!(initiator.accept_ack(&ack.packet(), deadline), Ok(()));
     assert_eq!(initiator.outstanding(), 0);
 }
@@ -260,13 +260,13 @@ fn the_round_trip_time_follows_first_transmissions_only() {
     } = pair();
     assert_eq!(initiator.rtt_us(), Some(1_000));
     let sent = initiator.send(b"timed", 10_000).unwrap();
-    let ack = responder.receive(&sent.packet()).unwrap().proof;
+    let ack = responder.receive(&sent.packet(), 0).unwrap().proof;
     initiator.accept_ack(&ack.packet(), 19_000).unwrap();
     assert_eq!(initiator.rtt_us(), Some(2_000));
     let sent = initiator.send(b"retried", 20_000).unwrap();
     let deadline = initiator.next_deadline().unwrap();
     initiator.poll(deadline).unwrap();
-    let ack = responder.receive(&sent.packet()).unwrap().proof;
+    let ack = responder.receive(&sent.packet(), 0).unwrap().proof;
     initiator.accept_ack(&ack.packet(), deadline + 1).unwrap();
     assert_eq!(initiator.rtt_us(), Some(2_000));
 }
@@ -279,7 +279,7 @@ fn forged_or_misaddressed_acknowledgements_are_refused() {
         ..
     } = pair();
     let sent = initiator.send(b"m", 0).unwrap();
-    let ack = responder.receive(&sent.packet()).unwrap().proof;
+    let ack = responder.receive(&sent.packet(), 0).unwrap().proof;
     let good = ack.packet();
     let mut forged = good.payload.to_vec();
     forged[40] ^= 1;
@@ -327,18 +327,18 @@ fn a_reflected_message_is_refused_even_after_its_acknowledgement() {
         ..
     } = pair();
     let mine = initiator.send(b"from initiator", 0).unwrap();
-    let ack = responder.receive(&mine.packet()).unwrap().proof;
+    let ack = responder.receive(&mine.packet(), 0).unwrap().proof;
     initiator.accept_ack(&ack.packet(), 0).unwrap();
     assert_eq!(
-        initiator.receive(&mine.packet()).err(),
+        initiator.receive(&mine.packet(), 0).err(),
         Some(LinkError::Malformed)
     );
     let theirs = responder.send(b"from responder", 0).unwrap();
     assert_eq!(
-        responder.receive(&theirs.packet()).err(),
+        responder.receive(&theirs.packet(), 0).err(),
         Some(LinkError::Malformed)
     );
-    let received = initiator.receive(&theirs.packet()).unwrap();
+    let received = initiator.receive(&theirs.packet(), 0).unwrap();
     assert_eq!(received.messages, [b"from responder".to_vec()]);
 }
 
@@ -347,7 +347,7 @@ fn a_reflected_outstanding_message_is_refused() {
     let Pair { mut initiator, .. } = pair();
     let sent = initiator.send(b"mine", 0).unwrap();
     assert_eq!(
-        initiator.receive(&sent.packet()).err(),
+        initiator.receive(&sent.packet(), 0).err(),
         Some(LinkError::Malformed)
     );
 }
@@ -360,7 +360,7 @@ fn a_clock_running_backwards_gives_a_zero_sample() {
         ..
     } = pair();
     let sent = initiator.send(b"m", 10_000).unwrap();
-    let ack = responder.receive(&sent.packet()).unwrap().proof;
+    let ack = responder.receive(&sent.packet(), 0).unwrap().proof;
     initiator.accept_ack(&ack.packet(), 5_000).unwrap();
     assert_eq!(initiator.rtt_us(), Some(875));
 }

@@ -4,7 +4,7 @@
 use ami_types::Destination;
 use ami_wire::IdentityKeys;
 
-use super::{CONTEXT_KEEPALIVE, CONTEXT_LINK_CLOSE, KEEPALIVE_ANSWER, KEEPALIVE_ASK};
+use super::{CONTEXT_KEEPALIVE, CONTEXT_LINK_CLOSE, KEEPALIVE_ANSWER, KEEPALIVE_ASK, keepalive};
 use crate::{Link, LinkError, PendingLink, respond};
 
 /// An established initiator and responder on one link.
@@ -19,13 +19,35 @@ fn pair() -> (Link, Link) {
 }
 
 #[test]
-fn only_the_right_byte_in_the_right_direction_is_a_keepalive() {
-    let (initiator, responder) = pair();
+fn a_keepalive_is_a_marker_and_a_counter() {
+    let (mut initiator, mut responder) = pair();
+    let ask = initiator.keepalive().unwrap();
+    assert_eq!(
+        initiator.decrypt(ask.packet().payload).unwrap(),
+        [KEEPALIVE_ASK, 0, 0, 0, 1]
+    );
+    let answer = responder.take_keepalive(&ask.packet()).unwrap().unwrap();
+    assert_eq!(
+        responder.decrypt(answer.packet().payload).unwrap(),
+        [KEEPALIVE_ANSWER, 0, 0, 0, 1]
+    );
+    assert_eq!(initiator.take_keepalive(&answer.packet()), Ok(None));
+    let second = initiator.keepalive().unwrap();
+    assert_eq!(
+        initiator.decrypt(second.packet().payload).unwrap(),
+        [KEEPALIVE_ASK, 0, 0, 0, 2]
+    );
+}
+
+#[test]
+fn badly_formed_or_misdirected_keepalives_are_refused() {
+    let (mut initiator, mut responder) = pair();
+    let ask = keepalive(KEEPALIVE_ASK, 1);
     for bad in [
         &[][..],
-        &[KEEPALIVE_ASK, 0][..],
-        &[0][..],
-        &[KEEPALIVE_ANSWER][..],
+        &ask[..4],
+        &[ask.as_slice(), &[0]].concat()[..],
+        &keepalive(0, 1)[..],
     ] {
         let packet = initiator.seal_in(CONTEXT_KEEPALIVE, bad).unwrap();
         assert_eq!(
@@ -34,42 +56,72 @@ fn only_the_right_byte_in_the_right_direction_is_a_keepalive() {
             "{bad:?}"
         );
     }
-    let ask = initiator.keepalive().unwrap();
-    let answer = responder.take_keepalive(&ask.packet()).unwrap().unwrap();
-    assert_eq!(
-        responder.decrypt(answer.packet().payload).unwrap(),
-        [KEEPALIVE_ANSWER]
-    );
-    assert_eq!(initiator.take_keepalive(&answer.packet()), Ok(None));
-    let wrong = responder
-        .seal_in(CONTEXT_KEEPALIVE, &[KEEPALIVE_ASK])
+    let answer = initiator
+        .seal_in(CONTEXT_KEEPALIVE, &keepalive(KEEPALIVE_ANSWER, 1))
         .unwrap();
     assert_eq!(
-        initiator.take_keepalive(&wrong.packet()).err(),
+        responder.take_keepalive(&answer.packet()).err(),
+        Some(LinkError::Malformed)
+    );
+    initiator.keepalive().unwrap();
+    let reflected = responder.seal_in(CONTEXT_KEEPALIVE, &ask).unwrap();
+    assert_eq!(
+        initiator.take_keepalive(&reflected.packet()).err(),
         Some(LinkError::Malformed)
     );
 }
 
 #[test]
-fn only_the_initiator_asks_and_resends_the_rtt() {
+fn a_replayed_ask_is_refused_and_asks_must_rise() {
     let (mut initiator, mut responder) = pair();
+    let first = initiator.keepalive().unwrap();
+    let second = initiator.keepalive().unwrap();
+    assert!(
+        responder
+            .take_keepalive(&second.packet())
+            .unwrap()
+            .is_some()
+    );
+    for stale in [&first, &second] {
+        assert_eq!(
+            responder.take_keepalive(&stale.packet()).err(),
+            Some(LinkError::Malformed)
+        );
+    }
+}
+
+#[test]
+fn the_initiator_takes_only_answers_to_asks_not_yet_answered() {
+    let (mut initiator, mut responder) = pair();
+    let unasked = responder
+        .seal_in(CONTEXT_KEEPALIVE, &keepalive(KEEPALIVE_ANSWER, 1))
+        .unwrap();
+    assert_eq!(
+        initiator.take_keepalive(&unasked.packet()).err(),
+        Some(LinkError::Malformed)
+    );
+    let first = initiator.keepalive().unwrap();
+    let second = initiator.keepalive().unwrap();
+    let first_answer = responder.take_keepalive(&first.packet()).unwrap().unwrap();
+    let second_answer = responder.take_keepalive(&second.packet()).unwrap().unwrap();
+    assert_eq!(initiator.take_keepalive(&second_answer.packet()), Ok(None));
+    for replay in [&first_answer, &second_answer] {
+        assert_eq!(
+            initiator.take_keepalive(&replay.packet()).err(),
+            Some(LinkError::Malformed)
+        );
+    }
+}
+
+#[test]
+fn only_the_initiator_asks() {
+    let (_, mut responder) = pair();
     assert_eq!(responder.keepalive().err(), Some(LinkError::NotEstablished));
-    assert_eq!(
-        responder.reseal_rtt().err(),
-        Some(LinkError::NotEstablished)
-    );
-    let ask = initiator.keepalive().unwrap();
-    assert_eq!(
-        initiator.decrypt(ask.packet().payload).unwrap(),
-        [KEEPALIVE_ASK]
-    );
-    let rtt = initiator.reseal_rtt().unwrap();
-    assert_eq!(rtt.packet().payload.len(), 64);
 }
 
 #[test]
 fn a_close_must_carry_the_links_own_id() {
-    let (initiator, responder) = pair();
+    let (mut initiator, responder) = pair();
     let close = initiator.close_packet().unwrap();
     assert_eq!(responder.check_close(&close.packet()), Ok(()));
     let mut other = *initiator.id().as_bytes();
@@ -94,8 +146,8 @@ fn a_waiting_responder_neither_takes_nor_sends_keepalives() {
     let keys = IdentityKeys::generate().unwrap();
     let destination = Destination::from_bytes([7; 16]);
     let mut pending = PendingLink::initiate(destination, &keys.public(), 0).unwrap();
-    let (waiting, proof) = respond(&keys, destination, &pending.request(), 0).unwrap();
-    let (initiator, _) = pending.accept_proof(&proof.packet(), 0).unwrap();
+    let (mut waiting, proof) = respond(&keys, destination, &pending.request(), 0).unwrap();
+    let (mut initiator, _) = pending.accept_proof(&proof.packet(), 0).unwrap();
     let ask = initiator.keepalive().unwrap();
     assert_eq!(
         waiting.take_keepalive(&ask.packet()).err(),

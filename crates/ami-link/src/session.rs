@@ -3,8 +3,9 @@
 //! measured round-trip time and numbered messages.
 //!
 //! The initiator's link is established once the proof verifies. The
-//! responder's waits for the RTT packet, the first proof that the initiator
-//! holds the key, and until then sends and accepts nothing. Both directions
+//! responder's waits for the RTT packet or the initiator's first message,
+//! either of which proves that the initiator holds the key, and until then
+//! sends nothing. Both directions
 //! use one key (*observe*).
 //!
 //! The token's MAC doesn't cover the packet's type or context byte, so a
@@ -17,6 +18,7 @@ use ami_crypto::{Ed25519Public, Ed25519Secret, SHA256_LEN, TokenKey, decrypt_tok
 use ami_wire::{DestinationType, Packet, PacketType};
 
 use crate::channel::{CONTEXT_CHANNEL, Channel, Role, seal_packet};
+use crate::control::Keepalives;
 use crate::packet::{CONTEXT_LINK_RTT, CONTEXT_NONE, LinkPacket, is_addressed};
 use crate::shape::is_token_shape;
 use crate::{DeliveryProof, LinkError, LinkId};
@@ -30,6 +32,7 @@ pub struct Link {
     /// The MAC of the RTT packet's token, refused as a message.
     rtt_mac: Option<[u8; SHA256_LEN]>,
     channel: Channel,
+    pub(crate) keepalives: Keepalives,
 }
 
 /// A link's keys: the token key both ends share, this end's signing key for
@@ -54,6 +57,9 @@ pub struct Received {
     /// Messages to deliver, oldest first. Empty for a duplicate or for one
     /// that arrived ahead of a gap.
     pub messages: Vec<Vec<u8>>,
+    /// Whether the packet was a copy of one already received: proved again,
+    /// but not news, so it doesn't show the peer is still there.
+    pub duplicate: bool,
     /// The acknowledgement to send, even for a duplicate.
     pub proof: LinkPacket,
 }
@@ -79,6 +85,7 @@ impl Link {
             state,
             rtt_mac: None,
             channel: Channel::new(role),
+            keepalives: Keepalives::NONE,
         }
     }
 
@@ -146,25 +153,33 @@ impl Link {
             .send(&self.keys.token, self.id, message, now_us)
     }
 
-    /// Opens a message packet. Its type, address and length are checked
-    /// before the key is used. Proves every packet that opens, even a recent
-    /// duplicate.
+    /// Opens a message packet received at `now_us`. Its type, address and
+    /// length are checked before the key is used. Proves every packet that
+    /// opens, even a recent duplicate.
+    ///
+    /// A responder still waiting for the RTT packet takes the initiator's
+    /// first message as the same proof that the initiator holds the key, and
+    /// is established by it, so a lost RTT packet costs nothing once the
+    /// initiator sends (D25).
     ///
     /// # Errors
     ///
-    /// [`LinkError::NotEstablished`], [`LinkError::Malformed`] if the packet
-    /// isn't a message on this link, is the RTT packet, is this end's own
-    /// reflected back, or its envelope or sequence number doesn't fit, or
-    /// [`LinkError::Decrypt`].
-    pub fn receive(&mut self, packet: &Packet<'_>) -> Result<Received, LinkError> {
-        if !self.is_established() {
-            return Err(LinkError::NotEstablished);
-        }
+    /// [`LinkError::Malformed`] if the packet isn't a message on this link,
+    /// is the RTT packet, is this end's own reflected back, or its envelope
+    /// or sequence number doesn't fit, or [`LinkError::Decrypt`].
+    pub fn receive(&mut self, packet: &Packet<'_>, now_us: u64) -> Result<Received, LinkError> {
         if !self.is_data_for_link(packet, CONTEXT_CHANNEL) || self.is_rtt_token(packet.payload) {
             return Err(LinkError::Malformed);
         }
         let plaintext = self.decrypt(packet.payload)?;
-        let messages = self.channel.receive(&plaintext)?;
+        let delivered = self.channel.receive(&plaintext)?;
+        if let State::AwaitingRtt { proof_sent_at_us } = self.state {
+            self.state = State::Established {
+                rtt_us: now_us.saturating_sub(proof_sent_at_us),
+            };
+        }
+        let duplicate = delivered.is_none();
+        let messages = delivered.unwrap_or_default();
         let proof = DeliveryProof::signed_with(&self.keys.signing, packet);
         let proof = LinkPacket::new(
             PacketType::Proof,
@@ -173,7 +188,11 @@ impl Link {
             CONTEXT_NONE,
             proof.to_bytes().to_vec(),
         );
-        Ok(Received { messages, proof })
+        Ok(Received {
+            messages,
+            duplicate,
+            proof,
+        })
     }
 
     /// Takes the peer's acknowledgement, received at `now_us`. The proof's
@@ -238,12 +257,12 @@ impl Link {
         self.channel.outstanding()
     }
 
-    /// Seals the RTT packet and remembers its token.
     /// Seals `plaintext` on the link in `context`.
     pub(crate) fn seal_in(&self, context: u8, plaintext: &[u8]) -> Result<LinkPacket, LinkError> {
         seal_packet(&self.keys.token, self.id, context, plaintext)
     }
 
+    /// Seals the RTT packet and remembers its token.
     pub(crate) fn seal_rtt(&mut self, plaintext: &[u8]) -> Result<LinkPacket, LinkError> {
         let packet = seal_packet(&self.keys.token, self.id, CONTEXT_LINK_RTT, plaintext)?;
         self.remember_rtt(packet.packet().payload);
