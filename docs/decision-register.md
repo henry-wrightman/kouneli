@@ -370,7 +370,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 ### D27. TCP and UDP interfaces
 
 - **Choice:**
-  - **Three steps.** First the parts with no I/O: TCP stream framing, the description of each interface, and UDP datagram checks. Then the Tokio drivers (D1), with their dependency patch. Radio limits (RADIO-1) and the amateur-band rule (CRYPTO-1) come with RNode, right after the MVP: TCP and UDP carry neither, and `ami-sim` already enforces RADIO-1.
+  - **Three steps.** First the parts with no I/O: TCP stream framing, the description of each interface, and UDP datagram checks. Then the Tokio drivers (D1), with their dependency patch. Radio limits (RADIO-1) and the amateur-band rule (CRYPTO-1) come with RNode, right after the MVP: TCP and UDP carry neither. Until the RNode driver enforces duty-cycle and dwell limits and refuses encryption on amateur bands, no radio interface can be opened, and the Phase 1 gate can't pass. `ami-sim` enforces RADIO-1 only for simulated radios.
   - **TCP framing.** A TCP stream carries packets in HDLC-style frames: a 0x7E flag before and after each packet, with 0x7E and 0x7D in the packet escaped as 0x7D followed by the byte XOR 0x20 (*observe*). The decoder is strict:
     - It never holds more than one packet's worth of bytes (500, the MTU).
     - A frame that grows past that is dropped up to the next flag.
@@ -378,7 +378,9 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
     - Bytes before the first flag, and empty frames, are ignored.
     - Dropped frames are counted, so the interface's score can fall (§8).
   - **UDP.** One packet per datagram, as on the reference (*observe*). A datagram larger than the MTU or smaller than a header is dropped before parsing.
-  - **Each interface's description.** Its kind, its largest packet and payload, a bitrate for the announce budget, and whether its medium is shared: UDP broadcast is shared, a TCP connection is point to point (D21). `ami-core` maps this to routing's `Medium`, since `ami-iface` may not depend on `ami-route` (§3).
+  - **Each interface's description.** Its kind, its largest packet, a bitrate for the announce budget, and whether its medium is shared: UDP broadcast is shared, a TCP connection is point to point (D21). Payload limits follow from the packet size and delivery mode (§6, §12), not the interface, until RNode adds a smaller single-frame size (§11).
+  - **Who connects interfaces.** ADR 0003 keeps the runtime out of `ami-core`: `amid` connects `ami-core` to `ami-iface`, and maps each description to routing's `Medium`, since `ami-iface` may not depend on `ami-route`. `ami-core` therefore no longer lists `ami-iface` as a dependency. Spec §3 lets `amid` depend only on `ami-core`, which contradicts ADR 0003; a spec patch must let `amid` depend on `ami-iface` before the drivers land.
+  - **Drivers.** A TCP driver bounds its reads, which bounds the frames each read yields, and closes a connection that sends no valid frame for a while, since noise before the first flag isn't counted as a drop. A UDP driver reads into a buffer of at least the MTU plus one byte, so an oversized datagram is seen and dropped rather than cut.
   - **Bitrates.** TCP and UDP default to 10 Mbit/s for the announce budget (*provisional*), and the configuration may set the real figure.
 - **What it doesn't give:** link MTU discovery, KISS framing, IPv6 multicast discovery like the reference's auto interface, and interface access codes (D12).
 - **Revisit when:** the interop rig exchanges packets with the reference over TCP and UDP.

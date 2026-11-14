@@ -13,7 +13,9 @@ const FLAG: u8 = 0x7E;
 const ESC: u8 = 0x7D;
 const ESC_MASK: u8 = 0x20;
 
-/// `packet` framed for a TCP stream.
+/// `packet`, an encoded packet of at most the MTU, framed for a TCP stream.
+/// A frame the peer can't take, too long or shorter than a header, is
+/// dropped there.
 #[must_use]
 pub fn encode_frame(packet: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(packet.len().saturating_mul(2).saturating_add(2));
@@ -51,12 +53,12 @@ enum State {
 }
 
 impl FrameDecoder {
-    /// A decoder for frames of at most `max_len` bytes once unescaped, and
-    /// never more than the MTU.
+    /// A decoder for frames of at most `max_len` bytes once unescaped:
+    /// never more than the MTU, and never less than a header.
     #[must_use]
     pub fn new(max_len: usize) -> Self {
         Self {
-            max_len: max_len.min(MTU),
+            max_len: max_len.clamp(HEADER_1_LEN, MTU),
             buf: Vec::new(),
             state: State::Idle,
             dropped: 0,
@@ -83,7 +85,8 @@ impl FrameDecoder {
     }
 
     /// Takes the next bytes from the stream and returns every packet they
-    /// finish, in order.
+    /// finish, in order: at most one for every 20 bytes read, so the driver
+    /// bounds the output by bounding its reads.
     pub fn push(&mut self, input: &[u8]) -> Vec<Vec<u8>> {
         let mut frames = Vec::new();
         for &byte in input {
@@ -125,15 +128,17 @@ impl FrameDecoder {
     /// Ends the frame at a flag: returns it if it is whole and long enough
     /// to hold a header, and counts it if it was dropped.
     fn finish(&mut self) -> Option<Vec<u8>> {
-        let frame = std::mem::take(&mut self.buf);
         let kept = match self.state {
             State::Idle => false,
-            State::InFrame if frame.is_empty() => return None,
-            State::InFrame => frame.len() >= HEADER_1_LEN,
+            State::InFrame if self.buf.is_empty() => return None,
+            State::InFrame => self.buf.len() >= HEADER_1_LEN,
             State::Escaped | State::Discarding => false,
         };
-        if kept {
-            return Some(frame);
+        // Copy the frame out and keep the buffer's capacity for the next.
+        let frame = kept.then(|| self.buf.clone());
+        self.buf.clear();
+        if frame.is_some() {
+            return frame;
         }
         if self.state != State::Idle {
             self.dropped = self.dropped.saturating_add(1);

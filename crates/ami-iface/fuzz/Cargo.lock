@@ -44,6 +44,8 @@ name = "ami-iface-fuzz"
 version = "0.0.0"
 dependencies = [
  "ami-iface",
+ "ami-types",
+ "ami-wire",
  "libfuzzer-sys",
 ]
 

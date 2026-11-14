@@ -46,6 +46,31 @@ fn frames_split_across_reads_are_joined() {
 }
 
 #[test]
+fn escapes_split_across_reads_decode_as_one_read_would() {
+    let mut p = packet(40);
+    for i in [0, 7, 8, 20, 39] {
+        p[i] = if i % 2 == 0 { 0x7E } else { 0x7D };
+    }
+    let mut bad = vec![0x7E];
+    bad.extend(packet(30));
+    bad.extend([0x7D, 0x41, 1, 2, 0x7E]);
+    let stream = [&encode_frame(&p)[..], &bad, &encode_frame(&p)].concat();
+    let mut whole = FrameDecoder::new(MTU);
+    let expected = whole.push(&stream);
+    assert_eq!(expected, [p.clone(), p]);
+    for step in [1, 2, 3, 7] {
+        let mut split = FrameDecoder::new(MTU);
+        let mut got = Vec::new();
+        for read in stream.chunks(step) {
+            got.extend(split.push(read));
+        }
+        assert_eq!(got, expected, "{step}");
+        assert_eq!(split.dropped(), whole.dropped(), "{step}");
+    }
+    assert_eq!(whole.dropped(), 1);
+}
+
+#[test]
 fn several_frames_in_one_read_all_arrive() {
     let mut decoder = FrameDecoder::new(MTU);
     let (a, b) = (packet(20), packet(30));
@@ -88,6 +113,7 @@ fn res_1_the_decoder_never_holds_more_than_one_packet() {
     assert_eq!(decoder.push(&[0x7E]), Vec::<Vec<u8>>::new());
     assert_eq!(decoder.dropped(), 1);
     assert_eq!(FrameDecoder::new(usize::MAX).max_len(), MTU);
+    assert_eq!(FrameDecoder::new(0).max_len(), HEADER_1_LEN);
 }
 
 #[test]

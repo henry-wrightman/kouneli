@@ -17,6 +17,8 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 ami-iface = { path = ".." }
+ami-types = { path = "../../ami-types" }
+ami-wire = { path = "../../ami-wire" }
 
 [workspace]
 members = ["."]

@@ -3,7 +3,7 @@
 use core::fmt;
 
 use ami_types::limits::MTU;
-use ami_wire::{HEADER_1_LEN, MAX_PAYLOAD};
+use ami_wire::HEADER_1_LEN;
 
 /// A kind of interface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -19,16 +19,12 @@ pub enum InterfaceKind {
 const DEFAULT_BITRATE_BPS: u64 = 10_000_000;
 
 impl InterfaceKind {
-    /// The largest packet the interface carries.
+    /// The largest packet the interface carries. Payload limits follow from
+    /// it and the delivery mode (spec §6, §12); a radio's smaller
+    /// single-frame size (§11) comes with RNode.
     #[must_use]
     pub const fn mtu(self) -> usize {
         MTU
-    }
-
-    /// The largest payload in one packet on the interface.
-    #[must_use]
-    pub const fn max_payload(self) -> usize {
-        MAX_PAYLOAD
     }
 
     /// Whether every node on the medium hears each packet, as on UDP
@@ -68,6 +64,9 @@ impl std::error::Error for IfaceError {}
 
 /// The packet in a UDP datagram: the whole datagram, once its size is
 /// checked. The packet itself is parsed later.
+///
+/// The driver must read into a buffer of at least the MTU plus one byte, or
+/// an oversized datagram is cut to fit and passes this check.
 ///
 /// # Errors
 ///
