@@ -120,20 +120,16 @@ impl TcpAcceptor {
     }
 
     /// Waits for the next connection the acceptor has room for and returns
-    /// it as interface `id`. Connections past a limit are closed at once, and
-    /// connections that fail while being accepted are skipped.
+    /// it as interface `id`. Connections past a limit are closed at once.
     ///
     /// # Errors
     ///
-    /// Other accept errors, such as running out of file descriptors. The
-    /// caller waits before accepting again.
+    /// Any accept error, such as a connection that failed while being
+    /// accepted or running out of file descriptors. The caller waits a moment
+    /// and accepts again.
     pub async fn accept(&self, id: InterfaceId) -> io::Result<Interface> {
         loop {
-            let (stream, peer) = match self.listener.accept().await {
-                Ok(accepted) => accepted,
-                Err(error) if is_transient(&error) => continue,
-                Err(error) => return Err(error),
-            };
+            let (stream, peer) = self.listener.accept().await?;
             let Some(slot) = self.slots.reserve(peer.ip()) else {
                 drop(stream);
                 continue;
@@ -147,15 +143,6 @@ impl TcpAcceptor {
             ));
         }
     }
-}
-
-fn is_transient(error: &io::Error) -> bool {
-    matches!(
-        error.kind(),
-        io::ErrorKind::ConnectionAborted
-            | io::ErrorKind::ConnectionReset
-            | io::ErrorKind::Interrupted
-    )
 }
 
 /// Starts the reader and writer. Either one ending stops the other, which
@@ -222,17 +209,11 @@ impl Reader {
     async fn run(self, mut read: OwnedReadHalf) {
         let mut decoder = FrameDecoder::new(MTU);
         let mut buf = vec![0_u8; READ_LEN];
-        let idle = self.idle.unwrap_or(MAX_WAIT).min(MAX_WAIT);
-        let mut deadline = after(idle);
+        let idle = self.idle.map(|idle| idle.min(MAX_WAIT));
+        let mut deadline = idle.map(after);
         loop {
-            let wait = deadline.saturating_duration_since(Instant::now());
-            let read_len = match timeout(wait, read.read(&mut buf)).await {
-                Ok(Ok(len)) if len > 0 => len,
-                Err(_) if self.idle.is_none() => {
-                    deadline = after(idle);
-                    continue;
-                }
-                _ => break,
+            let Some(read_len) = read_some(&mut read, &mut buf, deadline).await else {
+                break;
             };
             let Some(bytes) = buf.get(..read_len) else {
                 break;
@@ -242,7 +223,7 @@ impl Reader {
             self.uplink
                 .bad_frames(decoder.dropped().saturating_sub(dropped));
             if !frames.is_empty() {
-                deadline = after(idle);
+                deadline = idle.map(after);
             }
             if !frames.into_iter().all(|frame| self.uplink.deliver(frame)) {
                 break;
@@ -250,6 +231,22 @@ impl Reader {
         }
         self.writer.abort();
     }
+}
+
+/// The length of the next read, or `None` if the peer closed, the read
+/// failed, or `deadline` passed first. With no deadline it waits for ever.
+async fn read_some(
+    read: &mut OwnedReadHalf,
+    buf: &mut [u8],
+    deadline: Option<Instant>,
+) -> Option<usize> {
+    let result = match deadline {
+        Some(at) => timeout(at.saturating_duration_since(Instant::now()), read.read(buf))
+            .await
+            .ok()?,
+        None => read.read(buf).await,
+    };
+    result.ok().filter(|&len| len > 0)
 }
 
 /// Now plus `wait`, which callers hold to [`MAX_WAIT`] so it can't overflow.

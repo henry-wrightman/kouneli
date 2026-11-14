@@ -158,10 +158,11 @@ impl Interface {
         self.incoming.recv().await
     }
 
-    /// Whether the driver has stopped, in either direction.
+    /// Whether the driver has stopped. Its reader stops last, whichever
+    /// direction ended first, so that is what this checks.
     #[must_use]
     pub fn is_closed(&self) -> bool {
-        self.outgoing.is_closed() || self.incoming.is_closed()
+        self.incoming.is_closed()
     }
 
     /// What the interface has dropped so far.

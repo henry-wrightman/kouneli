@@ -59,8 +59,33 @@ fn oversized_and_short_datagrams_are_dropped_and_counted() {
         raw.send_to(&[1; MTU + 1], to).await.unwrap();
         raw.send_to(&[1; HEADER_1_LEN - 1], to).await.unwrap();
         raw.send_to(&[2; 40], to).await.unwrap();
+        raw.send_to(&[3; 41], to).await.unwrap();
         let got = timeout(Duration::from_secs(5), b.recv()).await.unwrap();
         assert_eq!(got, Some(vec![2; 40]));
+        let got = timeout(Duration::from_secs(5), b.recv()).await.unwrap();
+        assert_eq!(got, Some(vec![3; 41]));
         assert_eq!(b.stats().bad_frames, 2);
+        assert_eq!(b.try_recv(), None);
+        assert!(!b.is_closed());
+    });
+}
+
+#[test]
+fn dropping_an_interface_frees_its_socket() {
+    run(async {
+        let any = "127.0.0.1:0".parse().unwrap();
+        let a = open_udp(InterfaceId::new(1), any, any).await.unwrap();
+        let addr = a.local_addr().unwrap();
+        drop(a);
+        tokio::task::yield_now().await;
+        let again = timeout(Duration::from_secs(5), async {
+            loop {
+                if UdpSocket::bind(addr).await.is_ok() {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        });
+        assert!(again.await.is_ok(), "the port should be free once dropped");
     });
 }

@@ -56,22 +56,41 @@ async fn send_datagrams(
 /// Receive errors in a row after which the socket counts as broken.
 const MAX_ERRORS: u32 = 16;
 
+/// Errors in a row, and how long to wait after each.
+#[derive(Debug, Default)]
+struct Backoff {
+    errors: u32,
+}
+
+impl Backoff {
+    /// Records an error: how long to wait, or `None` once there have been
+    /// [`MAX_ERRORS`] in a row.
+    fn failed(&mut self) -> Option<Duration> {
+        self.errors = self.errors.saturating_add(1);
+        (self.errors < MAX_ERRORS)
+            .then(|| Duration::from_millis(u64::from(self.errors).saturating_mul(10)))
+    }
+
+    fn succeeded(&mut self) {
+        self.errors = 0;
+    }
+}
+
 /// Reads datagrams until the interface is dropped or the socket fails
 /// [`MAX_ERRORS`] times in a row, waiting a little longer after each.
 async fn read_datagrams(socket: Arc<UdpSocket>, uplink: Uplink) {
     let mut buf = vec![0_u8; MTU.saturating_add(1)];
-    let mut errors = 0_u32;
+    let mut backoff = Backoff::default();
     loop {
         let Ok((len, _)) = socket.recv_from(&mut buf).await else {
             uplink.bad_frames(1);
-            errors = errors.saturating_add(1);
-            if errors >= MAX_ERRORS {
+            let Some(wait) = backoff.failed() else {
                 return;
-            }
-            sleep(Duration::from_millis(u64::from(errors).saturating_mul(10))).await;
+            };
+            sleep(wait).await;
             continue;
         };
-        errors = 0;
+        backoff.succeeded();
         let Some(bytes) = buf.get(..len) else {
             continue;
         };
@@ -83,5 +102,24 @@ async fn read_datagrams(socket: Arc<UdpSocket>, uplink: Uplink) {
             }
             Err(_) => uplink.bad_frames(1),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::{Backoff, MAX_ERRORS};
+
+    #[test]
+    fn errors_wait_longer_each_time_then_give_up() {
+        let mut backoff = Backoff::default();
+        for n in 1..MAX_ERRORS {
+            let wait = Duration::from_millis(u64::from(n) * 10);
+            assert_eq!(backoff.failed(), Some(wait), "{n}");
+        }
+        assert_eq!(backoff.failed(), None);
+        backoff.succeeded();
+        assert_eq!(backoff.failed(), Some(Duration::from_millis(10)));
     }
 }

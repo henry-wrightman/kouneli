@@ -141,10 +141,13 @@ fn res_1_a_full_inbound_queue_drops_rather_than_grows() {
         };
         timeout(Duration::from_secs(5), settled).await.unwrap();
         let mut received = 0;
-        while b.try_recv().is_some() {
-            received += 1;
+        for _ in 0..QUEUE_LEN + extra {
+            if b.try_recv().is_some() {
+                received += 1;
+            }
         }
         assert_eq!(received, QUEUE_LEN);
+        assert_eq!(b.try_recv(), None);
         assert_eq!(b.stats().dropped_incoming, extra_u64);
     });
 }
