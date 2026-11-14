@@ -9,6 +9,12 @@ publish.workspace = true
 
 [dependencies]
 ami-types.workspace = true
+ami-crypto.workspace = true
+ami-wire.workspace = true
+ami-route.workspace = true
+ami-link.workspace = true
+ami-core.workspace = true
+bytes.workspace = true
 
 [lints]
 workspace = true

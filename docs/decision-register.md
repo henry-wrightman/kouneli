@@ -428,6 +428,18 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Interop with reference applications.** They don't speak Ami's class byte; the interop suite (item 14) covers announces, links and single packets.
 - **Revisit when:** native mode (§4) carries the class in a header, or Kizuna needs the extra byte.
 
+### D30. The node engine, first part: single packets
+
+- **Choice:**
+  - **No I/O.** `ami-node`'s `Engine` takes packets with the interface and time they arrived on, and hands back frames to send, one at a time in priority order. A `NodeBackend` wraps it behind a lock and implements `ami-core`'s backend trait. `amid` and `ami-sim` drive it.
+  - **Identity and destinations.** The engine holds the node's identity keys. Each registered aspect becomes a destination of that identity (§5), announced at once, whenever an interface opens, and every 10 minutes after (*provisional*). Each announce's random part is fresh random bytes; whether the reference puts a timestamp in it is *observe* (ADR 0004).
+  - **Announces in.** Each is admitted for verification first, then verified (D20), then handed to routing. One that fails verification lowers its interface's score.
+  - **Single packets.** A send needs a path and the destination's identity, both learned from its announce; otherwise it returns `NoPath`. The class byte (D29) and the payload are sealed for the destination's identity (D22) and sent on the path's interface. A single packet to one of the node's destinations is opened, its class byte read, and the payload delivered to the aspect's stream with no sender.
+  - **Duplicate suppression.** The hashes of the last 65,536 packets other than announces are kept (D8), and a repeat is dropped before any work. That includes a node's own UDP broadcasts heard back (D28). Announces keep routing's own duplicate cache (D20).
+  - **Outbound priority.** One queue per class, 256 packets each (D8), drained strictly highest first (D9). A full queue returns `QueueFull`. Announces go out ahead of every class. If the driver can't take a frame, it is lost and the driver counts it (D28).
+- **Not yet:** links, chunked transfers and delivery proofs; forwarding packets for other nodes (the node is an end node, relaying only announces if given a transport ID); interface scoring beyond announces; the keys file (D10).
+- **Revisit when:** the simulator backend runs the conformance vectors, or Kizuna needs links.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
