@@ -100,12 +100,15 @@ impl PathTable {
     /// Removes every path that has expired at `now`, returning how many.
     pub(crate) fn remove_expired(&mut self, now: Millis) -> usize {
         let mut removed = 0usize;
-        while let Some(&(expires, _, _)) = self.order.first() {
-            if expires > now {
-                break;
+        while self
+            .order
+            .first()
+            .is_some_and(|&(expires, _, _)| expires <= now)
+        {
+            if let Some((_, _, destination)) = self.order.pop_first() {
+                self.paths.remove(&destination);
+                removed = removed.saturating_add(1);
             }
-            self.evict_first();
-            removed = removed.saturating_add(1);
         }
         removed
     }

@@ -128,13 +128,14 @@ fn a_shorter_copy_moves_the_route_but_keeps_the_expiry() {
     let near = announce_bytes(&keys, 1, 2, Some(2));
     router.on_announce(&verified(&far), IFACE, Millis(0));
     assert_eq!(
-        router.on_announce(&verified(&near), IFACE, Millis(HOUR)),
+        router.on_announce(&verified(&near), InterfaceId::new(2), Millis(HOUR)),
         AnnounceOutcome::Shortened
     );
     let path = router
         .path(&verified(&near).destination(), Millis(HOUR))
         .unwrap();
     assert_eq!((path.hops(), path.next_hop()), (2, Some([2; 16])));
+    assert_eq!(path.interface(), InterfaceId::new(2));
     assert_eq!(
         path.expires(),
         Millis(RouterConfig::default().path_expiry.0)
