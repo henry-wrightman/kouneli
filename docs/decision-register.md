@@ -193,6 +193,19 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **Before Ami encrypts to ratchets:** routing must refuse a downgrade. Once a destination has announced a ratchet, a later announce without one is not accepted.
 - **Revisit when:** the interop rig shows how the reference signs announces, or before ratchets are used.
 
+### D20. Path replacement and replays
+
+- **Choice:**
+  - A replay never refreshes a path's expiry or brings back an expired or removed path. A replay is an announce already in the duplicate cache, or the one the current path came from.
+  - A replayed copy over fewer hops moves the route but keeps the expiry.
+  - A new announce replaces the path when it has no more hops, or when the current path has expired.
+  - Paths may have up to 128 hops (spec §8), counted as received.
+- **Why:** hops and the transport ID aren't signed, and which of two announces is older can't be told until the interop rig observes the random hash. These rules keep a recorded announce from holding a path open forever.
+- **Not yet covered:** both of these wait for the rate limits and sender scores in the next `ami-route` change (spec §13).
+  - Once the duplicate cache has forgotten an older announce, a replay of it at equal hops can still refresh the path.
+  - A flood of announces for attacker-owned destinations can evict honest paths. The tables stay within their limits (RES-1), but what they hold is not protected.
+- **Revisit when:** the rig shows the random hash's timestamp, which allows "older announces are dropped" (§8), and when rate limits land.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

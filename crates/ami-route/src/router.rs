@@ -1,0 +1,186 @@
+//! Turning verified announces into routing state (spec §8).
+
+use core::fmt;
+
+use ami_types::limits::MAX_HOPS;
+use ami_types::{Destination, InterfaceId};
+use ami_wire::{IdentityPublic, RANDOM_HASH_LEN, VerifiedAnnounce};
+
+use crate::identities::KnownIdentities;
+use crate::paths::PathTable;
+use crate::seen::SeenAnnounces;
+use crate::{ConfigError, Millis, Path, RouterConfig};
+
+/// What an announce did to the routing state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum AnnounceOutcome {
+    /// The first path to this destination.
+    New,
+    /// A better, newer or replacement path: fewer hops, a fresh announce at
+    /// equal hops, or the old path had expired.
+    Replaced,
+    /// A copy of the current announce over fewer hops: the hops, next hop and
+    /// interface move to the shorter route, but the expiry does not, so a
+    /// replayed copy can't keep a path alive.
+    Shortened,
+    /// A copy of an announce already processed, or of the current path's
+    /// announce. Nothing changed: a replay never refreshes or revives a path.
+    Duplicate,
+    /// A valid announce over a longer path than the current one, which stays.
+    Kept,
+    /// The announce is past the hop limit (spec §8). Nothing was recorded.
+    TooManyHops,
+}
+
+/// Routing state built from verified announces.
+pub struct Router {
+    config: RouterConfig,
+    paths: PathTable,
+    identities: KnownIdentities,
+    seen: SeenAnnounces,
+}
+
+impl Router {
+    /// A router with these limits.
+    ///
+    /// # Errors
+    ///
+    /// A [`ConfigError`] if a limit is zero or above its hard cap.
+    pub fn new(config: RouterConfig) -> Result<Self, ConfigError> {
+        config.validate()?;
+        Ok(Self {
+            paths: PathTable::new(config.path_table_max),
+            identities: KnownIdentities::new(config.known_identities_max),
+            seen: SeenAnnounces::new(config.announce_cache_max),
+            config,
+        })
+    }
+
+    /// Records what a verified announce, received on `interface` at `now`,
+    /// says about its destination.
+    ///
+    /// A replay (an announce already seen, or the current path's own) never
+    /// refreshes a path's expiry or brings back an expired or removed path;
+    /// a replayed copy over fewer hops only moves the route. A new announce
+    /// replaces the path when it has no more hops, or when the current path
+    /// has expired. Which of two different announces is *older* (spec §8)
+    /// waits for the interop rig to observe the random hash's layout.
+    pub fn on_announce(
+        &mut self,
+        announce: &VerifiedAnnounce<'_>,
+        interface: InterfaceId,
+        now: Millis,
+    ) -> AnnounceOutcome {
+        let hops = announce.hops();
+        if hops > MAX_HOPS {
+            return AnnounceOutcome::TooManyHops;
+        }
+        let destination = announce.destination();
+        self.identities
+            .record(destination, announce.identity(), now);
+        let random_hash = announce.random_hash();
+        let seen = self.seen.check_and_insert((destination, random_hash));
+        let current = self.paths.get(&destination).copied();
+        let outcome = decide(current.as_ref(), seen, random_hash, hops, now);
+        let next_hop = announce.transport_id();
+        let path = match (outcome, current) {
+            (AnnounceOutcome::New | AnnounceOutcome::Replaced, _) => Path {
+                hops,
+                next_hop,
+                interface,
+                expires: now.saturating_add(self.config.path_expiry),
+                random_hash,
+            },
+            (AnnounceOutcome::Shortened, Some(current)) => Path {
+                hops,
+                next_hop,
+                interface,
+                ..current
+            },
+            _ => return outcome,
+        };
+        self.paths.insert(destination, path);
+        outcome
+    }
+
+    /// The path to `destination`, unless there is none or it has expired at
+    /// `now`.
+    #[must_use]
+    pub fn path(&self, destination: &Destination, now: Millis) -> Option<&Path> {
+        self.paths
+            .get(destination)
+            .filter(|path| path.expires > now)
+    }
+
+    /// The public keys behind `destination`, if an announce gave them.
+    #[must_use]
+    pub fn identity(&self, destination: &Destination) -> Option<IdentityPublic> {
+        self.identities.get(destination)
+    }
+
+    /// Removes paths that have expired at `now`, returning how many.
+    pub fn expire(&mut self, now: Millis) -> usize {
+        self.paths.remove_expired(now)
+    }
+
+    /// Paths held.
+    #[must_use]
+    pub fn path_count(&self) -> usize {
+        self.paths.len()
+    }
+
+    /// Destinations whose keys are known.
+    #[must_use]
+    pub fn identity_count(&self) -> usize {
+        self.identities.len()
+    }
+
+    /// Announces remembered for duplicate suppression.
+    #[must_use]
+    pub fn seen_count(&self) -> usize {
+        self.seen.len()
+    }
+}
+
+/// What an announce should do, given the current path for its destination.
+fn decide(
+    current: Option<&Path>,
+    seen: bool,
+    random_hash: [u8; RANDOM_HASH_LEN],
+    hops: u8,
+    now: Millis,
+) -> AnnounceOutcome {
+    let Some(current) = current else {
+        // A replay never brings back a path that expired or was evicted.
+        return if seen {
+            AnnounceOutcome::Duplicate
+        } else {
+            AnnounceOutcome::New
+        };
+    };
+    let live = current.expires > now;
+    if seen || random_hash == current.random_hash {
+        return if live && hops < current.hops {
+            AnnounceOutcome::Shortened
+        } else {
+            AnnounceOutcome::Duplicate
+        };
+    }
+    if !live || hops <= current.hops {
+        AnnounceOutcome::Replaced
+    } else {
+        AnnounceOutcome::Kept
+    }
+}
+
+/// Counts only: the tables hold keys and topology that don't belong in logs.
+impl fmt::Debug for Router {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Router")
+            .field("paths", &self.paths.len())
+            .field("identities", &self.identities.len())
+            .field("seen", &self.seen.len())
+            .finish_non_exhaustive()
+    }
+}

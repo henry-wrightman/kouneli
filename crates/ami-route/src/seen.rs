@@ -1,0 +1,46 @@
+//! Announces already processed, by destination and random hash, so copies of
+//! one announce arriving along other paths are recognised. Bounded, forgetting
+//! the oldest first.
+
+use std::collections::{BTreeSet, VecDeque};
+
+use ami_types::Destination;
+use ami_wire::RANDOM_HASH_LEN;
+
+type Key = (Destination, [u8; RANDOM_HASH_LEN]);
+
+#[derive(Debug)]
+pub(crate) struct SeenAnnounces {
+    order: VecDeque<Key>,
+    keys: BTreeSet<Key>,
+    max: usize,
+}
+
+impl SeenAnnounces {
+    pub(crate) const fn new(max: usize) -> Self {
+        Self {
+            order: VecDeque::new(),
+            keys: BTreeSet::new(),
+            max,
+        }
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.keys.len()
+    }
+
+    /// Records `key`, returning whether it was already there.
+    pub(crate) fn check_and_insert(&mut self, key: Key) -> bool {
+        if self.keys.contains(&key) {
+            return true;
+        }
+        if self.keys.len() >= self.max
+            && let Some(oldest) = self.order.pop_front()
+        {
+            self.keys.remove(&oldest);
+        }
+        self.order.push_back(key);
+        self.keys.insert(key);
+        false
+    }
+}

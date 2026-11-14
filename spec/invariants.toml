@@ -57,6 +57,13 @@ tests = [
     "ami-sim::link::lost_frames_still_hold_queue_space_while_on_the_air",
     "ami-sim::duty_cycle::history_is_bounded",
     "ami-sim::radio::res_1_shared_radio_and_channel_queues_stay_within_capacity",
+    "ami-route::paths::res_1_the_path_table_stays_within_its_limit_and_evicts_the_oldest",
+    "ami-route::paths::res_1_known_identities_and_seen_announces_stay_within_their_limits",
+    "ami-route::paths::res_1_random_announce_streams_never_exceed_any_limit",
+    "ami-route::limits::res_1_among_paths_expiring_together_the_one_with_most_hops_goes_first",
+    "ami-route::limits::res_1_the_least_recently_announced_identity_is_forgotten_first",
+    "ami-route::limits::res_1_a_full_duplicate_cache_still_blocks_replaying_the_current_announce",
+    "ami-route::limits::res_1_refreshing_a_path_moves_it_in_the_eviction_order",
 ]
 
 [[invariant]]
@@ -69,6 +76,8 @@ tests = [
     "ami-wire::announce::route_1_changing_any_signed_field_is_rejected",
     "ami-wire::announce::route_1_hops_and_transport_id_are_not_signed",
     "ami-wire::announce::route_1_a_correctly_bound_weak_key_is_rejected",
+    "ami-route::paths::route_1_a_verified_announce_creates_a_path_and_a_known_identity",
+    "ami-route::paths::route_1_announces_that_fail_verification_never_change_the_router",
 ]
 
 [[invariant]]
