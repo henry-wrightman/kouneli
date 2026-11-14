@@ -36,6 +36,10 @@ impl SeenPackets {
         true
     }
 
+    pub(crate) fn contains(&self, hash: &[u8; SHA256_LEN]) -> bool {
+        self.hashes.contains(hash)
+    }
+
     pub(crate) fn len(&self) -> usize {
         self.order.len()
     }

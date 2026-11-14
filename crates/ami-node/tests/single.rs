@@ -6,51 +6,23 @@
 #![cfg(test)]
 
 use ami_core::{Ami, Backend, InboundConfig, Inboxes, Network};
-use ami_crypto::{Ed25519Secret, X25519Secret};
 use ami_link::seal_single;
 use ami_node::{ANNOUNCE_INTERVAL, Engine, NodeBackend, SINGLE_PAYLOAD_MAX};
 use ami_route::{Millis, RouterConfig};
 use ami_types::limits::OUTBOUND_QUEUE_PER_CLASS;
-use ami_types::{Aspect, InterfaceId, Priority, SendError};
-use ami_wire::{DestinationType, Flags, IdentityKeys, Packet, PacketType, Propagation};
+use ami_types::{Priority, SendError};
+use ami_wire::{DestinationType, Flags, Packet, PacketType, Propagation};
 use bytes::Bytes;
 
-const LINK: InterfaceId = InterfaceId::new(1);
-const NOW: Millis = Millis(1_000);
+mod common;
 
-fn keys(seed: u8) -> IdentityKeys {
-    IdentityKeys::from_secrets(
-        X25519Secret::from_bytes([seed; 32]),
-        Ed25519Secret::from_bytes(&[seed.wrapping_add(1); 32]),
-    )
-}
-
-fn engine(seed: u8) -> (Engine, Inboxes) {
-    let inboxes = Inboxes::new(InboundConfig::default());
-    let mut engine = Engine::new(keys(seed), RouterConfig::default(), inboxes.clone()).unwrap();
-    assert!(engine.open_interface(LINK, 10_000_000, false, NOW));
-    (engine, inboxes)
-}
-
-/// Delivers every frame `from` has waiting to `to`, and returns how many.
-fn pump(from: &mut Engine, to: &mut Engine) -> usize {
-    std::iter::from_fn(|| from.next_frame(NOW))
-        .map(|(interface, bytes)| {
-            assert_eq!(interface, LINK);
-            to.receive(LINK, &bytes, NOW);
-        })
-        .count()
-}
-
-fn aspect() -> Aspect {
-    Aspect::new("kizuna.zone").unwrap()
-}
+use common::{LINK, NOW, aspect, engine, keys, pump};
 
 #[test]
 fn a_single_packet_arrives_with_its_class() {
     let (mut a, _) = engine(1);
     let (mut b, b_inboxes) = engine(10);
-    let to = b.register(&aspect());
+    let to = b.register(&aspect(), NOW);
     let stream = b_inboxes.stream(to, &aspect());
     assert_eq!(
         a.send(&to, Priority::Payment, b"spend", NOW),
@@ -69,7 +41,7 @@ fn a_single_packet_arrives_with_its_class() {
 fn api_1_the_largest_payload_fits_and_one_more_byte_is_refused() {
     let (mut a, _) = engine(1);
     let (mut b, b_inboxes) = engine(10);
-    let to = b.register(&aspect());
+    let to = b.register(&aspect(), NOW);
     let stream = b_inboxes.stream(to, &aspect());
     pump(&mut b, &mut a);
     assert_eq!(SINGLE_PAYLOAD_MAX, 382);
@@ -90,7 +62,7 @@ fn api_1_the_largest_payload_fits_and_one_more_byte_is_refused() {
 fn a_repeated_packet_is_delivered_once() {
     let (mut a, _) = engine(1);
     let (mut b, b_inboxes) = engine(10);
-    let to = b.register(&aspect());
+    let to = b.register(&aspect(), NOW);
     let stream = b_inboxes.stream(to, &aspect());
     pump(&mut b, &mut a);
     a.send(&to, Priority::Bulk, b"once", NOW).unwrap();
@@ -102,23 +74,10 @@ fn a_repeated_packet_is_delivered_once() {
 }
 
 #[test]
-fn a_node_remembers_what_it_sent_so_hearing_it_back_does_nothing() {
-    let (mut a, _) = engine(1);
-    let (mut b, _) = engine(10);
-    let to = b.register(&aspect());
-    pump(&mut b, &mut a);
-    a.send(&to, Priority::Bulk, b"mine", NOW).unwrap();
-    assert_eq!(a.seen(), 1);
-    let (_, frame) = a.next_frame(NOW).unwrap();
-    a.receive(LINK, &frame, NOW);
-    assert_eq!(a.seen(), 1);
-}
-
-#[test]
 fn prio_1_higher_classes_leave_first() {
     let (mut a, _) = engine(1);
     let (mut b, _) = engine(10);
-    let to = b.register(&aspect());
+    let to = b.register(&aspect(), NOW);
     pump(&mut b, &mut a);
     while a.next_frame(NOW).is_some() {}
     // Each class's payload seals to a different number of blocks, so the
@@ -138,7 +97,7 @@ fn prio_1_higher_classes_leave_first() {
 fn res_1_a_full_class_queue_refuses_more() {
     let (mut a, _) = engine(1);
     let (mut b, _) = engine(10);
-    let to = b.register(&aspect());
+    let to = b.register(&aspect(), NOW);
     pump(&mut b, &mut a);
     for _ in 0..OUTBOUND_QUEUE_PER_CLASS {
         a.send(&to, Priority::Sync, b"m", NOW).unwrap();
@@ -157,7 +116,7 @@ fn res_1_a_full_class_queue_refuses_more() {
 fn an_unknown_class_byte_or_a_stranger_is_dropped() {
     let (mut a, _) = engine(1);
     let (mut b, b_inboxes) = engine(10);
-    let to = b.register(&aspect());
+    let to = b.register(&aspect(), NOW);
     let stream = b_inboxes.stream(to, &aspect());
     pump(&mut b, &mut a);
     let sealed = seal_single(&keys(10).public(), &[9, 1, 2, 3]).unwrap();
@@ -189,7 +148,7 @@ fn an_unknown_class_byte_or_a_stranger_is_dropped() {
 fn closing_an_interface_drops_what_is_queued_for_it() {
     let (mut a, _) = engine(1);
     let (mut b, _) = engine(10);
-    let to = b.register(&aspect());
+    let to = b.register(&aspect(), NOW);
     pump(&mut b, &mut a);
     a.send(&to, Priority::Bulk, b"m", NOW).unwrap();
     a.close_interface(LINK);
@@ -201,14 +160,17 @@ fn closing_an_interface_drops_what_is_queued_for_it() {
 }
 
 #[test]
-fn destinations_are_announced_again_after_the_interval() {
+fn destinations_are_announced_again_after_the_interval_not_before() {
     let (mut b, _) = engine(10);
-    b.register(&aspect());
-    while b.next_frame(NOW).is_some() {}
-    b.tick(NOW);
-    let first = std::iter::from_fn(|| b.next_frame(NOW)).count();
-    assert_eq!(first, 1);
+    b.register(&aspect(), NOW);
+    assert_eq!(std::iter::from_fn(|| b.next_frame(NOW)).count(), 1);
     assert_eq!(b.next_wake(), NOW.saturating_add(ANNOUNCE_INTERVAL));
+    b.tick(Millis(NOW.0 + 1));
+    assert_eq!(
+        b.next_frame(NOW),
+        None,
+        "nothing is announced twice at once"
+    );
     b.tick(Millis(NOW.0 + ANNOUNCE_INTERVAL.0 - 1));
     assert_eq!(b.next_frame(NOW), None);
     b.tick(NOW.saturating_add(ANNOUNCE_INTERVAL));

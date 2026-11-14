@@ -1,0 +1,180 @@
+//! The engine against hostile input (decision register D30): replays under
+//! another context byte, junk that would flush the duplicate cache, floods
+//! past an interface's budget, bad announces, strangers and unopened
+//! interfaces.
+
+// Marks this file as test code, so Clippy lets it unwrap and index.
+#![cfg(test)]
+
+mod common;
+
+use ami_link::seal_single;
+use ami_node::INBOUND_PACKETS_PER_SECOND;
+use ami_route::Millis;
+use ami_types::{Aspect, InterfaceId, Priority, SendError};
+use ami_wire::{Announce, DestinationType, Flags, Packet, PacketType, Propagation, packet_hash};
+use common::{LINK, NOW, aspect, engine, keys, pump};
+
+fn data(destination: ami_types::Destination, payload: &[u8]) -> Vec<u8> {
+    Packet {
+        flags: Flags {
+            context_flag: false,
+            propagation: Propagation::Broadcast,
+            destination_type: DestinationType::Single,
+            packet_type: PacketType::Data,
+        },
+        hops: 0,
+        transport_id: None,
+        destination,
+        context: 0,
+        payload,
+    }
+    .encode(500)
+    .unwrap()
+}
+
+#[test]
+fn a_copy_under_another_context_byte_is_not_delivered_again() {
+    let (mut a, _) = engine(1);
+    let (mut b, b_inboxes) = engine(10);
+    let to = b.register(&aspect(), NOW);
+    let stream = b_inboxes.stream(to, &aspect());
+    pump(&mut b, &mut a);
+    a.send(&to, Priority::Payment, b"spend", NOW).unwrap();
+    let (_, frame) = a.next_frame(NOW).unwrap();
+    b.receive(LINK, &frame, NOW);
+    for context in [1_u8, 7, 0xFE] {
+        let parsed = Packet::parse(&frame, 500).unwrap();
+        let copy = Packet { context, ..parsed }.encode(500).unwrap();
+        assert_ne!(
+            packet_hash(&Packet::parse(&copy, 500).unwrap()),
+            packet_hash(&parsed)
+        );
+        b.receive(LINK, &copy, NOW);
+    }
+    assert_eq!(stream.len(), 1);
+}
+
+#[test]
+fn junk_never_enters_the_duplicate_cache() {
+    let (mut b, _) = engine(10);
+    let to = b.register(&aspect(), NOW);
+    for i in 0..50_u8 {
+        b.receive(LINK, &data(to, &[i; 96]), NOW);
+    }
+    assert_eq!(b.seen(), 0);
+}
+
+#[test]
+fn res_1_an_interface_past_its_budget_is_ignored_until_the_next_second() {
+    let (mut a, _) = engine(1);
+    let (mut b, b_inboxes) = engine(10);
+    let to = b.register(&aspect(), NOW);
+    let stream = b_inboxes.stream(to, &aspect());
+    pump(&mut b, &mut a);
+    let budget = usize::try_from(INBOUND_PACKETS_PER_SECOND).unwrap();
+    for _ in 0..budget + 10 {
+        a.send(&to, Priority::Bulk, b"m", NOW).unwrap();
+    }
+    let frames: Vec<Vec<u8>> = std::iter::from_fn(|| a.next_frame(NOW))
+        .map(|f| f.1)
+        .collect();
+    for frame in &frames {
+        b.receive(LINK, frame, NOW);
+    }
+    assert_eq!(stream.len(), budget);
+    for frame in &frames {
+        b.receive(LINK, frame, Millis(NOW.0 + 1_000));
+    }
+    assert_eq!(stream.len(), budget + 10);
+}
+
+#[test]
+fn an_unopened_interface_is_ignored() {
+    let (mut a, _) = engine(1);
+    let (mut b, _) = engine(10);
+    let to = b.register(&aspect(), NOW);
+    let (_, announce) = b.next_frame(NOW).unwrap();
+    a.receive(InterfaceId::new(9), &announce, NOW);
+    assert_eq!(
+        a.send(&to, Priority::Bulk, b"m", NOW),
+        Err(SendError::NoPath)
+    );
+}
+
+#[test]
+fn a_node_hearing_its_own_announce_has_no_path_to_itself() {
+    let (mut b, _) = engine(10);
+    let to = b.register(&aspect(), NOW);
+    let (_, announce) = b.next_frame(NOW).unwrap();
+    b.receive(LINK, &announce, NOW);
+    assert_eq!(
+        b.send(&to, Priority::Bulk, b"m", NOW),
+        Err(SendError::NoPath)
+    );
+}
+
+#[test]
+fn a_bad_announce_lowers_its_interfaces_score_and_makes_no_path() {
+    let (mut a, _) = engine(1);
+    let (mut b, _) = engine(10);
+    b.register(&Aspect::new("kizuna.first").unwrap(), NOW);
+    pump(&mut b, &mut a);
+    let to = b.register(&aspect(), NOW);
+    let (_, mut announce) = b.next_frame(NOW).unwrap();
+    let before = a.interface_score(LINK, NOW).unwrap();
+    let last = announce.len() - 1;
+    announce[last - 5] ^= 1;
+    a.receive(LINK, &announce, NOW);
+    assert!(a.interface_score(LINK, NOW).unwrap() < before);
+    assert_eq!(
+        a.send(&to, Priority::Bulk, b"m", NOW),
+        Err(SendError::NoPath)
+    );
+}
+
+#[test]
+fn an_empty_plaintext_or_a_class_past_bulk_is_dropped() {
+    let (mut b, b_inboxes) = engine(10);
+    let to = b.register(&aspect(), NOW);
+    let stream = b_inboxes.stream(to, &aspect());
+    for plaintext in [&[][..], &[5, 1][..], &[4, 1][..]] {
+        let sealed = seal_single(&keys(10).public(), plaintext).unwrap();
+        b.receive(LINK, &data(to, sealed.as_bytes()), NOW);
+    }
+    let got = stream.try_recv().unwrap();
+    assert_eq!(got.class, Priority::Bulk);
+    assert!(stream.is_empty());
+}
+
+#[test]
+fn a_path_through_a_transport_node_is_used() {
+    let (mut a, _) = engine(1);
+    let (mut b, _) = engine(10);
+    let to = b.register(&aspect(), NOW);
+    let (_, frame) = b.next_frame(NOW).unwrap();
+    let packet = Packet::parse(&frame, 500).unwrap();
+    let verified = Announce::parse(&packet).unwrap().verify().unwrap();
+    let relayed = verified.relay([9; 16]).unwrap().encode(500).unwrap();
+    a.receive(LINK, &relayed, NOW);
+    a.send(&to, Priority::Bulk, &[0; 382], NOW).unwrap();
+    let (_, sent) = a.next_frame(NOW).unwrap();
+    let sent = Packet::parse(&sent, 500).unwrap();
+    assert_eq!(sent.transport_id, Some([9; 16]));
+    assert_eq!(sent.flags.propagation, Propagation::Transport);
+}
+
+#[test]
+fn the_nodes_own_announces_leave_before_data() {
+    let (mut a, _) = engine(1);
+    let (mut b, _) = engine(10);
+    let to = b.register(&aspect(), NOW);
+    pump(&mut b, &mut a);
+    while a.next_frame(NOW).is_some() {}
+    a.send(&to, Priority::Control, b"m", NOW).unwrap();
+    a.register(&Aspect::new("kizuna.other").unwrap(), NOW);
+    let (_, first) = a.next_frame(NOW).unwrap();
+    let first = Packet::parse(&first, 500).unwrap();
+    assert_eq!(first.flags.packet_type, PacketType::Announce);
+    assert_eq!(a.announces_dropped(), 0);
+}

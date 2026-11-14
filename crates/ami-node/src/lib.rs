@@ -4,9 +4,11 @@
 //! transfers and forwarding for other nodes follow.
 
 mod backend;
+mod budget;
 mod engine;
 mod outbound;
 mod seen;
 
 pub use backend::NodeBackend;
+pub use budget::INBOUND_PACKETS_PER_SECOND;
 pub use engine::{ANNOUNCE_INTERVAL, Engine, NodeError, SINGLE_PAYLOAD_MAX};

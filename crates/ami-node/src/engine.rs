@@ -16,6 +16,7 @@ use ami_wire::{
     RANDOM_HASH_LEN, destination_hash, packet_hash, sign_announce,
 };
 
+use crate::budget::InboundBudget;
 use crate::outbound::Outbound;
 use crate::seen::SeenPackets;
 
@@ -46,6 +47,8 @@ pub struct Engine {
     next_announce: Millis,
     seen: SeenPackets,
     outbound: Outbound,
+    budget: InboundBudget,
+    announces_dropped: u64,
 }
 
 impl Engine {
@@ -71,6 +74,8 @@ impl Engine {
             next_announce: Millis(0),
             seen: SeenPackets::new(SEEN_PACKETS_MAX),
             outbound: Outbound::default(),
+            budget: InboundBudget::default(),
+            announces_dropped: 0,
         })
     }
 
@@ -80,8 +85,9 @@ impl Engine {
         self.identity
     }
 
-    /// The node's destination for `aspect`, announced now on every interface.
-    pub fn register(&mut self, aspect: &Aspect) -> Destination {
+    /// The node's destination for `aspect`, announced at `now` on every
+    /// interface. The next periodic announce moves a full interval later.
+    pub fn register(&mut self, aspect: &Aspect, now: Millis) -> Destination {
         let name = NameHash::of(aspect);
         let destination = destination_hash(&name, &self.identity);
         if self.destinations.insert(destination, name).is_none() {
@@ -89,6 +95,7 @@ impl Engine {
             for interface in interfaces {
                 self.announce(name, interface);
             }
+            self.next_announce = now.saturating_add(ANNOUNCE_INTERVAL);
         }
         destination
     }
@@ -119,6 +126,7 @@ impl Engine {
         for name in names {
             self.announce(name, interface);
         }
+        self.next_announce = now.saturating_add(ANNOUNCE_INTERVAL);
         true
     }
 
@@ -127,6 +135,7 @@ impl Engine {
         self.interfaces.remove(&interface);
         self.router.remove_interface(interface);
         self.outbound.forget(interface);
+        self.budget.forget(interface);
     }
 
     /// The largest payload a destination accepts (D29).
@@ -157,6 +166,9 @@ impl Engine {
             return Err(SendError::NoPath);
         }
         let identity = self.router.identity(to).ok_or(SendError::NoPath)?;
+        if !self.outbound.has_room(class) {
+            return Err(SendError::QueueFull { class });
+        }
         let mut plaintext = Vec::with_capacity(payload.len().saturating_add(1));
         plaintext.push(class.rank());
         plaintext.extend_from_slice(payload);
@@ -188,19 +200,21 @@ impl Engine {
         if !self.outbound.push(class, (interface, bytes)) {
             return Err(SendError::QueueFull { class });
         }
-        // Heard back over a broadcast medium, it is dropped as a duplicate.
-        self.seen.insert(packet_hash(&packet));
         Ok(SendReceipt::accepted())
     }
 
-    /// Takes a packet that arrived on `interface` at `now`.
+    /// Takes a packet that arrived on `interface` at `now`. Packets from an
+    /// interface that isn't open are ignored.
     pub fn receive(&mut self, interface: InterfaceId, bytes: &[u8], now: Millis) {
+        if !self.interfaces.contains(&interface) {
+            return;
+        }
         let Ok(packet) = Packet::parse(bytes, MTU) else {
             return;
         };
         match packet.flags.packet_type {
             PacketType::Announce => self.take_announce(&packet, interface, now),
-            PacketType::Data => self.take_data(&packet),
+            PacketType::Data => self.take_data(&packet, interface, now),
             PacketType::LinkRequest | PacketType::Proof => {}
         }
     }
@@ -222,7 +236,10 @@ impl Engine {
         }
     }
 
-    /// When [`Engine::tick`] next has something to do.
+    /// When [`Engine::tick`] next has something to do: the next periodic
+    /// announce. Relayed announces wait on each interface's budget instead, so
+    /// a transport node's driver also calls [`Engine::next_frame`] whenever an
+    /// interface can take a frame.
     #[must_use]
     pub const fn next_wake(&self) -> Millis {
         self.next_announce
@@ -248,6 +265,18 @@ impl Engine {
         self.outbound.len()
     }
 
+    /// The node's own announces dropped because too many were waiting.
+    #[must_use]
+    pub const fn announces_dropped(&self) -> u64 {
+        self.announces_dropped
+    }
+
+    /// `interface`'s score: lowered by announces that fail verification
+    /// (spec §8).
+    pub fn interface_score(&mut self, interface: InterfaceId, now: Millis) -> Option<u32> {
+        self.router.interface_score(interface, now)
+    }
+
     /// Packets remembered for duplicate suppression.
     #[must_use]
     pub fn seen(&self) -> usize {
@@ -262,8 +291,12 @@ impl Engine {
         let Ok(signed) = sign_announce(&self.keys, &name, &random, None, &[]) else {
             return;
         };
-        if let Ok(bytes) = signed.packet().encode(MTU) {
-            self.outbound.push_announce((interface, bytes));
+        let queued = signed
+            .packet()
+            .encode(MTU)
+            .is_ok_and(|bytes| self.outbound.push_announce((interface, bytes)));
+        if !queued {
+            self.announces_dropped = self.announces_dropped.saturating_add(1);
         }
     }
 
@@ -273,6 +306,8 @@ impl Engine {
         }
         let verified = Announce::parse(packet).and_then(|announce| announce.verify());
         match verified {
+            // The node's own announces, heard back, give it no path to itself.
+            Ok(announce) if self.destinations.contains_key(&announce.destination()) => {}
             Ok(announce) => {
                 self.router.on_announce(&announce, interface, now);
             }
@@ -281,16 +316,26 @@ impl Engine {
     }
 
     /// Opens a single packet to one of the node's destinations and delivers
-    /// it. Anything else, and any repeat, is dropped.
-    fn take_data(&mut self, packet: &Packet<'_>) {
+    /// it. Cheap checks come first: the destination, the context byte (the
+    /// encryption doesn't cover it, so a copy with another context would
+    /// otherwise pass duplicate suppression), the duplicate cache, then the
+    /// interface's budget, which guards only decryption. A hash is
+    /// remembered only once the packet opens, so junk can't flush the cache.
+    fn take_data(&mut self, packet: &Packet<'_>, interface: InterfaceId, now: Millis) {
         let ours = packet.flags.destination_type == DestinationType::Single
+            && packet.context == 0
             && self.destinations.contains_key(&packet.destination);
-        if !ours || !self.seen.insert(packet_hash(packet)) {
+        if !ours {
+            return;
+        }
+        let hash = packet_hash(packet);
+        if self.seen.contains(&hash) || !self.budget.allow(interface, now) {
             return;
         }
         let Ok(plaintext) = open_single(&self.keys, packet.payload) else {
             return;
         };
+        self.seen.insert(hash);
         let Some((&rank, payload)) = plaintext.split_first() else {
             return;
         };

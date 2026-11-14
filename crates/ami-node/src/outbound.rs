@@ -19,11 +19,21 @@ pub(crate) struct Outbound {
 }
 
 impl Outbound {
-    /// Queues one of the node's announces, unless too many are waiting.
-    pub(crate) fn push_announce(&mut self, frame: Frame) {
-        if self.announces.len() < ANNOUNCES_MAX {
-            self.announces.push_back(frame);
+    /// Queues one of the node's announces. Returns false if too many are
+    /// waiting already.
+    pub(crate) fn push_announce(&mut self, frame: Frame) -> bool {
+        if self.announces.len() >= ANNOUNCES_MAX {
+            return false;
         }
+        self.announces.push_back(frame);
+        true
+    }
+
+    /// Whether `class`'s queue has room for another frame.
+    pub(crate) fn has_room(&self, class: Priority) -> bool {
+        self.classes
+            .get(usize::from(class.rank()))
+            .is_some_and(|queue| queue.len() < OUTBOUND_QUEUE_PER_CLASS)
     }
 
     /// Queues a frame in `class`'s queue. Returns false if it is full.

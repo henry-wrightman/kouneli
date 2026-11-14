@@ -44,7 +44,8 @@ impl<C: Fn() -> Millis + Send + Sync> Backend for NodeBackend<C> {
     }
 
     fn register(&self, aspect: &Aspect) -> Destination {
-        self.engine().register(aspect)
+        let now = (self.clock)();
+        self.engine().register(aspect, now)
     }
 
     fn max_payload(&self, _to: &Destination) -> usize {
