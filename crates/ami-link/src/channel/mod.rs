@@ -80,6 +80,10 @@ struct Outstanding {
 }
 
 impl Channel {
+    pub(crate) const fn role(&self) -> Role {
+        self.role
+    }
+
     pub(crate) const fn new(role: Role) -> Self {
         Self {
             role,
@@ -127,13 +131,14 @@ impl Channel {
     }
 
     /// Takes a decrypted envelope and returns the messages now deliverable
-    /// in order: none for a duplicate or one that arrived early.
+    /// in order, empty for one that arrived early, or `None` for a
+    /// duplicate.
     ///
     /// A duplicate within a window of the next expected number is accepted,
     /// to be proved again in case its acknowledgement was lost. One further
     /// back is refused: the sender's window can't reach it, so it can only
     /// be a replay.
-    pub(crate) fn receive(&mut self, plaintext: &[u8]) -> Result<Vec<Vec<u8>>, LinkError> {
+    pub(crate) fn receive(&mut self, plaintext: &[u8]) -> Result<Option<Vec<Vec<u8>>>, LinkError> {
         let envelope = Envelope::parse(plaintext)?;
         if envelope.message_type != self.role.accepts() {
             return Err(LinkError::Malformed);
@@ -143,20 +148,21 @@ impl Channel {
             if sequence.saturating_add(WINDOW_SPAN) < self.next_receive {
                 return Err(LinkError::Malformed);
             }
-            return Ok(Vec::new());
+            return Ok(None);
         }
         if sequence >= self.next_receive.saturating_add(WINDOW_SPAN) {
             return Err(LinkError::Malformed);
         }
-        self.early
-            .entry(sequence)
-            .or_insert_with(|| envelope.message.to_vec());
+        if self.early.contains_key(&sequence) {
+            return Ok(None);
+        }
+        self.early.insert(sequence, envelope.message.to_vec());
         let mut delivered = Vec::new();
         while let Some(message) = self.early.remove(&self.next_receive) {
             delivered.push(message);
             self.next_receive = self.next_receive.saturating_add(1);
         }
-        Ok(delivered)
+        Ok(Some(delivered))
     }
 
     /// Clears the message `proof` acknowledges, once the peer's signature
@@ -218,16 +224,20 @@ impl Channel {
 }
 
 impl Outstanding {
-    /// When to send again: two and a half round trips, at least half a
-    /// second, doubling with each try, at most a minute.
+    /// When to send again (see [`retry_wait`]).
     fn deadline(&self, rtt_us: u64) -> u64 {
-        let base = (rtt_us.saturating_mul(5) / 2).max(RETRY_MIN_US);
-        let doublings = u32::from(self.tries.saturating_sub(1));
-        let wait = base
-            .saturating_mul(2_u64.saturating_pow(doublings))
-            .min(RETRY_MAX_US);
-        self.last_sent_us.saturating_add(wait)
+        self.last_sent_us
+            .saturating_add(retry_wait(rtt_us, self.tries))
     }
+}
+
+/// How long to wait after the `tries`th transmission: two and a half round
+/// trips, at least half a second, doubling with each try, at most a minute.
+pub(crate) fn retry_wait(rtt_us: u64, tries: u8) -> u64 {
+    let base = (rtt_us.saturating_mul(5) / 2).max(RETRY_MIN_US);
+    let doublings = u32::from(tries.saturating_sub(1));
+    base.saturating_mul(2_u64.saturating_pow(doublings))
+        .min(RETRY_MAX_US)
 }
 
 /// Seals `plaintext` into a data packet on link `id`.

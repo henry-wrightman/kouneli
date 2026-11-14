@@ -59,7 +59,7 @@ fn each_role_sends_its_own_type_and_accepts_only_the_others() {
     let mut channel = initiator();
     let own = envelope(INITIATOR_MESSAGE_TYPE, 0, b"mine");
     assert_eq!(channel.receive(&own), Err(LinkError::Malformed));
-    assert_eq!(channel.receive(&message(0)).unwrap().len(), 1);
+    assert_eq!(channel.receive(&message(0)).unwrap().unwrap().len(), 1);
 }
 
 #[test]
@@ -74,7 +74,8 @@ fn a_message_beyond_the_window_is_refused() {
         channel.receive(&message(u16::MAX)),
         Err(LinkError::Malformed)
     );
-    assert!(channel.receive(&message(last)).unwrap().is_empty());
+    assert_eq!(channel.receive(&message(last)), Ok(Some(Vec::new())));
+    assert_eq!(channel.receive(&message(last)), Ok(None));
     assert_eq!(channel.early.len(), 1);
 }
 
@@ -85,7 +86,7 @@ fn res_1_early_messages_never_exceed_the_window() {
         let _ = channel.receive(&message(sequence));
     }
     assert_eq!(channel.early.len(), CHANNEL_WINDOW - 1);
-    let delivered = channel.receive(&message(0)).unwrap();
+    let delivered = channel.receive(&message(0)).unwrap().unwrap();
     assert_eq!(delivered.len(), CHANNEL_WINDOW);
     assert!(channel.early.is_empty());
     assert_eq!(channel.next_receive, WINDOW_SPAN);
@@ -98,8 +99,8 @@ fn a_duplicate_more_than_a_window_back_is_refused_unproved() {
         ..initiator()
     };
     assert_eq!(channel.receive(&message(11)), Err(LinkError::Malformed));
-    assert_eq!(channel.receive(&message(12)), Ok(Vec::new()));
-    assert_eq!(channel.receive(&message(19)), Ok(Vec::new()));
+    assert_eq!(channel.receive(&message(12)), Ok(None));
+    assert_eq!(channel.receive(&message(19)), Ok(None));
 }
 
 #[test]
@@ -152,9 +153,12 @@ fn after_the_last_sequence_number_everything_is_a_duplicate() {
         next_receive: u32::from(u16::MAX),
         ..initiator()
     };
-    assert_eq!(channel.receive(&message(u16::MAX)).unwrap().len(), 1);
+    assert_eq!(
+        channel.receive(&message(u16::MAX)).unwrap().unwrap().len(),
+        1
+    );
     assert_eq!(channel.next_receive, 65_536);
-    assert!(channel.receive(&message(u16::MAX)).unwrap().is_empty());
+    assert_eq!(channel.receive(&message(u16::MAX)), Ok(None));
     assert_eq!(channel.receive(&message(0)), Err(LinkError::Malformed));
 }
 

@@ -121,6 +121,8 @@ fn errors_have_distinct_messages() {
         (LinkError::WindowFull, "window is full"),
         (LinkError::Exhausted, "sequence numbers"),
         (LinkError::Unacknowledged, "unacknowledged"),
+        (LinkError::NoLink, "no such link"),
+        (LinkError::TableFull, "table is full"),
     ];
     for (error, text) in errors {
         assert!(error.to_string().contains(text), "{error:?}");

@@ -44,19 +44,54 @@ fn with_payload<'a>(packet: &Packet<'_>, payload: &'a [u8]) -> Packet<'a> {
 }
 
 #[test]
-fn the_responder_sends_and_accepts_nothing_before_the_rtt() {
-    let (mut responder, _, mut initiator) = half_open();
+fn a_waiting_responder_sends_nothing_until_confirmed() {
+    let (mut responder, _, _) = half_open();
     assert!(!responder.is_established());
     assert_eq!(responder.rtt_us(), None);
     assert_eq!(
         responder.send(b"early", 0).err(),
         Some(LinkError::NotEstablished)
     );
-    let sent = initiator.send(b"early", 0).unwrap();
+}
+
+#[test]
+fn the_initiators_first_message_confirms_a_waiting_responder() {
+    let (mut responder, lost_rtt, mut initiator) = half_open();
+    let sent = initiator.send(b"first", 0).unwrap();
+    let received = responder.receive(&sent.packet(), 3_000).unwrap();
+    assert_eq!(received.messages, [b"first".to_vec()]);
+    assert!(!received.duplicate);
+    assert!(responder.is_established());
+    assert_eq!(responder.rtt_us(), Some(3_000));
     assert_eq!(
-        responder.receive(&sent.packet()).err(),
-        Some(LinkError::NotEstablished)
+        responder.accept_rtt(&lost_rtt.packet(), 4_000),
+        Err(LinkError::Malformed)
     );
+    let again = responder.receive(&sent.packet(), 5_000).unwrap();
+    assert!(again.duplicate && again.messages.is_empty());
+}
+
+#[test]
+fn a_message_that_fails_leaves_the_responder_waiting() {
+    let (mut responder, rtt, mut initiator) = half_open();
+    let sent = initiator.send(b"first", 0).unwrap();
+    let mut changed = sent.packet().payload.to_vec();
+    changed[30] ^= 1;
+    assert_eq!(
+        responder
+            .receive(&with_payload(&sent.packet(), &changed), 0)
+            .err(),
+        Some(LinkError::Decrypt)
+    );
+    let relabelled = Packet {
+        context: CONTEXT_CHANNEL,
+        ..rtt.packet()
+    };
+    assert_eq!(
+        responder.receive(&relabelled, 0).err(),
+        Some(LinkError::Malformed)
+    );
+    assert!(!responder.is_established());
 }
 
 #[test]
@@ -122,15 +157,15 @@ fn the_rtt_packet_is_never_opened_as_a_message() {
         ..rtt.packet()
     };
     assert_eq!(
-        responder.receive(&relabelled).err(),
+        responder.receive(&relabelled, 0).err(),
         Some(LinkError::Malformed)
     );
     assert_eq!(
-        initiator.receive(&relabelled).err(),
+        initiator.receive(&relabelled, 0).err(),
         Some(LinkError::Malformed)
     );
     let sent = initiator.send(b"real data", 0).unwrap();
-    let received = responder.receive(&sent.packet()).unwrap();
+    let received = responder.receive(&sent.packet(), 0).unwrap();
     assert_eq!(received.messages, [b"real data".to_vec()]);
 }
 
@@ -151,7 +186,7 @@ fn messages_round_trip_at_every_size() {
     for len in [0, 1, 15, 16, 17, 200, CHANNEL_MDU] {
         let message: Vec<u8> = (0..len).map(|i: usize| i.to_le_bytes()[0]).collect();
         let sent = initiator.send(&message, 0).unwrap();
-        let received = responder.receive(&sent.packet()).unwrap();
+        let received = responder.receive(&sent.packet(), 0).unwrap();
         assert_eq!(received.messages, [message], "{len}");
         initiator.accept_ack(&received.proof.packet(), 0).unwrap();
     }
@@ -210,13 +245,13 @@ fn a_changed_bit_is_refused() {
             let mut changed = good.payload.to_vec();
             changed[i] ^= 1 << bit;
             assert_eq!(
-                responder.receive(&with_payload(&good, &changed)).err(),
+                responder.receive(&with_payload(&good, &changed), 0).err(),
                 Some(LinkError::Decrypt),
                 "byte {i} bit {bit}"
             );
         }
     }
-    assert!(responder.receive(&good).is_ok());
+    assert!(responder.receive(&good, 0).is_ok());
 }
 
 #[test]
@@ -234,7 +269,7 @@ fn badly_sized_payloads_are_refused() {
         &[],
     ] {
         assert_eq!(
-            responder.receive(&with_payload(&good, bad)).err(),
+            responder.receive(&with_payload(&good, bad), 0).err(),
             Some(LinkError::Decrypt),
             "{}",
             bad.len()
@@ -266,7 +301,7 @@ fn messages_must_fit_the_link() {
     ];
     for packet in rejected {
         assert_eq!(
-            responder.receive(&packet).err(),
+            responder.receive(&packet, 0).err(),
             Some(LinkError::Malformed),
             "{packet:?}"
         );

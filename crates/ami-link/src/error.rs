@@ -35,6 +35,10 @@ pub enum LinkError {
     Exhausted,
     /// A message went unacknowledged after every try: the link has failed.
     Unacknowledged,
+    /// The link table holds no link with that ID.
+    NoLink,
+    /// The link table has no room for another link.
+    TableFull,
     /// A cryptographic step failed in a way it shouldn't, such as key
     /// derivation refusing a fixed length.
     Internal,
@@ -64,6 +68,8 @@ impl fmt::Display for LinkError {
             Self::NotEstablished => f.write_str("the link is not established yet"),
             Self::WindowFull => f.write_str("the link's send window is full"),
             Self::Exhausted => f.write_str("the link has used up its sequence numbers"),
+            Self::NoLink => f.write_str("no such link"),
+            Self::TableFull => f.write_str("the link table is full"),
             Self::Unacknowledged => f.write_str("a message went unacknowledged; the link failed"),
             Self::Internal => f.write_str("an internal cryptographic step failed"),
         }

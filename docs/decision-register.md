@@ -269,10 +269,10 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Link ID.** The request's packet hash, truncated to 16 bytes. Relays change neither, so both ends agree.
   - **What the proof signs.** The link ID, the responder's X25519 key and the identity's Ed25519 key: 80 bytes. ADR 0004 states the first two; adding the signer's key is *observe*. No other Ami signature covers 80 bytes (delivery proofs sign 32, announces at least 100), so one can't stand in for another.
   - **Key.** HKDF-SHA256 over the shared secret of the two fresh X25519 keys, salted with the link ID, with empty info (*observe*). The identity key only signs, which gives forward secrecy (§9).
-  - **When a link opens.** The initiator's link opens when the proof verifies. The responder's opens only when the RTT packet decrypts, the first sign that the initiator holds the key; until then it sends and accepts nothing.
+  - **When a link opens.** The initiator's link opens when the proof verifies. The responder's opens when the RTT packet decrypts, or the initiator's first message does (D25); either shows the initiator holds the key. Until then it sends nothing.
   - **Failures don't close anything.** A forged proof or RTT packet leaves the handshake waiting, so an attacker can't cancel it with junk.
   - **One proof per request.** Once a proof is accepted, the pending link is spent: later proofs are refused and its secret is dropped.
-  - **Lost RTT packets.** The initiator's link opens before the responder's, so the caller resends the RTT packet until something arrives from the responder. The responder accepts it once.
+  - **Lost RTT packets.** The initiator's link opens before the responder's. A waiting responder also takes the initiator's first message as confirmation (D25), so a lost RTT packet costs nothing once the initiator sends. The responder accepts the RTT packet once.
   - **Replayed requests.** `respond` would answer a replayed request with a second link under the same ID and a different key. The caller refuses a request whose link ID it already holds, or resends that link's stored proof if it is still waiting.
   - **The RTT token isn't data.** The token's MAC doesn't cover the context byte, so the RTT packet could be relabelled as data. Each end remembers the RTT packet's token and refuses it as data.
   - **Checks before key work.** Packet type, address, context, length and key encodings come first, then the signature, then Diffie-Hellman. Keys must be canonical and not low-order.
@@ -314,8 +314,26 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Interop with a reference peer's raw link packets.** They are refused. If the interop suite needs them, they get their own context handling.
   - **Signing cost.** A replay of a message within a window of the next expected one costs a signature and a proof packet. Older replays cost a decryption only. `ami-core` rate-limits link packets per interface (D23).
   - **Adaptive windows and loss figures.** The window is fixed, and loss for `link_quality` (D14) is counted by `ami-core` from retries.
-- **Not yet:** keepalives, closing a link and the link table, which come next.
+- **Not yet:** keepalives, closing a link and the link table (D25).
 - **Revisit when:** the interop rig exchanges channel messages with the reference, or the simulator shows the window or timeouts hurt LoRa links.
+
+### D25. The link table
+
+- **Choice:**
+  - **One table, no I/O.** `LinkTable` holds every link a node has, open or opening, keyed by link ID. Callers hand it link packets and the time, and send what it returns. It reports links opening, messages arriving and links closing as events.
+  - **Size and shares.** At most 1,024 entries (D8). Links that peers start may fill at most three quarters of the table, and those still in their handshake at most a quarter (at least one). A quarter is always left for links this node opens, even if peers complete their handshakes to dodge the first share. A full table refuses new links (`TableFull`) and never evicts an open one.
+  - **Replayed requests.** A request for a link ID the table already holds is refused before any key work. If that link is still waiting, the stored proof is sent again instead, in case the first was lost.
+  - **Lost RTT packets.** The RTT packet is sent once. A waiting responder takes the initiator's first message as the same confirmation: only the initiator's key can produce a message of the initiator's type (D24). An initiator that never sends leaves the responder to time out, and its own link then goes stale. Resending the RTT packet until the responder spoke would have closed links that are simply idle, since an established responder has nothing to send.
+  - **Handshake timeout.** A handshake that hasn't finished 60 seconds after it started is dropped without a close (*provisional*): a pending request has no key, and a waiting responder has no confirmed peer. Lost requests aren't resent; the caller starts again after the timeout.
+  - **Keepalives.** After 360 seconds without hearing from the responder, the initiator sends a keepalive, and resends it on the channel's retry wait (D24) until answered. The responder answers. A link that hasn't heard from its peer for 720 seconds is closed with a close packet (*observe*). Only the initiator asks and only the responder answers, so a keepalive reflected back to its sender is refused.
+  - **Counted, sealed keepalives.** A keepalive is sealed: a marker byte, 0xFF to ask and 0xFE to answer, then a 4-byte counter, in context 0xFA. The responder answers only an ask with a higher counter than any it has answered. The initiator accepts only an answer to an ask it sent and hasn't had answered. So neither a forged nor a replayed keepalive holds a dead link open. The reference appears to send a one-byte keepalive in the clear (*observe*). If the rig shows it won't accept these, the rule stays that no unauthenticated or replayed packet counts as activity.
+  - **Closing.** A close packet seals the link ID in context 0xFC (*observe*). A received one closes the link only if it decrypts to that link's own ID. A link whose message runs out of tries is closed and a close is sent. A local sealing failure drops the link (`Failed`) rather than retrying in a tight loop.
+  - **Hearing from the peer.** Only new packets that authenticate count: a message not seen before, an RTT packet that decrypts, an acknowledgement whose signature checks, an answered keepalive. A duplicate message is still acknowledged but doesn't count. Time running backwards never moves this back.
+  - **Events.** Every link the table removes is reported once as `Closed`, including one that never reported `Established`. A link the caller closes is not reported.
+- **What it doesn't give:**
+  - **Who the initiator is.** Inbound links are known by ID only, until links can identify their initiator.
+  - **Fair shares between peers.** One peer may hold all the links peers can start. Per-identity limits need the initiator's identity; until then `ami-core` limits link requests per interface (D23).
+- **Revisit when:** the interop rig keeps a link open and closes it with the reference, or field data shows the timeouts hurt LoRa links.
 
 ## Deferred past the MVP
 

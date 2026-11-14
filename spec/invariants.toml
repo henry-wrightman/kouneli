@@ -74,6 +74,7 @@ tests = [
     "ami-route::rebroadcast::res_1_interfaces_open_only_up_to_the_limit",
     "ami-link::channel::res_1_early_messages_never_exceed_the_window",
     "ami-link::channel::res_1_the_send_window_spans_sequence_numbers_not_a_count",
+    "ami-link::table::res_1_the_table_never_exceeds_its_capacity",
 ]
 
 [[invariant]]

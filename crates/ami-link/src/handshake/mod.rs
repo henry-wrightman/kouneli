@@ -111,6 +111,17 @@ impl PendingLink {
         request_packet(self.destination, &self.request)
     }
 
+    /// The request as a packet to keep and send.
+    pub(crate) fn request_packet(&self) -> LinkPacket {
+        LinkPacket::new(
+            PacketType::LinkRequest,
+            DestinationType::Single,
+            self.destination,
+            CONTEXT_NONE,
+            self.request.clone(),
+        )
+    }
+
     /// The ID of the link this request opens.
     #[must_use]
     pub const fn link_id(&self) -> LinkId {
@@ -118,10 +129,10 @@ impl PendingLink {
     }
 
     /// Checks the responder's proof, received at `now_us`, and opens the
-    /// link. Returns it with the RTT packet to send, which the caller resends
-    /// until something arrives from the responder, in case it was lost. A
-    /// proof that fails leaves this handshake waiting for the real one; once
-    /// one succeeds, every later proof is refused.
+    /// link. Returns it with the RTT packet to send once; if it is lost, the
+    /// initiator's first message confirms the link instead (D25). A proof
+    /// that fails leaves this handshake waiting for the real one; once one
+    /// succeeds, every later proof is refused.
     ///
     /// # Errors
     ///

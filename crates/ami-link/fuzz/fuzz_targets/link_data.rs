@@ -49,7 +49,7 @@ fuzz_target!(|bytes: &[u8]| {
     let mut links = links().lock().unwrap();
     let (open, waiting) = &mut *links;
     let message = on_link(open, PacketType::Data, CONTEXT_CHANNEL, bytes);
-    assert!(open.receive(&message).is_err());
+    assert!(open.receive(&message, 0).is_err());
     let ack = on_link(open, PacketType::Proof, 0, bytes);
     assert!(open.accept_ack(&ack, 0).is_err());
     let rtt = on_link(waiting, PacketType::Data, CONTEXT_LINK_RTT, bytes);
