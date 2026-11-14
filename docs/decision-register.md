@@ -44,7 +44,8 @@ Tokio, kept to the edges: its runtime runs only in `ami-iface` and `amid`, and `
 | `serialport` | `ami-iface`, behind a feature | RNode over USB. Default features stay off, so release builds don't link the system udev library, and ports are named in the configuration. `deny.toml` checks all features, so the udev crates still need approval. |
 | `toml` with `serde` | `amid` configuration; dev-dependency of `ami-core` for the vector runner | Both are approved today with reasons that start "xtask only", and `check-release-deps` fails any shipped crate that reaches them. Shipping them in `amid` means the human rewrites those reasons in `deny.toml`. The dev-dependency needs no change. |
 | `tracing` | `ami-core`, `ami-iface`, `amid`; `tracing-subscriber` with default features off (plain-text output only) in `amid` | Structured logs for operating relays. |
-| `proptest` | Dev-dependency only, if it passes `multiple-versions = "deny"` | The round-trip property tests that spec §6 requires. If it brings duplicate `rand` or `getrandom` versions, each fuzz target asserts the round trip instead, and unit tests replay its saved inputs. |
+| `proptest` | Dev-dependency only, if it passes `multiple-versions = "deny"` | The round-trip property tests that spec §6 requires. If it brings duplicate `rand` or `getrandom` versions, each fuzz target asserts the round trip instead, and unit tests replay its saved inputs. Not added so far: `ami-wire` uses fuzz targets plus seeded generators in its tests. |
+| `libfuzzer-sys` 0.4 | Fuzz crates only (`crates/<crate>/fuzz`), each its own workspace that never ships | Fuzz targets for every parser (spec §6, §15). It brings `arbitrary`, `cc`, `jobserver`, `libc`, `shlex` and `find-msvc-tools`. libFuzzer itself is NCSA-licensed. Approved by the human on 2026-11-14. Fuzz workspaces sit outside the root cargo-deny graph. |
 
 - **Not requested:** a command-line parser crate. `amid` has few flags, so it parses its arguments with the standard library.
 - **Approval:** merging this register approves these crates in principle. Each crate's first PR carries the `deny.toml` and root `Cargo.toml` patch for the human to apply. That patch lists every transitive crate with a major-version pin and a reason.
@@ -79,6 +80,9 @@ ADR 0004 confirms the 500-byte limit, the token format and the verification of r
   - older announcements are dropped
   - packets are limited to 500 bytes
   - content uses the token format in §9
+  - a packet's payload is at most 465 bytes, so a relay can always add a transport ID
+  - a packet has a transport ID exactly when its propagation is transport
+  - announces and link requests go only to single destinations
 - **Why:** the strict reading fails closed (spec §2).
 - **Revisit when:** if the strict reading breaks interop with honest peers, an ADR and a spec patch follow.
 
