@@ -23,6 +23,8 @@ dependencies = [
  "ami-route",
  "ami-types",
  "ami-wire",
+ "bytes",
+ "tokio",
 ]
 
 [[package]]
