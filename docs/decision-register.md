@@ -72,7 +72,9 @@ Tokio, kept to the edges: its runtime runs only in `ami-iface` and `amid`, and `
 
 ### D7. Facts the spec marks *verify*
 
-- **Choice:** until ADR 0004 confirms them against the pinned reference, Ami implements the spec text as written, taking the stricter reading wherever one exists:
+ADR 0004 confirms the 500-byte limit, the token format and the verification of relayed link proofs, and its spec patch removes those markers.
+
+- **Choice:** until the interop rig confirms the rest, Ami implements the spec text as written, taking the stricter reading wherever one exists:
   - relayed link proofs are verified
   - older announcements are dropped
   - packets are limited to 500 bytes
@@ -162,7 +164,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 ### D16. Reference pin
 
 - **Choice:**
-  - Pin the newest stable Python Reticulum release at the time of ADR 0004, by exact version and package hash.
+  - Pin `rns` 1.6.0 by exact version and package hash (ADR 0004).
   - The interop job runs it in its own virtual environment.
   - Upgrades are deliberate PRs.
 - **Revisit when:** interop needs a fix that is only in a newer release.
@@ -193,6 +195,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 | Persistent path tables | When restart convergence hurts | See D13 |
 | Collisions at a receiver and use of idle gaps in `ami-sim` | Before LoRa capacity planning relies on the simulator | |
 | `check-arch` rules for third-party crates and features | Before the Phase 1 gate | Harness change, so the human makes it |
+| Producing stamps (the reference's proof of work) | Before the pin moves to `rns` 1.6.2, which drops traffic without them | Needs a spec §13 change; ADR 0004 |
 | Native mode and Ami extensions | When Kizuna needs something compatibility mode can't carry | Spec §4 |
 | Announcement spam control beyond rate limits | After Phase 1 field data | Spec §17 default |
 
