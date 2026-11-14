@@ -43,7 +43,7 @@ impl Backend for Loopback {
         payload: Bytes,
     ) -> Result<SendReceipt, SendError> {
         self.sent.lock().unwrap().push((*to, class, payload.len()));
-        if self.inboxes.deliver(to, class, payload) {
+        if self.inboxes.deliver(to, None, class, &payload) {
             Ok(SendReceipt::accepted())
         } else {
             Err(SendError::NoPath)
@@ -71,7 +71,7 @@ fn aspect(name: &str) -> Aspect {
 #[test]
 fn a_subscribed_aspect_receives_what_is_sent_to_it() {
     let ami = node();
-    let mut inbound = ami.subscribe(&aspect("kizuna.zone"));
+    let inbound = ami.subscribe(&aspect("kizuna.zone"));
     let to = ami.backend().register(&aspect("kizuna.zone"));
     let receipt = block_on(ami.send(&to, Priority::Payment, Bytes::from_static(b"spend")));
     assert_eq!(receipt, Ok(SendReceipt::accepted()));
@@ -128,12 +128,44 @@ fn link_quality_comes_from_the_backend() {
 #[test]
 fn after_close_sends_are_refused_and_streams_drain() {
     let ami = node();
-    let mut inbound = ami.subscribe(&aspect("kizuna.zone"));
+    let inbound = ami.subscribe(&aspect("kizuna.zone"));
     let to = ami.backend().register(&aspect("kizuna.zone"));
     block_on(ami.send(&to, Priority::Bulk, Bytes::from_static(b"one"))).unwrap();
     ami.close();
     let after = block_on(ami.send(&to, Priority::Bulk, Bytes::from_static(b"two")));
     assert_eq!(after, Err(SendError::Closed));
     assert!(block_on(inbound.recv()).is_some());
+    assert!(block_on(inbound.recv()).is_none());
+}
+
+#[test]
+fn a_send_does_nothing_until_awaited() {
+    let ami = node();
+    let to = ami.backend().register(&aspect("kizuna.zone"));
+    let future = ami.send(&to, Priority::Bulk, Bytes::from_static(b"never"));
+    drop(future);
+    assert!(ami.backend().sent.lock().unwrap().is_empty());
+    fn is_send<T: Send>(_: &T) {}
+    let group = GroupId::from_bytes([3; 16]);
+    is_send(&ami.send(&to, Priority::Bulk, Bytes::new()));
+    is_send(&ami.send_group(&group, Priority::Bulk, Bytes::new()));
+}
+
+#[test]
+fn after_close_nothing_is_registered_and_group_sends_are_closed_too() {
+    let ami = node();
+    ami.close();
+    let inbound = ami.subscribe(&aspect("late.aspect"));
+    assert!(block_on(inbound.recv()).is_none());
+    let group = GroupId::from_bytes([3; 16]);
+    let result = block_on(ami.send_group(&group, Priority::Bulk, Bytes::new()));
+    assert_eq!(result, Err(SendError::Closed));
+}
+
+#[test]
+fn dropping_the_node_ends_its_streams() {
+    let ami = node();
+    let inbound = ami.subscribe(&aspect("kizuna.zone"));
+    drop(ami);
     assert!(block_on(inbound.recv()).is_none());
 }

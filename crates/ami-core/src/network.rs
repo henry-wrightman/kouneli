@@ -62,7 +62,8 @@ impl<B: Backend> Ami<B> {
         }
     }
 
-    /// The backend, for the code that drives it.
+    /// The backend, for the code that drives it. Applications are handed
+    /// the node as `impl Network`, not this.
     pub const fn backend(&self) -> &B {
         &self.backend
     }
@@ -100,14 +101,13 @@ impl<B: Backend> Network for Ami<B> {
         self.backend.max_payload(to)
     }
 
-    fn send(
+    async fn send(
         &self,
         to: &Destination,
         class: Priority,
         payload: Bytes,
-    ) -> impl Future<Output = Result<SendReceipt, SendError>> + Send {
-        let result = self.checked_send(to, class, payload);
-        async move { result }
+    ) -> Result<SendReceipt, SendError> {
+        self.checked_send(to, class, payload)
     }
 
     async fn send_group(
@@ -116,16 +116,32 @@ impl<B: Backend> Network for Ami<B> {
         _class: Priority,
         _payload: Bytes,
     ) -> Result<GroupReceipt, SendError> {
+        if self.closed.load(Ordering::Acquire) {
+            return Err(SendError::Closed);
+        }
         // Group delivery arrives in Phase 3 (decision register D6).
         Err(SendError::Unsupported)
     }
 
+    /// After the node has closed, the aspect isn't registered with the
+    /// backend, and the stream returned yields nothing.
     fn subscribe(&self, aspect: &Aspect) -> Inbound {
-        let destination = self.backend.register(aspect);
+        let destination = if self.closed.load(Ordering::Acquire) {
+            Destination::from_bytes([0; 16])
+        } else {
+            self.backend.register(aspect)
+        };
         self.inboxes.stream(destination, aspect)
     }
 
     fn link_quality(&self, peer: &IdentityHash) -> Option<LinkQuality> {
         self.backend.link_quality(peer)
+    }
+}
+
+impl<B> Drop for Ami<B> {
+    /// Dropping the node closes it, so no `recv` waits for ever.
+    fn drop(&mut self) {
+        self.inboxes.close();
     }
 }
