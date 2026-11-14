@@ -79,7 +79,7 @@ fn a_message_beyond_the_window_is_refused() {
 }
 
 #[test]
-fn early_messages_never_exceed_the_window() {
+fn res_1_early_messages_never_exceed_the_window() {
     let mut channel = initiator();
     for sequence in 1..=u16::try_from(CHANNEL_WINDOW).unwrap() {
         let _ = channel.receive(&message(sequence));
@@ -117,7 +117,7 @@ fn another_message_type_or_a_bad_envelope_is_refused() {
 }
 
 #[test]
-fn the_send_window_spans_sequence_numbers_not_a_count() {
+fn res_1_the_send_window_spans_sequence_numbers_not_a_count() {
     let mut channel = initiator();
     for _ in 0..CHANNEL_WINDOW {
         channel.send(&key(), id(), b"m", 0).unwrap();
