@@ -35,13 +35,12 @@ impl Partial {
         if data.len() > room {
             return Err(TransferError::Overrun);
         }
-        let spare = self.bytes.capacity().saturating_sub(len);
-        if data.len() > spare {
-            let grow = len.max(CHUNK_LEN).max(data.len()).min(room);
-            self.bytes
-                .try_reserve_exact(grow)
-                .map_err(|_| TransferError::NoRoom)?;
-        }
+        // Room for this chunk and as much again as the buffer holds, capped
+        // at the stated size. Nothing is allocated when the room is there.
+        let grow = len.max(CHUNK_LEN).max(data.len()).min(room);
+        self.bytes
+            .try_reserve_exact(grow)
+            .map_err(|_| TransferError::NoRoom)?;
         self.bytes.extend_from_slice(data);
         self.last_us = self.last_us.max(now_us);
         Ok(())
