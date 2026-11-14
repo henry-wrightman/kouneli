@@ -38,6 +38,19 @@ pub struct TokenKey {
 pub struct Token(Vec<u8>);
 
 impl TokenKey {
+    /// A key derived with HKDF-SHA256 from `ikm`, `salt` and `info`. The
+    /// derived bytes never leave this crate unwiped.
+    ///
+    /// # Errors
+    ///
+    /// [`CryptoError::InvalidLength`] if HKDF refuses, which it doesn't for
+    /// 64 bytes.
+    pub fn derive(ikm: &[u8], salt: Option<&[u8]>, info: &[u8]) -> Result<Self, CryptoError> {
+        let mut bytes = Zeroizing::new([0u8; TOKEN_KEY_LEN]);
+        crate::hkdf_sha256(ikm, salt, info, bytes.as_mut())?;
+        Ok(Self::from_bytes(&bytes))
+    }
+
     /// The key with these bytes: the MAC key first, then the AES key. The
     /// bytes are borrowed, so the caller wipes its own copy.
     #[must_use]

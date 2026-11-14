@@ -1,0 +1,88 @@
+//! Signed delivery proofs (spec §10): the recipient signs the delivered
+//! packet's hash with its identity key, so the sender can prove delivery.
+//!
+//! Layout, *observe*: the 32-byte packet hash, then the 64-byte Ed25519
+//! signature over it.
+
+use ami_crypto::{SHA256_LEN, SIGNATURE_LEN, Signature};
+use ami_wire::{IdentityKeys, IdentityPublic};
+
+use crate::LinkError;
+
+/// Length of a proof on the wire.
+pub const PROOF_LEN: usize = SHA256_LEN + SIGNATURE_LEN;
+
+/// Proof that the holder of an identity received a packet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeliveryProof {
+    packet_hash: [u8; SHA256_LEN],
+    signature: Signature,
+}
+
+impl DeliveryProof {
+    /// Proves that `keys`' holder received the packet with `packet_hash`.
+    #[must_use]
+    pub fn sign(keys: &IdentityKeys, packet_hash: &[u8; SHA256_LEN]) -> Self {
+        Self {
+            packet_hash: *packet_hash,
+            signature: keys.ed25519().sign(packet_hash),
+        }
+    }
+
+    /// Parses a proof. Nothing is trusted until [`DeliveryProof::verify`].
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError::Malformed`] unless `bytes` is exactly [`PROOF_LEN`] long.
+    pub fn parse(bytes: &[u8]) -> Result<Self, LinkError> {
+        let (packet_hash, signature) = bytes
+            .split_first_chunk::<SHA256_LEN>()
+            .ok_or(LinkError::Malformed)?;
+        let signature: [u8; SIGNATURE_LEN] =
+            signature.try_into().map_err(|_| LinkError::Malformed)?;
+        Ok(Self {
+            packet_hash: *packet_hash,
+            signature: Signature::from_bytes(signature),
+        })
+    }
+
+    /// The proof's wire bytes: the packet hash, then the signature.
+    #[must_use]
+    pub fn to_bytes(&self) -> [u8; PROOF_LEN] {
+        let mut out = [0u8; PROOF_LEN];
+        let parts = self
+            .packet_hash
+            .into_iter()
+            .chain(self.signature.to_bytes());
+        for (dst, src) in out.iter_mut().zip(parts) {
+            *dst = src;
+        }
+        out
+    }
+
+    /// The packet hash the proof claims.
+    #[must_use]
+    pub const fn packet_hash(&self) -> [u8; SHA256_LEN] {
+        self.packet_hash
+    }
+
+    /// Checks that `signer` signed this proof for `expected_hash`.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError::BadProof`] for another packet or signer, or a bad
+    /// signature.
+    pub fn verify(
+        &self,
+        signer: &IdentityPublic,
+        expected_hash: &[u8; SHA256_LEN],
+    ) -> Result<(), LinkError> {
+        if self.packet_hash != *expected_hash {
+            return Err(LinkError::BadProof);
+        }
+        signer
+            .ed25519()
+            .verify(&self.packet_hash, &self.signature)
+            .map_err(|_| LinkError::BadProof)
+    }
+}

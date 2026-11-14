@@ -239,6 +239,20 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - A flood can still fill a queue's free space, admitted at the new-destination rate (D20), ahead of later honest relays.
 - **Revisit when:** the interop rig shows the reference's relay behaviour, or field data shows announces crowding out traffic.
 
+### D22. Encrypted single packets and delivery proofs
+
+- **Choice:**
+  - A single packet to a destination carries a fresh ephemeral X25519 key, then a token (ADR 0004).
+  - The token key is HKDF-SHA256 over the shared secret, salted with the recipient's identity hash, with empty info (*observe*).
+  - A plaintext over 383 bytes is refused, never split (API-1). The largest one fills a 464-byte plain payload exactly.
+  - Every failure to open looks the same.
+  - A delivery proof is the 32-byte packet hash, then the recipient's Ed25519 signature over it (*observe*). It parses only at exactly 96 bytes.
+- **Not yet:**
+  - **Ratchets (D19).** A destination that requires them won't accept these packets.
+  - **Who checks a proof.** The proof doesn't say which identity signed it; the sender verifies against the destination's known keys.
+  - **Proof packets.** How a proof is addressed on the wire comes with `ami-core`.
+- **Revisit when:** the interop rig decrypts a reference-sealed packet and checks a reference proof.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
