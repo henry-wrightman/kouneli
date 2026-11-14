@@ -43,7 +43,8 @@ pub const LINK_TABLE_MAX: usize = 1_024;
 /// Interfaces with admission state on one node.
 pub const INTERFACES_MAX: usize = 256;
 
-/// Identities with rate-limit state. The least recently used is evicted first.
+/// Identities with announce rate-limit state. The least recently used is
+/// evicted first.
 pub const RATE_LIMIT_ENTRIES_MAX: usize = 16_384;
 
 /// Messages waiting to be sent, per priority class.

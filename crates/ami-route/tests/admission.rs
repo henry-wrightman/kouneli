@@ -1,7 +1,7 @@
-//! Announce admission (spec §8, §13): verification budgets before signature
-//! checks, interface scores, per-destination rate limits and a per-interface
-//! limit on new destinations. Invariants ROUTE-1 and RES-1, decision register
-//! D20.
+//! Announce admission after verification (spec §13): the per-identity rate
+//! limit and the per-interface limit on new destinations, and admission
+//! settings. Decision register D20. Budgets before verification are in
+//! budgets.rs.
 
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
@@ -51,85 +51,9 @@ fn router_with(admission: AdmissionConfig) -> Router {
 }
 
 #[test]
-fn each_interface_has_a_verification_budget_that_refills() {
+fn an_identity_announcing_too_often_is_rate_limited() {
     let mut router = router_with(AdmissionConfig {
-        verify_per_interface: rate(2, SECOND, 3),
-        ..AdmissionConfig::default()
-    });
-    let admitted = (0..5)
-        .filter(|_| router.admit_for_verification(IFACE, Millis(0)))
-        .count();
-    assert_eq!(admitted, 3);
-    // Another interface has its own budget.
-    assert!(router.admit_for_verification(OTHER, Millis(0)));
-    // Two tokens a second: half a second later, one more.
-    assert!(router.admit_for_verification(IFACE, Millis(500)));
-    assert!(!router.admit_for_verification(IFACE, Millis(500)));
-}
-
-#[test]
-fn the_node_wide_budget_caps_all_interfaces_together() {
-    let mut router = router_with(AdmissionConfig {
-        verify_per_interface: rate(100, SECOND, 100),
-        verify_node: rate(1, SECOND, 4),
-        ..AdmissionConfig::default()
-    });
-    let mut admitted = 0;
-    for id in 0..10 {
-        if router.admit_for_verification(InterfaceId::new(id), Millis(0)) {
-            admitted += 1;
-        }
-    }
-    assert_eq!(admitted, 4);
-}
-
-#[test]
-fn an_empty_node_budget_doesnt_spend_the_interface_budget() {
-    let mut router = router_with(AdmissionConfig {
-        verify_per_interface: rate(1, MINUTE, 1),
-        verify_node: rate(1, SECOND, 1),
-        ..AdmissionConfig::default()
-    });
-    assert!(router.admit_for_verification(OTHER, Millis(0)));
-    // The node budget is empty, so this is refused without using IFACE's token.
-    assert!(!router.admit_for_verification(IFACE, Millis(0)));
-    assert!(router.admit_for_verification(IFACE, Millis(SECOND)));
-}
-
-#[test]
-fn an_interface_sending_bad_announces_is_muted_until_it_recovers() {
-    let mut router = router_with(AdmissionConfig {
-        bad_announces_per_interface: rate(1, MINUTE, 3),
-        ..AdmissionConfig::default()
-    });
-    // A burst of three: two failures are tolerated, the third mutes.
-    for _ in 0..2 {
-        router.report_bad_announce(IFACE, Millis(0));
-    }
-    assert!(router.admit_for_verification(IFACE, Millis(0)));
-    router.report_bad_announce(IFACE, Millis(0));
-    assert!(!router.admit_for_verification(IFACE, Millis(0)));
-    assert!(router.admit_for_verification(OTHER, Millis(0)));
-    assert!(router.admit_for_verification(IFACE, Millis(MINUTE)));
-}
-
-#[test]
-fn res_1_interfaces_past_the_limit_are_refused() {
-    let mut router = router_with(AdmissionConfig {
-        max_interfaces: 2,
-        ..AdmissionConfig::default()
-    });
-    assert!(router.admit_for_verification(InterfaceId::new(1), Millis(0)));
-    assert!(router.admit_for_verification(InterfaceId::new(2), Millis(0)));
-    assert!(!router.admit_for_verification(InterfaceId::new(3), Millis(0)));
-    router.report_bad_announce(InterfaceId::new(4), Millis(0));
-    assert_eq!(router.interface_count(), 2);
-}
-
-#[test]
-fn a_destination_announcing_too_often_is_rate_limited() {
-    let mut router = router_with(AdmissionConfig {
-        announces_per_destination: rate(1, MINUTE, 2),
+        announces_per_identity: rate(1, MINUTE, 2),
         ..AdmissionConfig::default()
     });
     let keys = IdentityKeys::generate().unwrap();
@@ -162,7 +86,7 @@ fn a_destination_announcing_too_often_is_rate_limited() {
 #[test]
 fn duplicates_dont_use_up_a_destinations_rate() {
     let mut router = router_with(AdmissionConfig {
-        announces_per_destination: rate(1, MINUTE, 1),
+        announces_per_identity: rate(1, MINUTE, 1),
         ..AdmissionConfig::default()
     });
     let keys = IdentityKeys::generate().unwrap();
@@ -185,8 +109,9 @@ fn duplicates_dont_use_up_a_destinations_rate() {
 }
 
 #[test]
-fn route_1_a_flood_of_new_destinations_cannot_evict_honest_paths() {
-    // D20: one interface may introduce only so many new destinations.
+fn a_burst_of_new_destinations_from_one_interface_is_held_back() {
+    // D20: the new-destination rate slows displacement of honest paths; here
+    // the burst fits the table's free space, so nothing honest is evicted.
     let mut router = Router::new(RouterConfig {
         path_table_max: 8,
         admission: AdmissionConfig {
@@ -261,36 +186,6 @@ fn res_1_rate_limit_state_stays_within_its_limit() {
 }
 
 #[test]
-fn budgets_survive_time_going_backwards_and_huge_gaps() {
-    let mut router = router_with(AdmissionConfig {
-        verify_per_interface: rate(1, SECOND, 1),
-        ..AdmissionConfig::default()
-    });
-    assert!(router.admit_for_verification(IFACE, Millis(10 * SECOND)));
-    assert!(!router.admit_for_verification(IFACE, Millis(0)));
-    assert!(router.admit_for_verification(IFACE, Millis(u64::MAX)));
-    assert!(!router.admit_for_verification(IFACE, Millis(u64::MAX)));
-}
-
-#[test]
-fn slow_rates_still_refill_when_asked_often() {
-    // One token a minute, asked every millisecond: fractions must add up.
-    let mut router = router_with(AdmissionConfig {
-        verify_per_interface: rate(1, MINUTE, 1),
-        ..AdmissionConfig::default()
-    });
-    assert!(router.admit_for_verification(IFACE, Millis(0)));
-    let mut admitted_at = None;
-    for ms in 1..=MINUTE {
-        if router.admit_for_verification(IFACE, Millis(ms)) {
-            admitted_at = Some(ms);
-            break;
-        }
-    }
-    assert_eq!(admitted_at, Some(MINUTE));
-}
-
-#[test]
 fn admission_settings_are_validated() {
     let zero_rate = AdmissionConfig {
         verify_node: rate(0, SECOND, 1),
@@ -298,7 +193,7 @@ fn admission_settings_are_validated() {
     };
     assert_eq!(zero_rate.validate(), Err(ConfigError::Zero));
     let zero_period = AdmissionConfig {
-        announces_per_destination: rate(1, 0, 1),
+        announces_per_identity: rate(1, 0, 1),
         ..AdmissionConfig::default()
     };
     assert_eq!(zero_period.validate(), Err(ConfigError::Zero));
@@ -318,4 +213,107 @@ fn admission_settings_are_validated() {
     };
     assert_eq!(too_much_state.validate(), Err(ConfigError::AboveHardCap));
     assert_eq!(AdmissionConfig::default().validate(), Ok(()));
+}
+
+#[test]
+fn default_admission_rates_match_the_decision_register() {
+    // Decision register D20. Changing a default means changing D20 too.
+    let defaults = AdmissionConfig::default();
+    assert_eq!(defaults.max_interfaces, 64);
+    assert_eq!(defaults.verify_per_interface, rate(20, SECOND, 40));
+    assert_eq!(defaults.verify_node, rate(100, SECOND, 200));
+    assert_eq!(defaults.bad_announces_per_interface, rate(10, MINUTE, 20));
+    assert_eq!(defaults.announces_per_identity, rate(1, MINUTE, 5));
+    assert_eq!(defaults.new_paths_per_interface, rate(30, MINUTE, 60));
+    assert_eq!(
+        defaults.rate_limit_entries_max,
+        limits::RATE_LIMIT_ENTRIES_MAX
+    );
+}
+
+#[test]
+fn every_admission_limit_is_checked_on_its_own() {
+    let base = AdmissionConfig::default();
+    for zero in [
+        AdmissionConfig {
+            max_interfaces: 0,
+            ..base
+        },
+        AdmissionConfig {
+            rate_limit_entries_max: 0,
+            ..base
+        },
+        AdmissionConfig {
+            verify_per_interface: rate(0, SECOND, 1),
+            ..base
+        },
+        AdmissionConfig {
+            bad_announces_per_interface: rate(1, SECOND, 0),
+            ..base
+        },
+    ] {
+        assert_eq!(zero.validate(), Err(ConfigError::Zero), "{zero:?}");
+    }
+    let at_caps = AdmissionConfig {
+        max_interfaces: limits::INTERFACES_MAX,
+        rate_limit_entries_max: limits::RATE_LIMIT_ENTRIES_MAX,
+        ..base
+    };
+    assert_eq!(at_caps.validate(), Ok(()));
+    let router_level = RouterConfig {
+        admission: AdmissionConfig {
+            max_interfaces: 0,
+            ..base
+        },
+        ..RouterConfig::default()
+    };
+    assert_eq!(Router::new(router_level).err(), Some(ConfigError::Zero));
+}
+
+#[test]
+fn shortened_copies_dont_spend_the_identitys_budget() {
+    let mut router = router_with(AdmissionConfig {
+        announces_per_identity: rate(1, MINUTE, 2),
+        ..AdmissionConfig::default()
+    });
+    let keys = IdentityKeys::generate().unwrap();
+    router.on_announce(&verified(&announce_bytes(&keys, 1, 50)), IFACE, Millis(0));
+    // Anyone can relay copies with ever fewer hops.
+    for hops in (1..50).rev() {
+        assert_eq!(
+            router.on_announce(&verified(&announce_bytes(&keys, 1, hops)), OTHER, Millis(1)),
+            AnnounceOutcome::Shortened
+        );
+    }
+    // The honest identity's next announce still has its budget.
+    assert_eq!(
+        router.on_announce(&verified(&announce_bytes(&keys, 2, 1)), IFACE, Millis(2)),
+        AnnounceOutcome::Replaced
+    );
+}
+
+#[test]
+fn one_identitys_destinations_share_its_budget() {
+    let mut router = router_with(AdmissionConfig {
+        announces_per_identity: rate(1, MINUTE, 2),
+        ..AdmissionConfig::default()
+    });
+    let keys = IdentityKeys::generate().unwrap();
+    let outcomes: Vec<AnnounceOutcome> = ["app.one", "app.two", "app.three"]
+        .iter()
+        .map(|name| {
+            let name = NameHash::of(&ami_types::Aspect::new(name).unwrap());
+            let signed = sign_announce(&keys, &name, &[1; 10], None, b"").unwrap();
+            let bytes = signed.packet().encode(limits::MTU).unwrap();
+            router.on_announce(&verified(&bytes), IFACE, Millis(0))
+        })
+        .collect();
+    assert_eq!(
+        outcomes,
+        [
+            AnnounceOutcome::New,
+            AnnounceOutcome::New,
+            AnnounceOutcome::RateLimited
+        ]
+    );
 }

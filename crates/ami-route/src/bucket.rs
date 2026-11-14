@@ -1,4 +1,4 @@
-//! Token buckets in integer arithmetic, driven by the caller's time.
+//! Token buckets in exact integer arithmetic, driven by the caller's time.
 
 use crate::Millis;
 
@@ -21,12 +21,18 @@ impl Rate {
     }
 }
 
-/// Thousandths of a token, so slow rates keep their fractions.
+/// Thousandths of a token.
 const MILLI: u64 = 1_000;
 
+/// A token bucket. It never hands out more than `burst` plus `count` per
+/// `per` over any interval: the part of a period not yet worth a whole
+/// thousandth of a token is carried exactly, not rounded away. Time must come
+/// from a monotonic clock; time going backwards earns nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct TokenBucket {
     milli_tokens: u64,
+    /// Earned but not yet whole: in units of 1/`per` thousandths.
+    remainder: u64,
     last: Millis,
 }
 
@@ -34,7 +40,8 @@ impl TokenBucket {
     /// A full bucket, as of `now`.
     pub(crate) fn full(rate: &Rate, now: Millis) -> Self {
         Self {
-            milli_tokens: u64::from(rate.burst).saturating_mul(MILLI),
+            milli_tokens: cap(rate),
+            remainder: 0,
             last: now,
         }
     }
@@ -54,30 +61,36 @@ impl TokenBucket {
         true
     }
 
-    /// Adds the tokens earned since `last`. Time that hasn't yet earned a
-    /// whole thousandth stays unspent, and time going backwards earns nothing.
-    fn refill(&mut self, rate: &Rate, now: Millis) {
-        let elapsed = now.0.saturating_sub(self.last.0);
-        let per_period = u64::from(rate.count).saturating_mul(MILLI);
-        let earned = elapsed
-            .saturating_mul(per_period)
-            .checked_div(rate.per.0)
-            .unwrap_or(0);
-        if earned == 0 {
-            return;
-        }
-        let cap = u64::from(rate.burst).saturating_mul(MILLI);
-        self.milli_tokens = self.milli_tokens.saturating_add(earned).min(cap);
-        if self.milli_tokens == cap {
-            // A full bucket banks no time.
-            self.last = now;
-            return;
-        }
-        let spent = earned
-            .saturating_mul(rate.per.0)
-            .checked_div(per_period)
-            .unwrap_or(elapsed)
-            .min(elapsed);
-        self.last = Millis(self.last.0.saturating_add(spent));
+    /// Whole tokens available at `now`.
+    pub(crate) fn tokens(&mut self, rate: &Rate, now: Millis) -> u32 {
+        self.refill(rate, now);
+        u32::try_from(self.milli_tokens.checked_div(MILLI).unwrap_or(0)).unwrap_or(u32::MAX)
     }
+
+    fn refill(&mut self, rate: &Rate, now: Millis) {
+        let elapsed = match now.0.checked_sub(self.last.0) {
+            Some(elapsed) if elapsed > 0 => elapsed,
+            _ => return,
+        };
+        self.last = now;
+        let per_period = u128::from(rate.count).saturating_mul(u128::from(MILLI));
+        let total = u128::from(elapsed)
+            .saturating_mul(per_period)
+            .saturating_add(u128::from(self.remainder));
+        let per = u128::from(rate.per.0);
+        let earned = u64::try_from(total.checked_div(per).unwrap_or(0)).unwrap_or(u64::MAX);
+        let remainder = u64::try_from(total.checked_rem(per).unwrap_or(0)).unwrap_or(0);
+        let cap = cap(rate);
+        self.milli_tokens = self.milli_tokens.saturating_add(earned).min(cap);
+        // A full bucket carries nothing forward.
+        self.remainder = if self.milli_tokens == cap {
+            0
+        } else {
+            remainder
+        };
+    }
+}
+
+fn cap(rate: &Rate) -> u64 {
+    u64::from(rate.burst).saturating_mul(MILLI)
 }
