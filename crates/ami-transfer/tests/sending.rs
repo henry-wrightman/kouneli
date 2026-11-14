@@ -9,13 +9,18 @@ use ami_crypto::sha256;
 use ami_transfer::{CHUNK_LEN, Frame, Outgoing, TransferError};
 use ami_types::limits::TRANSFER_BYTES_MAX;
 
+/// Every frame of `outgoing`, at most 100 of them, so a sender that never
+/// stops fails instead of hanging.
 fn frames(mut outgoing: Outgoing) -> Vec<Vec<u8>> {
     let mut out = Vec::new();
-    while let Some(frame) = outgoing.next_frame() {
+    for _ in 0..100 {
+        let Some(frame) = outgoing.next_frame() else {
+            assert!(outgoing.is_done());
+            return out;
+        };
         out.push(frame);
     }
-    assert!(outgoing.is_done());
-    out
+    panic!("the sender never stopped");
 }
 
 #[test]
@@ -48,6 +53,7 @@ fn a_transfer_is_a_start_then_its_chunks_in_order() {
 
 #[test]
 fn an_empty_transfer_is_only_a_start() {
+    assert!(!Outgoing::new(1, Vec::new()).unwrap().is_done());
     let sent = frames(Outgoing::new(1, Vec::new()).unwrap());
     assert_eq!(sent.len(), 1);
     assert_eq!(
@@ -68,8 +74,8 @@ fn api_1_a_transfer_over_the_limit_is_refused_not_truncated() {
             max: TRANSFER_BYTES_MAX
         })
     );
-    let largest = Outgoing::new(1, vec![0; TRANSFER_BYTES_MAX]).unwrap();
-    assert_eq!(largest.id(), 1);
+    let largest = Outgoing::new(77, vec![0; TRANSFER_BYTES_MAX]).unwrap();
+    assert_eq!(largest.id(), 77);
     assert!(!largest.is_done());
 }
 

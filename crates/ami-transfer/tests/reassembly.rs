@@ -15,10 +15,13 @@ use ami_types::limits::{
 fn frames(id: u32, payload: &[u8]) -> Vec<Vec<u8>> {
     let mut outgoing = Outgoing::new(id, payload.to_vec()).unwrap();
     let mut out = Vec::new();
-    while let Some(frame) = outgoing.next_frame() {
+    for _ in 0..100 {
+        let Some(frame) = outgoing.next_frame() else {
+            return out;
+        };
         out.push(frame);
     }
-    out
+    panic!("the sender never stopped");
 }
 
 fn start(id: u32, total: u32) -> Vec<u8> {
@@ -191,7 +194,8 @@ fn transfers_are_kept_apart_by_peer_and_dropped_with_it() {
             payload: b"from peer two".to_vec()
         }))
     );
-    table.receive(3, &start(1, 10), 0).unwrap();
+    table.receive(3, &start(2, 10), 0).unwrap();
+    assert!(!table.is_empty());
     table.drop_peer(1);
     assert_eq!(table.len(), 1);
     assert_eq!(table.reserved_bytes(), 10);
