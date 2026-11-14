@@ -133,13 +133,19 @@ fn res_1_a_full_inbound_queue_drops_rather_than_grows() {
             bytes.extend(encode_frame(&packet(30, u8::try_from(i % 200).unwrap())));
         }
         raw.write_all(&bytes).await.unwrap();
-        sleep(Duration::from_millis(300)).await;
+        let extra_u64 = u64::try_from(extra).unwrap();
+        let settled = async {
+            while b.stats().dropped_incoming < extra_u64 {
+                sleep(Duration::from_millis(10)).await;
+            }
+        };
+        timeout(Duration::from_secs(5), settled).await.unwrap();
         let mut received = 0;
         while b.try_recv().is_some() {
             received += 1;
         }
         assert_eq!(received, QUEUE_LEN);
-        assert_eq!(b.stats().dropped_incoming, u64::try_from(extra).unwrap());
+        assert_eq!(b.stats().dropped_incoming, extra_u64);
     });
 }
 
@@ -185,5 +191,93 @@ fn a_closed_peer_closes_the_interface() {
         drop(a);
         assert_eq!(recv(&mut b).await, None);
         assert!(b.is_closed());
+    });
+}
+
+#[test]
+fn res_1_an_acceptor_holds_at_most_its_share_from_one_address() {
+    run(async {
+        let config = TcpConfig {
+            max_per_address: 1,
+            ..TcpConfig::default()
+        };
+        let acceptor = listen_tcp("127.0.0.1:0".parse().unwrap(), config)
+            .await
+            .unwrap();
+        let addr = acceptor.local_addr().unwrap();
+        let _first = TcpStream::connect(addr).await.unwrap();
+        let _held = acceptor.accept(InterfaceId::new(1)).await.unwrap();
+        let mut second = TcpStream::connect(addr).await.unwrap();
+        let waiting = timeout(
+            Duration::from_millis(300),
+            acceptor.accept(InterfaceId::new(2)),
+        );
+        assert!(waiting.await.is_err());
+        let mut rest = Vec::new();
+        let closed = timeout(Duration::from_secs(5), second.read_to_end(&mut rest)).await;
+        assert!(closed.is_ok(), "the second connection should be closed");
+    });
+}
+
+#[test]
+fn a_peer_closing_frees_its_slot_while_the_interface_lives() {
+    run(async {
+        let config = TcpConfig {
+            max_connections: 1,
+            ..TcpConfig::default()
+        };
+        let acceptor = listen_tcp("127.0.0.1:0".parse().unwrap(), config)
+            .await
+            .unwrap();
+        let addr = acceptor.local_addr().unwrap();
+        let first = TcpStream::connect(addr).await.unwrap();
+        let mut held = acceptor.accept(InterfaceId::new(1)).await.unwrap();
+        drop(first);
+        assert_eq!(recv(&mut held).await, None);
+        let _second = TcpStream::connect(addr).await.unwrap();
+        let next = timeout(Duration::from_secs(5), acceptor.accept(InterfaceId::new(2))).await;
+        assert!(next.is_ok(), "the closed peer's slot should be free");
+    });
+}
+
+#[test]
+fn a_dialled_connection_has_no_idle_timeout() {
+    run(async {
+        let acceptor = listen_tcp("127.0.0.1:0".parse().unwrap(), TcpConfig::default())
+            .await
+            .unwrap();
+        let quick = TcpConfig {
+            idle: Duration::from_millis(100),
+            ..TcpConfig::default()
+        };
+        let dialled = connect_tcp(InterfaceId::new(1), acceptor.local_addr().unwrap(), quick)
+            .await
+            .unwrap();
+        let _accepted = acceptor.accept(InterfaceId::new(2)).await.unwrap();
+        sleep(Duration::from_millis(400)).await;
+        assert!(!dialled.is_closed());
+    });
+}
+
+#[test]
+fn valid_frames_keep_an_accepted_connection_open() {
+    run(async {
+        let config = TcpConfig {
+            idle: Duration::from_millis(300),
+            ..TcpConfig::default()
+        };
+        let acceptor = listen_tcp("127.0.0.1:0".parse().unwrap(), config)
+            .await
+            .unwrap();
+        let mut raw = TcpStream::connect(acceptor.local_addr().unwrap())
+            .await
+            .unwrap();
+        let mut b = acceptor.accept(InterfaceId::new(2)).await.unwrap();
+        for _ in 0..4 {
+            raw.write_all(&encode_frame(&packet(30, 5))).await.unwrap();
+            assert_eq!(recv(&mut b).await, Some(packet(30, 5)));
+            sleep(Duration::from_millis(150)).await;
+        }
+        assert!(!b.is_closed());
     });
 }
