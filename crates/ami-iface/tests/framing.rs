@@ -114,6 +114,12 @@ fn res_1_the_decoder_never_holds_more_than_one_packet() {
     assert_eq!(decoder.dropped(), 1);
     assert_eq!(FrameDecoder::new(usize::MAX).max_len(), MTU);
     assert_eq!(FrameDecoder::new(0).max_len(), HEADER_1_LEN);
+    let mut partial = FrameDecoder::new(MTU);
+    assert_eq!(partial.buffered(), 0);
+    partial.push(&[0x7E, 1, 2, 3]);
+    assert_eq!(partial.buffered(), 3);
+    partial.push(&[0x7D, 0x5E]);
+    assert_eq!(partial.buffered(), 4);
 }
 
 #[test]

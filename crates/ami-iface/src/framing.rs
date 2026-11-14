@@ -32,6 +32,17 @@ pub fn encode_frame(packet: &[u8]) -> Vec<u8> {
     out
 }
 
+/// The byte an escape stands for: only a flag or an escape may be escaped.
+const fn unescape(byte: u8) -> Option<u8> {
+    const ESCAPED_FLAG: u8 = FLAG ^ ESC_MASK;
+    const ESCAPED_ESC: u8 = ESC ^ ESC_MASK;
+    match byte {
+        ESCAPED_FLAG => Some(FLAG),
+        ESCAPED_ESC => Some(ESC),
+        _ => None,
+    }
+}
+
 /// Turns a TCP byte stream back into packets.
 #[derive(Debug)]
 pub struct FrameDecoder {
@@ -99,14 +110,13 @@ impl FrameDecoder {
                 State::Idle | State::Discarding => {}
                 State::InFrame if byte == ESC => self.state = State::Escaped,
                 State::InFrame => self.append(byte),
-                State::Escaped => {
-                    if byte == FLAG ^ ESC_MASK || byte == ESC ^ ESC_MASK {
+                State::Escaped => match unescape(byte) {
+                    Some(original) => {
                         self.state = State::InFrame;
-                        self.append(byte ^ ESC_MASK);
-                    } else {
-                        self.discard();
+                        self.append(original);
                     }
-                }
+                    None => self.discard(),
+                },
             }
         }
         frames
