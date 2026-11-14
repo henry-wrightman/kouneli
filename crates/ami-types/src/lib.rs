@@ -1,1 +1,23 @@
-//! Identity hashes, destinations, priority classes, limits and errors (spec §3, §5).
+//! Plain types shared by every Ami crate: identity hashes, destinations,
+//! application names, priority classes, limits, and the public API's errors,
+//! receipts and link quality reports (spec §3, §5, §11, §12).
+//!
+//! This crate depends on nothing (spec §3). Anything that hashes, encrypts or
+//! carries payload bytes lives in a higher crate: hashing in `ami-crypto` and
+//! `ami-wire`, and `Inbound` with its messages in `ami-core` (decision register
+//! D5).
+
+mod aspect;
+mod error;
+mod hash;
+pub mod limits;
+mod priority;
+mod quality;
+mod receipt;
+
+pub use aspect::{ASPECT_MAX_LEN, Aspect, AspectError};
+pub use error::SendError;
+pub use hash::{Destination, GroupId, IdentityHash, TRUNCATED_HASH_LEN};
+pub use priority::Priority;
+pub use quality::{ALL_LOST_PPM, LinkQuality};
+pub use receipt::{GroupReceipt, SendReceipt};
