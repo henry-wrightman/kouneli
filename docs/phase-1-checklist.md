@@ -27,7 +27,7 @@ Goal (spec §16): Ami's own Reticulum-compatible backend behind the public API i
 5. [ ] **Interop rig.** Run the pinned reference daemon as a separate program, never a Cargo dependency, so tests can exchange packets with it. Install it with hash checking (ADR 0004). Add a nightly CI job for it. COMPAT-1.
    - Confirm every fact ADR 0004 marks *observe*, from captured packets. These include the name-hash length, the hash inputs, the link payload, HKDF parameters, context values, how announces are ordered, and where stamps sit.
    - Save known-answer values for items 7 and 8.
-6. [ ] **`ami-types`.** Identity hashes, destinations, aspects, priority classes and limits. Also the §12 types that carry no payload: `SendError`, receipts and `LinkQuality`. `ami-types` depends on nothing (§3).
+6. [x] **`ami-types`.** Identity hashes, destinations, aspects, priority classes and limits. Also the §12 types that carry no payload: `SendError`, receipts and `LinkQuality`. `ami-types` depends on nothing (§3).
 7. [ ] **`ami-crypto`.** Thin wrappers over the approved libraries:
    - secrets are zeroized and never logged
    - MAC comparison runs in constant time

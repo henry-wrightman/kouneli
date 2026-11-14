@@ -1,0 +1,71 @@
+//! Packet sizes (spec §6, ADR 0004) and the hard caps on every table and
+//! queue (spec §2, invariant RES-1).
+//!
+//! The caps are *provisional* starting values (decision register D8). A node's
+//! configuration may lower one but never raise it above the value here.
+
+/// Largest packet on the wire, in bytes.
+pub const MTU: usize = 500;
+
+/// Largest payload of a plain packet, in bytes.
+pub const PLAIN_MDU: usize = 464;
+
+/// Largest payload of an encrypted single packet, in bytes: what
+/// `max_payload` reports for a destination reached with single packets.
+/// Links carry more (ADR 0004).
+pub const ENCRYPTED_MDU: usize = 383;
+
+/// Most hops a path may have (spec §8).
+pub const MAX_HOPS: u8 = 128;
+
+/// Share of each interface's bandwidth that announcements may use, in parts
+/// per million (spec §8: 2%, *provisional*).
+pub const ANNOUNCE_BANDWIDTH_PPM: u32 = 20_000;
+
+/// Entries in the path table.
+pub const PATH_TABLE_MAX: usize = 16_384;
+
+/// Identities whose public keys a node remembers.
+pub const KNOWN_IDENTITIES_MAX: usize = 16_384;
+
+/// Entries in the announce cache.
+pub const ANNOUNCE_CACHE_MAX: usize = 16_384;
+
+/// Packet hashes kept to suppress duplicates. The oldest is evicted first.
+pub const SEEN_PACKETS_MAX: usize = 65_536;
+
+/// Path requests waiting for an answer.
+pub const PENDING_PATH_REQUESTS_MAX: usize = 1_024;
+
+/// Open links.
+pub const LINK_TABLE_MAX: usize = 1_024;
+
+/// Identities with rate-limit state. The least recently used is evicted first.
+pub const RATE_LIMIT_ENTRIES_MAX: usize = 16_384;
+
+/// Messages waiting to be sent, per priority class.
+pub const OUTBOUND_QUEUE_PER_CLASS: usize = 256;
+
+/// Default capacity of one inbound stream, in messages (spec §12).
+pub const INBOUND_STREAM_DEFAULT: usize = 256;
+
+/// Bytes queued across all inbound streams: 8 MiB.
+pub const INBOUND_TOTAL_BYTES_MAX: usize = 8_388_608;
+
+/// Incoming chunked transfers in progress from one peer.
+pub const TRANSFERS_PER_PEER_MAX: usize = 4;
+
+/// Incoming chunked transfers in progress in all.
+pub const TRANSFERS_TOTAL_MAX: usize = 32;
+
+/// Size of one incoming chunked transfer: 8 MiB. A larger one is refused
+/// before anything is allocated.
+pub const TRANSFER_BYTES_MAX: usize = 8_388_608;
+
+/// Bytes held for incoming chunked transfers in all: 32 MiB.
+pub const TRANSFER_TOTAL_BYTES_MAX: usize = 33_554_432;
+
+// Checked when the crate builds, so a bad edit can't compile.
+const _: () = assert!(ENCRYPTED_MDU < PLAIN_MDU && PLAIN_MDU < MTU);
+const _: () = assert!(TRANSFERS_PER_PEER_MAX <= TRANSFERS_TOTAL_MAX);
+const _: () = assert!(TRANSFER_BYTES_MAX <= TRANSFER_TOTAL_BYTES_MAX);
