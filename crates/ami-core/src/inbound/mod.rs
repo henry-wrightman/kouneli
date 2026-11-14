@@ -118,6 +118,7 @@ impl Inboxes {
         };
         let held_elsewhere = state.bytes.saturating_sub(stream.bytes());
         let room = total.saturating_sub(held_elsewhere);
+        let mut wake = None;
         if stream.admit(class, payload.len(), room) {
             let message = InboundMessage {
                 from,
@@ -125,9 +126,15 @@ impl Inboxes {
                 payload: Bytes::copy_from_slice(payload),
             };
             stream.push(message);
-            stream.notify.notify_waiters();
+            wake = Some(Arc::clone(&stream.notify));
         }
         state.bytes = held_elsewhere.saturating_add(stream.bytes());
+        drop(guard);
+        // Woken after the lock is released: an executor may poll inside
+        // `wake()`, and that poll takes the lock again.
+        if let Some(notify) = wake {
+            notify.notify_waiters();
+        }
         true
     }
 
@@ -142,8 +149,15 @@ impl Inboxes {
     pub fn close(&self) {
         let mut state = self.shared.lock();
         state.closed = true;
-        for stream in state.streams.values() {
-            stream.notify.notify_waiters();
+        let waiters: Vec<Arc<Notify>> = state
+            .streams
+            .values()
+            .map(|stream| Arc::clone(&stream.notify))
+            .collect();
+        drop(state);
+        // Woken after the lock is released, as in `deliver`.
+        for notify in waiters {
+            notify.notify_waiters();
         }
     }
 }
