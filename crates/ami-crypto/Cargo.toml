@@ -9,6 +9,16 @@ publish.workspace = true
 
 [dependencies]
 ami-types.workspace = true
+aes.workspace = true
+cbc.workspace = true
+ed25519-dalek.workspace = true
+getrandom.workspace = true
+hkdf.workspace = true
+hmac.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+x25519-dalek.workspace = true
+zeroize.workspace = true
 
 [lints]
 workspace = true
