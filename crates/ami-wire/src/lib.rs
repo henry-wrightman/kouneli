@@ -1,1 +1,20 @@
 //! Packet encoding and strict parsing for each wire mode (spec §6).
+//!
+//! In compatibility mode packets follow the pinned reference's format (ADR
+//! 0004): a flags byte, a hop count, an optional transport ID, the destination,
+//! a context byte and the payload. Parsing is zero-copy, rejects input above
+//! the interface's limit before reading it, and rejects flags Ami doesn't
+//! support or that don't fit together. Encoding a parsed packet reproduces its
+//! bytes exactly.
+//!
+//! A [`Packet`] is only the envelope. Its payload is untrusted until a typed
+//! parser for that payload accepts it: those parsers reject trailing bytes,
+//! and announces must pass verification before routing sees them (§8).
+
+mod flags;
+mod packet;
+
+pub use flags::{DestinationType, Flags, PacketType, Propagation};
+pub use packet::{
+    HEADER_1_LEN, HEADER_2_LEN, MAX_PAYLOAD, Packet, ParseError, TransportId, WireError,
+};

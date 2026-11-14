@@ -1,0 +1,30 @@
+# Fuzz targets for ami-wire (spec §6, §15). Run with
+# `cargo +nightly fuzz run <target>` from this directory, or all of them with
+# `.github/scripts/fuzz.sh`.
+#
+# This is its own workspace and never ships. libfuzzer-sys is approved for fuzz
+# crates only (decision register D4, approved by the human on 2026-11-14).
+
+[package]
+name = "ami-wire-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+ami-wire = { path = ".." }
+ami-types = { path = "../../ami-types" }
+
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "packet"
+path = "fuzz_targets/packet.rs"
+test = false
+doc = false
+bench = false
