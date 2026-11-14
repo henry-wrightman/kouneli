@@ -101,6 +101,11 @@ Its declared dependencies are `cryptography` and `pyserial`. The rig pins those 
 - Key exchange uses HKDF. *Stated* How its output feeds the token's keys, and HKDF's parameters. *Observe*
 - The token adds 48 bytes plus padding. *Inferred*
 
+**Relaying (decision register D21)**
+
+- Transport nodes relay announces with one more hop and their own transport ID. *Stated in outline*
+- Relay delays, retries, whether a node relays on the interface the announce arrived on, and whether the context byte is kept or changed on relay. *Observe*
+
 **Optional features the MVP leaves out**
 
 - **Ratchets** are turned on per destination. They rotate every 30 minutes, and a received ratchet expires after 30 days. *Stated* Senders appear to encrypt to the newest ratchet key announced. *Inferred; observe* The MVP must still accept announces that carry a ratchet key.

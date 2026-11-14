@@ -46,6 +46,15 @@ impl TokenBucket {
         }
     }
 
+    /// An empty bucket, as of `now`.
+    pub(crate) const fn empty(now: Millis) -> Self {
+        Self {
+            milli_tokens: 0,
+            remainder: 0,
+            last: now,
+        }
+    }
+
     /// Whether a token is available at `now`, without taking it.
     pub(crate) fn has(&mut self, rate: &Rate, now: Millis) -> bool {
         self.refill(rate, now);
@@ -54,10 +63,17 @@ impl TokenBucket {
 
     /// Takes a token if one is available at `now`.
     pub(crate) fn take(&mut self, rate: &Rate, now: Millis) -> bool {
-        if !self.has(rate, now) {
+        self.take_n(rate, now, 1)
+    }
+
+    /// Takes `n` tokens if that many are available at `now`.
+    pub(crate) fn take_n(&mut self, rate: &Rate, now: Millis, n: u64) -> bool {
+        self.refill(rate, now);
+        let needed = n.saturating_mul(MILLI);
+        if self.milli_tokens < needed {
             return false;
         }
-        self.milli_tokens = self.milli_tokens.saturating_sub(MILLI);
+        self.milli_tokens = self.milli_tokens.saturating_sub(needed);
         true
     }
 

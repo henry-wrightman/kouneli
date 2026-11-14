@@ -100,6 +100,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 | Link table | 1,024 links |
 | Announce rate-limit state, per identity | 16,384 entries, least recently used evicted first |
 | Interfaces with admission state | 256 |
+| Relayed announces queued per interface | 64, oldest kept, stale after ten minutes |
 | Outbound queue | 256 messages per priority class |
 | Inbound stream | 256 messages per stream by default, at most 8 MiB across all streams |
 | Incoming chunked transfers | 4 per peer and 32 in all; each at most 8 MiB, at most 32 MiB in all |
@@ -192,6 +193,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - or promote the first 32 bytes of app data to a ratchet
 - **Choice:** accept it for compatibility mode. The MVP never encrypts to an announced ratchet, so neither reading weakens encryption. The docs warn applications that the start of app data isn't authenticated, and a test pins the behaviour.
 - **Before Ami encrypts to ratchets:** routing must refuse a downgrade. Once a destination has announced a ratchet, a later announce without one is not accepted.
+- **Relays spread the first variant (D21).** Both readings share a random hash. Whichever reaches a transport node first is relayed, and the other is then dropped as a duplicate. The downgrade rule must account for that.
 - **Revisit when:** the interop rig shows how the reference signs announces, or before ratchets are used.
 
 ### D20. Path replacement and replays
@@ -213,6 +215,29 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - The new-destination rate slows displacement but doesn't prevent it. Each accepted attacker destination still evicts the path that expires first, which may be honest. With many interfaces, the node-wide rate is the per-interface rate times the number of interfaces. Many cheap identities also get around the per-identity limit.
   - Eviction by priority (§8), such as keeping paths from well-scored interfaces, comes with field data.
 - **Revisit when:** the rig shows the random hash's timestamp, which allows "older announces are dropped" (§8), and field data shows realistic announce rates.
+
+### D21. Rebroadcasting announces
+
+- **Choice:**
+  - Only a node configured with a transport ID relays. End nodes relay nothing.
+  - A transport node relays each fresh announce (`New` or `Replaced`) once. It adds one hop and its own transport ID, and leaves the signed payload and the context byte untouched.
+  - It doesn't relay duplicates, kept or shortened copies, rate-limited announces, or a copy that would pass 128 hops.
+  - Every interface is opened with its kind of medium:
+    - A shared medium, such as LoRa or UDP broadcast, gets the relay too when the announce arrived there, or multi-hop paths over one radio would never form. Duplicate suppression keeps the copies from looping.
+    - A point-to-point link, such as TCP, never gets its own announce back.
+  - Each open interface has a bounded first-in, first-out queue (64, D8). A newer announce for the same destination replaces the queued one in place.
+  - A full queue keeps what it has. A newcomer, whatever hop count it claims, never evicts a queued relay. Hops aren't signed, so ordering by them would let anyone jump the queue.
+  - A relay that has waited ten minutes (*provisional*) is dropped, not sent late, where it would act as a replay.
+  - Relayed announces get a share of the interface's bitrate: 2% (spec §8).
+    - The budget starts empty and refills continuously, with room for at least one full packet.
+    - Reopening an interface keeps its budget, so a flapping interface gets no fresh burst.
+    - On a 1,200 bit/s link that is 3 bytes a second, so the first minimal relay goes out after about a minute.
+- **This is not a duty-cycle limiter.** EU bands allow 1% or 0.1% duty cycles (spec §7), below this 2% share, and bytes don't count LoRa's preamble and coding. RADIO-1 must be enforced per radio by `ami-iface`, which may also lower the share. Relays are best effort: one the radio then refuses is lost.
+- **Not yet:**
+  - Random delays before relaying, retries, and suppressing a relay once a neighbour has relayed the same announce. The reference does some of these (ADR 0004, *observe*).
+  - The node's own announces don't share this budget yet. `ami-core` must queue them through it when it sends them.
+  - A flood can still fill a queue's free space, admitted at the new-destination rate (D20), ahead of later honest relays.
+- **Revisit when:** the interop rig shows the reference's relay behaviour, or field data shows announces crowding out traffic.
 
 ## Deferred past the MVP
 

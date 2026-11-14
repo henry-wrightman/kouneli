@@ -11,6 +11,7 @@ mod admission;
 mod bucket;
 mod config;
 mod lru;
+mod outbound;
 mod paths;
 mod router;
 mod seen;
@@ -18,7 +19,11 @@ mod time;
 
 pub use admission::AdmissionConfig;
 pub use bucket::Rate;
-pub use config::{ConfigError, DEFAULT_PATH_EXPIRY, MAX_PATH_EXPIRY, RouterConfig};
+pub use config::{
+    ConfigError, DEFAULT_PATH_EXPIRY, DEFAULT_RELAY_MAX_AGE, MAX_PATH_EXPIRY, MAX_RELAY_MAX_AGE,
+    RouterConfig,
+};
+pub use outbound::Medium;
 pub use paths::Path;
 pub use router::{AnnounceOutcome, Router};
 pub use time::Millis;

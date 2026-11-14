@@ -40,6 +40,9 @@ pub const PENDING_PATH_REQUESTS_MAX: usize = 1_024;
 /// Open links.
 pub const LINK_TABLE_MAX: usize = 1_024;
 
+/// Relayed announces waiting per interface.
+pub const ANNOUNCE_QUEUE_MAX: usize = 64;
+
 /// Interfaces with admission state on one node.
 pub const INTERFACES_MAX: usize = 256;
 
