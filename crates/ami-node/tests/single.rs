@@ -215,3 +215,12 @@ fn poll_now<F: std::future::Future>(future: F) -> F::Output {
         std::task::Poll::Pending => panic!("a send should be ready at once"),
     }
 }
+
+#[test]
+fn the_interval_and_the_backend_are_what_they_say() {
+    assert_eq!(ANNOUNCE_INTERVAL, Millis(600_000));
+    let inboxes = Inboxes::new(InboundConfig::default());
+    let engine = Engine::new(keys(1), RouterConfig::default(), inboxes).unwrap();
+    let backend = NodeBackend::new(engine, || NOW);
+    assert_eq!(format!("{backend:?}"), "NodeBackend");
+}

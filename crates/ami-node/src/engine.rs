@@ -166,9 +166,6 @@ impl Engine {
             return Err(SendError::NoPath);
         }
         let identity = self.router.identity(to).ok_or(SendError::NoPath)?;
-        if !self.outbound.has_room(class) {
-            return Err(SendError::QueueFull { class });
-        }
         let mut plaintext = Vec::with_capacity(payload.len().saturating_add(1));
         plaintext.push(class.rank());
         plaintext.extend_from_slice(payload);

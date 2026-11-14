@@ -178,3 +178,52 @@ fn the_nodes_own_announces_leave_before_data() {
     assert_eq!(first.flags.packet_type, PacketType::Announce);
     assert_eq!(a.announces_dropped(), 0);
 }
+
+#[test]
+fn packets_in_one_second_share_its_budget_and_a_reopened_interface_starts_afresh() {
+    let (mut a, _) = engine(1);
+    let (mut b, b_inboxes) = engine(10);
+    let to = b.register(&aspect(), NOW);
+    let stream = b_inboxes.stream(to, &aspect());
+    pump(&mut b, &mut a);
+    let budget = usize::try_from(INBOUND_PACKETS_PER_SECOND).unwrap();
+    for _ in 0..budget + 2 {
+        a.send(&to, Priority::Bulk, b"m", NOW).unwrap();
+    }
+    let frames: Vec<Vec<u8>> = std::iter::from_fn(|| a.next_frame(NOW))
+        .map(|f| f.1)
+        .collect();
+    for frame in &frames[..budget] {
+        b.receive(LINK, frame, NOW);
+    }
+    b.receive(LINK, &frames[budget], Millis(NOW.0 + 500));
+    assert_eq!(stream.len(), budget);
+    b.close_interface(LINK);
+    assert!(b.open_interface(LINK, 10_000_000, false, Millis(NOW.0 + 600)));
+    b.receive(LINK, &frames[budget + 1], Millis(NOW.0 + 700));
+    assert_eq!(stream.len(), budget + 1);
+}
+
+#[test]
+fn closing_one_interface_keeps_the_others_frames() {
+    let (mut a, _) = engine(1);
+    let other = InterfaceId::new(2);
+    assert!(a.open_interface(other, 10_000_000, false, NOW));
+    while a.next_frame(NOW).is_some() {}
+    a.register(&aspect(), NOW);
+    a.close_interface(LINK);
+    let left: Vec<InterfaceId> = std::iter::from_fn(|| a.next_frame(NOW))
+        .map(|f| f.0)
+        .collect();
+    assert_eq!(left, [other]);
+}
+
+#[test]
+fn own_announces_past_the_queue_are_counted() {
+    let (mut a, _) = engine(1);
+    for i in 0..300 {
+        a.register(&Aspect::new(&format!("kizuna.n{i}")).unwrap(), NOW);
+    }
+    assert_eq!(a.announces_dropped(), 300 - 256);
+    assert_eq!(a.queued(), 256);
+}

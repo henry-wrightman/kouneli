@@ -44,3 +44,22 @@ impl SeenPackets {
         self.order.len()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::SeenPackets;
+
+    #[test]
+    fn res_1_the_oldest_hash_is_forgotten_past_the_limit() {
+        let mut seen = SeenPackets::new(2);
+        assert!(seen.insert([1; 32]));
+        assert!(seen.insert([2; 32]));
+        assert_eq!(seen.len(), 2);
+        assert!(!seen.insert([2; 32]));
+        assert!(seen.insert([3; 32]));
+        assert_eq!(seen.len(), 2);
+        assert!(!seen.contains(&[1; 32]));
+        assert!(seen.contains(&[2; 32]) && seen.contains(&[3; 32]));
+        assert!(!SeenPackets::new(0).insert([1; 32]));
+    }
+}
