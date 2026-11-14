@@ -1,12 +1,19 @@
 //! Interface drivers: TCP, UDP, RNode serial or Bluetooth (spec §7,
 //! decision register D27).
 //!
-//! So far, the parts that do no I/O: TCP stream framing, what each interface
-//! carries, and UDP datagram checks. The Tokio drivers follow (D1), and radio
-//! limits come with RNode.
+//! TCP stream framing, what each interface carries and UDP datagram checks
+//! do no I/O (D27). The TCP and UDP drivers run on the caller's Tokio runtime
+//! (D1, D28), and only `amid` uses them: no Tokio type reaches `ami-core`
+//! (ADR 0003). Radio limits come with RNode.
 
+mod driver;
 mod framing;
 mod kind;
+mod tcp;
+mod udp;
 
+pub use driver::{Interface, InterfaceStats, QUEUE_LEN};
 pub use framing::{FrameDecoder, encode_frame};
 pub use kind::{IfaceError, InterfaceKind, datagram};
+pub use tcp::{TcpAcceptor, TcpConfig, connect_tcp, listen_tcp};
+pub use udp::open_udp;

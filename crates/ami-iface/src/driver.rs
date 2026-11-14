@@ -1,0 +1,184 @@
+//! What a driver hands its user (decision register D28): an interface with
+//! bounded queues each way, counters, and the tasks behind it.
+//!
+//! Queues drop rather than block: a full inbound queue drops the newest
+//! packet, a full outbound queue refuses it, and both are counted.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use ami_types::InterfaceId;
+use ami_types::limits::MTU;
+use tokio::sync::mpsc;
+use tokio::task::AbortHandle;
+
+use crate::{IfaceError, InterfaceKind};
+
+/// Packets each queue holds (*provisional*).
+pub const QUEUE_LEN: usize = 64;
+
+/// One interface: a TCP connection or a UDP socket.
+#[derive(Debug)]
+pub struct Interface {
+    id: InterfaceId,
+    kind: InterfaceKind,
+    incoming: mpsc::Receiver<Vec<u8>>,
+    outgoing: mpsc::Sender<Vec<u8>>,
+    counters: Arc<Counters>,
+    local: Option<std::net::SocketAddr>,
+    tasks: Vec<AbortHandle>,
+}
+
+/// What an interface has dropped so far.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct InterfaceStats {
+    /// Packets received while the inbound queue was full.
+    pub dropped_incoming: u64,
+    /// Packets refused because the outbound queue was full.
+    pub refused_outgoing: u64,
+    /// Frames or datagrams dropped as malformed, oversized or too short.
+    pub bad_frames: u64,
+}
+
+/// Counters the driver's tasks share with the interface.
+#[derive(Debug, Default)]
+struct Counters {
+    dropped_incoming: AtomicU64,
+    refused_outgoing: AtomicU64,
+    bad_frames: AtomicU64,
+}
+
+/// The reader's end of an interface: where received packets go, and the
+/// counters.
+#[derive(Debug)]
+pub(crate) struct Uplink {
+    incoming: mpsc::Sender<Vec<u8>>,
+    counters: Arc<Counters>,
+}
+
+impl Uplink {
+    /// Counts frames or datagrams dropped as malformed.
+    pub(crate) fn bad_frames(&self, count: u64) {
+        self.counters.bad_frames.fetch_add(count, Ordering::Relaxed);
+    }
+
+    /// Hands a received packet up. Returns false once the interface is gone.
+    pub(crate) fn deliver(&self, packet: Vec<u8>) -> bool {
+        match self.incoming.try_send(packet) {
+            Ok(()) => true,
+            Err(mpsc::error::TrySendError::Full(_)) => {
+                self.counters
+                    .dropped_incoming
+                    .fetch_add(1, Ordering::Relaxed);
+                true
+            }
+            Err(mpsc::error::TrySendError::Closed(_)) => false,
+        }
+    }
+}
+
+impl Interface {
+    /// A new interface, the reader's end, and the queue the writer drains.
+    pub(crate) fn new(
+        id: InterfaceId,
+        kind: InterfaceKind,
+        local: Option<std::net::SocketAddr>,
+    ) -> (Self, Uplink, mpsc::Receiver<Vec<u8>>) {
+        let (incoming_tx, incoming) = mpsc::channel(QUEUE_LEN);
+        let (outgoing, outgoing_rx) = mpsc::channel(QUEUE_LEN);
+        let counters = Arc::new(Counters::default());
+        let interface = Self {
+            id,
+            kind,
+            incoming,
+            outgoing,
+            counters: Arc::clone(&counters),
+            local,
+            tasks: Vec::new(),
+        };
+        let uplink = Uplink {
+            incoming: incoming_tx,
+            counters,
+        };
+        (interface, uplink, outgoing_rx)
+    }
+
+    /// Keeps the driver's tasks, so dropping the interface stops them.
+    pub(crate) fn hold(&mut self, tasks: impl IntoIterator<Item = AbortHandle>) {
+        self.tasks.extend(tasks);
+    }
+
+    /// The interface's ID, chosen by whoever opened it.
+    #[must_use]
+    pub const fn id(&self) -> InterfaceId {
+        self.id
+    }
+
+    /// The interface's kind.
+    #[must_use]
+    pub const fn kind(&self) -> InterfaceKind {
+        self.kind
+    }
+
+    /// The local address of a UDP socket.
+    #[must_use]
+    pub const fn local_addr(&self) -> Option<std::net::SocketAddr> {
+        self.local
+    }
+
+    /// Queues `packet` to send, without waiting.
+    ///
+    /// # Errors
+    ///
+    /// [`IfaceError::TooLarge`] over the MTU, [`IfaceError::QueueFull`] when
+    /// the outbound queue is full, or [`IfaceError::Closed`].
+    pub fn send(&self, packet: Vec<u8>) -> Result<(), IfaceError> {
+        if packet.len() > MTU {
+            return Err(IfaceError::TooLarge);
+        }
+        self.outgoing.try_send(packet).map_err(|error| match error {
+            mpsc::error::TrySendError::Full(_) => {
+                self.counters
+                    .refused_outgoing
+                    .fetch_add(1, Ordering::Relaxed);
+                IfaceError::QueueFull
+            }
+            mpsc::error::TrySendError::Closed(_) => IfaceError::Closed,
+        })
+    }
+
+    /// The next packet received, without waiting.
+    pub fn try_recv(&mut self) -> Option<Vec<u8>> {
+        self.incoming.try_recv().ok()
+    }
+
+    /// The next packet received, or `None` once the interface has closed
+    /// and every packet queued has been taken.
+    pub async fn recv(&mut self) -> Option<Vec<u8>> {
+        self.incoming.recv().await
+    }
+
+    /// Whether the driver has stopped, in either direction.
+    #[must_use]
+    pub fn is_closed(&self) -> bool {
+        self.outgoing.is_closed() || self.incoming.is_closed()
+    }
+
+    /// What the interface has dropped so far.
+    #[must_use]
+    pub fn stats(&self) -> InterfaceStats {
+        InterfaceStats {
+            dropped_incoming: self.counters.dropped_incoming.load(Ordering::Relaxed),
+            refused_outgoing: self.counters.refused_outgoing.load(Ordering::Relaxed),
+            bad_frames: self.counters.bad_frames.load(Ordering::Relaxed),
+        }
+    }
+}
+
+impl Drop for Interface {
+    fn drop(&mut self) {
+        for task in &self.tasks {
+            task.abort();
+        }
+    }
+}

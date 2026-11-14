@@ -385,6 +385,18 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **What it doesn't give:** link MTU discovery, KISS framing, IPv6 multicast discovery like the reference's auto interface, and interface access codes (D12).
 - **Revisit when:** the interop rig exchanges packets with the reference over TCP and UDP.
 
+### D28. TCP and UDP drivers
+
+- **Choice:**
+  - **One `Interface` per peer or socket.** A driver hands its user an `Interface`: an ID the caller chose, its kind, a bounded queue of packets received, and a bounded way to send. A TCP connection, accepted or dialled, is one interface; a UDP broadcast socket is one interface.
+  - **Bounded queues that drop, not block.** Each direction holds at most 64 packets (*provisional*). A full inbound queue drops the newest packet, and a full outbound queue refuses it; both are counted. A slow consumer never makes a reader buffer without limit, and a slow peer never blocks the node.
+  - **Two tasks per interface.** A reader and a writer, on the caller's Tokio runtime (D1). Either ending ends the other, and the interface reports itself closed.
+  - **TCP.** Frames as D27. Reads are at most 4 KiB, which bounds the frames one read yields. A connection that delivers no valid frame for 120 seconds is closed (*provisional*), since noise isn't counted as a drop. Listeners bind only the addresses configured and are off unless configured (D12). An acceptor holds at most a configured number of connections, 64 by default (*provisional*); one past it is closed at once.
+  - **UDP.** One packet per datagram. Reads use a buffer of the MTU plus one byte, so an oversized datagram is seen and dropped (D27). The socket sends to the configured broadcast address. A node hears its own broadcasts; duplicate suppression drops them (D20).
+  - **No reconnection here.** A dialled TCP interface that closes stays closed; `amid` decides when to dial again. That keeps retry policy with configuration.
+- **What it doesn't give:** reconnection with backoff, interface access codes (D12), TLS, and IPv6 multicast discovery.
+- **Revisit when:** `amid` and the interop rig run the drivers against the reference, or the queues or timeouts drop traffic under normal load.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

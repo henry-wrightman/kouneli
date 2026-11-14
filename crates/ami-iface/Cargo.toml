@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 ami-types.workspace = true
 ami-wire.workspace = true
+tokio = { workspace = true, features = ["rt", "net", "time", "io-util", "sync"] }
 
 [lints]
 workspace = true
