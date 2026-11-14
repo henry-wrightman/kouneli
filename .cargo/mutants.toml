@@ -1,0 +1,12 @@
+# cargo-mutants configuration (spec section 15).
+#
+# Exclusions here are only for equivalent mutants: changes that leave the
+# program's behaviour identical, so no test can catch them. Each one names the
+# reason. Anything else that survives is a missing test.
+exclude_re = [
+    # Flags::to_byte joins fields that occupy disjoint bits, so `|` and `^`
+    # always give the same byte. The round trip over every flags byte
+    # (wire_2_every_valid_flags_byte_round_trips_through_a_packet) pins the
+    # result.
+    'replace \| with \^ in Flags::to_byte',
+]
