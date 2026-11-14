@@ -92,6 +92,22 @@ impl X25519Public {
     pub const fn as_bytes(&self) -> &[u8; KEY_LEN] {
         &self.0
     }
+
+    /// Whether the bytes are the one canonical encoding of their u
+    /// coordinate: top bit clear and the value below p = 2^255 − 19. X25519
+    /// ignores the top bit and reduces modulo p, so other encodings give the
+    /// same shared secret from different bytes. Accepting them would let
+    /// anyone make a second valid copy of a packet.
+    #[must_use]
+    pub fn is_canonical(&self) -> bool {
+        let Some((&first, rest)) = self.0.split_first() else {
+            return false;
+        };
+        let Some((&last, middle)) = rest.split_last() else {
+            return false;
+        };
+        last & 0x80 == 0 && (last < 0x7f || middle.iter().any(|&b| b != 0xff) || first < 0xed)
+    }
 }
 
 impl SharedKey {

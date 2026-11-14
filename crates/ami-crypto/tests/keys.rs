@@ -190,3 +190,21 @@ fn secrets_never_print_their_bytes() {
         assert!(text.contains("redacted"), "{text}");
     }
 }
+
+#[test]
+fn only_canonical_x25519_encodings_are_canonical() {
+    let alice = X25519Secret::from_bytes(hex_array(ALICE));
+    assert!(alice.public_key().is_canonical());
+    let mut top_bit = alice.public_key().to_bytes();
+    top_bit[31] |= 0x80;
+    assert!(!X25519Public::from_bytes(top_bit).is_canonical());
+    let p: [u8; 32] = hex_array("edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f");
+    assert!(!X25519Public::from_bytes(p).is_canonical());
+    let mut below_p = p;
+    below_p[0] = 0xec;
+    assert!(X25519Public::from_bytes(below_p).is_canonical());
+    let mut p_plus_one = p;
+    p_plus_one[0] = 0xee;
+    assert!(!X25519Public::from_bytes(p_plus_one).is_canonical());
+    assert!(X25519Public::from_bytes([0; 32]).is_canonical());
+}

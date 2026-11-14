@@ -5,7 +5,9 @@
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
 
-use ami_crypto::{CryptoError, TOKEN_OVERHEAD_MIN, Token, TokenKey, decrypt_token, hmac_sha256};
+use ami_crypto::{
+    CryptoError, TOKEN_OVERHEAD_MIN, Token, TokenKey, decrypt_token, hkdf_sha256, hmac_sha256,
+};
 
 fn key(fill: u8) -> TokenKey {
     TokenKey::from_bytes(&[fill; 64])
@@ -112,4 +114,22 @@ fn bad_padding_under_a_valid_mac_reads_the_same_as_a_bad_mac() {
 #[test]
 fn token_keys_never_print_their_bytes() {
     assert_eq!(format!("{:?}", key(7)), "TokenKey(redacted)");
+}
+
+#[test]
+fn a_derived_key_is_the_hkdf_output_split_as_usual() {
+    let mut bytes = [0u8; 64];
+    hkdf_sha256(b"shared", Some(b"salt"), b"info", &mut bytes).unwrap();
+    let manual = TokenKey::from_bytes(&bytes);
+    let derived = TokenKey::derive(b"shared", Some(b"salt"), b"info").unwrap();
+    let token = Token::encrypt(&manual, b"same key").unwrap();
+    assert_eq!(
+        decrypt_token(&derived, token.as_bytes()).unwrap(),
+        b"same key"
+    );
+    let other = TokenKey::derive(b"shared", Some(b"other"), b"info").unwrap();
+    assert_eq!(
+        decrypt_token(&other, token.as_bytes()),
+        Err(CryptoError::Decrypt)
+    );
 }
