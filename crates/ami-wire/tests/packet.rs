@@ -282,3 +282,23 @@ fn encoded_length_counts_the_transport_id() {
     assert_eq!(bytes[0] & 0x40, 0x40, "header type 2 bit");
     assert_eq!(Packet::parse(&bytes, MTU).unwrap(), packet);
 }
+
+#[test]
+fn errors_have_distinct_messages() {
+    let parse = [
+        (ParseError::Oversize, "longer than the interface allows"),
+        (ParseError::Truncated, "ends inside its header"),
+        (ParseError::UnsupportedFlags, "unsupported flag"),
+        (ParseError::InvalidFlags, "don't fit together"),
+    ];
+    for (error, text) in parse {
+        assert!(error.to_string().contains(text), "{error:?}");
+    }
+    let wire = [
+        (WireError::Oversize, "longer than the limit"),
+        (WireError::InvalidFlags, "don't fit it"),
+    ];
+    for (error, text) in wire {
+        assert!(error.to_string().contains(text), "{error:?}");
+    }
+}
