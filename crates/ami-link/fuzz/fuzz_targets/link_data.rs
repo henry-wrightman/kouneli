@@ -20,7 +20,7 @@ fn links() -> &'static (Link, Mutex<Link>) {
             Ed25519Secret::from_bytes(&[2; 32]),
         );
         let destination = Destination::from_bytes([3; 16]);
-        let pending = PendingLink::initiate(destination, &keys.public(), 0).unwrap();
+        let mut pending = PendingLink::initiate(destination, &keys.public(), 0).unwrap();
         let (waiting, proof) = respond(&keys, destination, &pending.request(), 0).unwrap();
         let (open, _) = pending.accept_proof(&proof.packet(), 0).unwrap();
         (open, Mutex::new(waiting))

@@ -18,7 +18,7 @@ fn dest() -> Destination {
 /// A responder's link still waiting for its RTT packet, and that packet.
 fn half_open() -> (Link, LinkPacket, Link) {
     let keys = IdentityKeys::generate().unwrap();
-    let pending = PendingLink::initiate(dest(), &keys.public(), 0).unwrap();
+    let mut pending = PendingLink::initiate(dest(), &keys.public(), 0).unwrap();
     let (responder, proof) = respond(&keys, dest(), &pending.request(), 0).unwrap();
     let (initiator, rtt) = pending.accept_proof(&proof.packet(), 0).unwrap();
     (responder, rtt, initiator)
@@ -109,6 +109,31 @@ fn an_rtt_packet_must_fit_the_link() {
         Err(LinkError::Decrypt)
     );
     assert!(!responder.is_established());
+}
+
+#[test]
+fn the_rtt_packet_is_never_opened_as_data() {
+    let (mut responder, rtt, initiator) = half_open();
+    responder.accept_rtt(&rtt.packet(), 0).unwrap();
+    let relabelled = Packet {
+        context: 0,
+        ..rtt.packet()
+    };
+    assert_eq!(responder.open(&relabelled), Err(LinkError::Malformed));
+    assert_eq!(initiator.open(&relabelled), Err(LinkError::Malformed));
+    let sent = initiator.seal(b"real data").unwrap();
+    assert_eq!(responder.open(&sent.packet()).unwrap(), b"real data");
+}
+
+#[test]
+fn a_resent_rtt_packet_opens_the_link_once() {
+    let (mut responder, rtt, _) = half_open();
+    let resent = rtt.clone();
+    assert_eq!(responder.accept_rtt(&resent.packet(), 0), Ok(()));
+    assert_eq!(
+        responder.accept_rtt(&rtt.packet(), 0),
+        Err(LinkError::Malformed)
+    );
 }
 
 #[test]

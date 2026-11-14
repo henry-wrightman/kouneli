@@ -32,10 +32,11 @@ pub const LINK_PROOF_LEN: usize = SIGNATURE_LEN + KEY_LEN;
 /// MessagePack's marker for a 64-bit float (*observe*).
 const MSGPACK_FLOAT64: u8 = 0xcb;
 
-/// The initiator's side of a handshake, waiting for the proof.
+/// The initiator's side of a handshake, waiting for the proof. It is spent
+/// once a proof is accepted, and its secret is dropped then.
 #[derive(Debug)]
 pub struct PendingLink {
-    secret: X25519Secret,
+    secret: Option<X25519Secret>,
     destination: Destination,
     identity: IdentityPublic,
     request: Vec<u8>,
@@ -57,18 +58,35 @@ impl PendingLink {
     ) -> Result<Self, LinkError> {
         let secret = X25519Secret::generate().map_err(LinkError::from)?;
         let signing = Ed25519Secret::generate().map_err(LinkError::from)?;
+        Ok(Self::with_keys(
+            secret,
+            &signing.public_key(),
+            destination,
+            identity,
+            now_us,
+        ))
+    }
+
+    /// A request carrying these keys. Only tests choose the keys.
+    fn with_keys(
+        secret: X25519Secret,
+        signing: &Ed25519Public,
+        destination: Destination,
+        identity: &IdentityPublic,
+        now_us: u64,
+    ) -> Self {
         let mut request = Vec::with_capacity(LINK_REQUEST_LEN);
         request.extend_from_slice(secret.public_key().as_bytes());
-        request.extend_from_slice(&signing.public_key().to_bytes());
+        request.extend_from_slice(&signing.to_bytes());
         let id = LinkId::of_request(&request_packet(destination, &request));
-        Ok(Self {
-            secret,
+        Self {
+            secret: Some(secret),
             destination,
             identity: *identity,
             request,
             id,
             sent_at_us: now_us,
-        })
+        }
     }
 
     /// The request packet to send.
@@ -84,21 +102,27 @@ impl PendingLink {
     }
 
     /// Checks the responder's proof, received at `now_us`, and opens the
-    /// link. Returns it with the RTT packet to send. A proof that fails
-    /// leaves this handshake waiting for the real one.
+    /// link. Returns it with the RTT packet to send, which the caller resends
+    /// until something arrives from the responder, in case it was lost. A
+    /// proof that fails leaves this handshake waiting for the real one; once
+    /// one succeeds, every later proof is refused.
     ///
     /// # Errors
     ///
-    /// [`LinkError::Malformed`] if the packet isn't this link's proof or its
-    /// key isn't canonical, [`LinkError::BadProof`] if the destination's
+    /// [`LinkError::Malformed`] if the packet isn't this link's proof, its
+    /// key isn't canonical or a proof was already accepted,
+    /// [`LinkError::BadProof`] if the destination's
     /// identity didn't sign it, [`LinkError::InvalidKey`] for a low-order
     /// key, or [`LinkError::Random`] or [`LinkError::Internal`].
     pub fn accept_proof(
-        &self,
+        &mut self,
         proof: &Packet<'_>,
         now_us: u64,
     ) -> Result<(Link, LinkPacket), LinkError> {
         let destination = self.id.destination();
+        let Some(secret) = &self.secret else {
+            return Err(LinkError::Malformed);
+        };
         if !is_addressed(
             proof,
             PacketType::Proof,
@@ -113,13 +137,14 @@ impl PendingLink {
         signer
             .verify(&signed_by_proof(self.id, &key, signer), &signature)
             .map_err(|_| LinkError::BadProof)?;
-        let shared = self
-            .secret
+        let shared = secret
             .diffie_hellman(&key)
             .map_err(|_| LinkError::InvalidKey)?;
         let rtt_us = now_us.saturating_sub(self.sent_at_us);
-        let link = Link::established(self.id, link_key(&shared, self.id)?, rtt_us);
+        let mut link = Link::established(self.id, link_key(&shared, self.id)?, rtt_us);
         let rtt = link.seal_with_context(&rtt_plaintext(rtt_us), CONTEXT_LINK_RTT)?;
+        link.remember_rtt(rtt.packet().payload);
+        self.secret = None;
         Ok((link, rtt))
     }
 }
@@ -128,6 +153,10 @@ impl PendingLink {
 /// at `now_us`. Returns the responder's link, which waits for the RTT
 /// packet, and the proof to send. Shape and key encodings are checked before
 /// any key operation.
+///
+/// A replayed request gets a second link with the same ID and a different
+/// key, so the caller refuses a request whose link ID it already holds, or
+/// resends that link's stored proof if it is still waiting.
 ///
 /// # Errors
 ///
@@ -150,10 +179,27 @@ pub fn respond(
         return Err(LinkError::Malformed);
     }
     let initiator = parse_request(request.payload)?;
-    let id = LinkId::of_request(request);
     let secret = X25519Secret::generate().map_err(LinkError::from)?;
+    answer(
+        keys,
+        LinkId::of_request(request),
+        &initiator,
+        secret,
+        now_us,
+    )
+}
+
+/// The responder's link and proof for a checked request. Only tests choose
+/// the secret.
+fn answer(
+    keys: &IdentityKeys,
+    id: LinkId,
+    initiator: &X25519Public,
+    secret: X25519Secret,
+    now_us: u64,
+) -> Result<(Link, LinkPacket), LinkError> {
     let shared = secret
-        .diffie_hellman(&initiator)
+        .diffie_hellman(initiator)
         .map_err(|_| LinkError::InvalidKey)?;
     let key = secret.public_key();
     let signer = keys.ed25519();
@@ -226,8 +272,8 @@ fn link_key(shared: &SharedKey, id: LinkId) -> Result<TokenKey, LinkError> {
 }
 
 /// The RTT packet's plaintext (*observe*): the round trip in seconds as a
-/// MessagePack 64-bit float. Times beyond `u32::MAX` microseconds, over an
-/// hour, are sent as that.
+/// MessagePack 64-bit float. Times beyond `u32::MAX` microseconds, about 71
+/// minutes, are sent as that.
 fn rtt_plaintext(rtt_us: u64) -> Vec<u8> {
     let micros = u32::try_from(rtt_us).unwrap_or(u32::MAX);
     let seconds = f64::from(micros) / 1_000_000.0;
@@ -239,7 +285,32 @@ fn rtt_plaintext(rtt_us: u64) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::rtt_plaintext;
+    use ami_crypto::{Ed25519Secret, TokenKey, X25519Secret, decrypt_token};
+    use ami_types::Destination;
+    use ami_wire::IdentityKeys;
+
+    use super::{PendingLink, answer, parse_request, rtt_plaintext};
+
+    fn secret(byte: u8) -> X25519Secret {
+        X25519Secret::from_bytes([byte; 32])
+    }
+
+    #[test]
+    fn the_link_key_is_hkdf_over_the_fresh_keys_salted_with_the_link_id() {
+        let identity = IdentityKeys::from_secrets(secret(1), Ed25519Secret::from_bytes(&[2; 32]));
+        let signing = Ed25519Secret::from_bytes(&[5; 32]).public_key();
+        let destination = Destination::from_bytes([6; 16]);
+        let mut pending =
+            PendingLink::with_keys(secret(3), &signing, destination, &identity.public(), 0);
+        let initiator = parse_request(pending.request().payload).unwrap();
+        let id = pending.link_id();
+        let (_, proof) = answer(&identity, id, &initiator, secret(4), 0).unwrap();
+        let (_, rtt) = pending.accept_proof(&proof.packet(), 1_500_000).unwrap();
+        let shared = secret(3).diffie_hellman(&secret(4).public_key()).unwrap();
+        let key = TokenKey::derive(shared.as_bytes(), Some(id.as_bytes()), &[]).unwrap();
+        let plaintext = decrypt_token(&key, rtt.packet().payload).unwrap();
+        assert_eq!(plaintext, rtt_plaintext(1_500_000));
+    }
 
     fn float(bytes: &[u8]) -> f64 {
         assert_eq!(bytes.len(), 9);

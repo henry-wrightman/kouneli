@@ -28,7 +28,7 @@ fn initiate(keys: &IdentityKeys) -> PendingLink {
 /// Runs the whole handshake: request at 1 000 µs, proof at 1 500, RTT
 /// received by the initiator at 2 000 and by the responder at 2 600.
 fn handshake(keys: &IdentityKeys) -> (Link, Link) {
-    let pending = initiate(keys);
+    let mut pending = initiate(keys);
     let (mut responder, proof) = respond(keys, dest(), &pending.request(), 1_500).unwrap();
     let (initiator, rtt) = pending.accept_proof(&proof.packet(), 2_000).unwrap();
     responder.accept_rtt(&rtt.packet(), 2_600).unwrap();
@@ -153,7 +153,7 @@ fn round_trip_times_are_measured_on_both_sides() {
 #[test]
 fn a_clock_running_backwards_gives_a_zero_rtt() {
     let keys = keys();
-    let pending = initiate(&keys);
+    let mut pending = initiate(&keys);
     let (mut responder, proof) = respond(&keys, dest(), &pending.request(), 5_000).unwrap();
     let (initiator, rtt) = pending.accept_proof(&proof.packet(), 10).unwrap();
     responder.accept_rtt(&rtt.packet(), 20).unwrap();
@@ -164,7 +164,7 @@ fn a_clock_running_backwards_gives_a_zero_rtt() {
 #[test]
 fn the_rtt_packet_is_sealed_on_the_link() {
     let keys = keys();
-    let pending = initiate(&keys);
+    let mut pending = initiate(&keys);
     let (_, proof) = respond(&keys, dest(), &pending.request(), 0).unwrap();
     let (_, rtt) = pending.accept_proof(&proof.packet(), 0).unwrap();
     let packet = rtt.packet();
@@ -179,7 +179,7 @@ fn the_rtt_packet_is_sealed_on_the_link() {
 #[test]
 fn a_proof_from_another_identity_is_rejected() {
     let keys = keys();
-    let pending = initiate(&keys);
+    let mut pending = initiate(&keys);
     let (_, forged) = respond(&self::keys(), dest(), &pending.request(), 0).unwrap();
     assert_eq!(
         pending.accept_proof(&forged.packet(), 0).err(),
@@ -190,7 +190,7 @@ fn a_proof_from_another_identity_is_rejected() {
 #[test]
 fn a_changed_proof_bit_is_rejected_and_the_link_still_opens() {
     let keys = keys();
-    let pending = initiate(&keys);
+    let mut pending = initiate(&keys);
     let (_, proof) = respond(&keys, dest(), &pending.request(), 0).unwrap();
     let original = proof.packet();
     for i in 0..LINK_PROOF_LEN {
@@ -208,9 +208,24 @@ fn a_changed_proof_bit_is_rejected_and_the_link_still_opens() {
 }
 
 #[test]
+fn a_second_proof_is_refused_once_one_is_accepted() {
+    let keys = keys();
+    let mut pending = initiate(&keys);
+    let (_, first) = respond(&keys, dest(), &pending.request(), 0).unwrap();
+    let (_, replayed) = respond(&keys, dest(), &pending.request(), 0).unwrap();
+    assert!(pending.accept_proof(&first.packet(), 0).is_ok());
+    for proof in [&first, &replayed] {
+        assert_eq!(
+            pending.accept_proof(&proof.packet(), 0).err(),
+            Some(LinkError::Malformed)
+        );
+    }
+}
+
+#[test]
 fn proofs_must_fit_the_link_exactly() {
     let keys = keys();
-    let pending = initiate(&keys);
+    let mut pending = initiate(&keys);
     let (_, proof) = respond(&keys, dest(), &pending.request(), 0).unwrap();
     let good = proof.packet();
     let mut longer = good.payload.to_vec();
@@ -245,7 +260,7 @@ fn proofs_must_fit_the_link_exactly() {
 #[test]
 fn a_non_canonical_responder_key_is_rejected() {
     let keys = keys();
-    let pending = initiate(&keys);
+    let mut pending = initiate(&keys);
     let mut key = X25519Secret::generate().unwrap().public_key().to_bytes();
     key[31] |= 0x80;
     let payload = proof_with_key(&keys, &pending, key);
@@ -260,7 +275,7 @@ fn a_non_canonical_responder_key_is_rejected() {
 #[test]
 fn a_low_order_responder_key_is_rejected() {
     let keys = keys();
-    let pending = initiate(&keys);
+    let mut pending = initiate(&keys);
     let payload = proof_with_key(&keys, &pending, [0; 32]);
     let (_, proof) = respond(&keys, dest(), &pending.request(), 0).unwrap();
     let packet = with_payload(&proof.packet(), &payload);
@@ -273,7 +288,7 @@ fn a_low_order_responder_key_is_rejected() {
 #[test]
 fn a_correctly_signed_hand_made_proof_is_accepted() {
     let keys = keys();
-    let pending = initiate(&keys);
+    let mut pending = initiate(&keys);
     let key = X25519Secret::generate().unwrap().public_key().to_bytes();
     let payload = proof_with_key(&keys, &pending, key);
     let (_, proof) = respond(&keys, dest(), &pending.request(), 0).unwrap();
