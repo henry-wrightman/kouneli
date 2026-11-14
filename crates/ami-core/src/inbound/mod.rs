@@ -137,12 +137,6 @@ impl Inboxes {
         self.shared.lock().bytes
     }
 
-    /// Whether the node has closed.
-    #[must_use]
-    pub fn is_closed(&self) -> bool {
-        self.shared.lock().closed
-    }
-
     /// Closes every stream: nothing more is delivered, and `recv` returns
     /// what is queued, then `None`.
     pub fn close(&self) {

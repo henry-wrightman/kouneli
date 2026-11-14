@@ -279,3 +279,19 @@ fn the_futures_are_send() {
     is_send(&stream.recv());
     is_send(&stream);
 }
+
+#[test]
+fn res_1_an_exact_fit_evicts_nothing() {
+    let inboxes = Inboxes::new(InboundConfig::new(2, 16));
+    let stream = inboxes.stream(dest(1), &aspect("t.exact"));
+    inboxes.deliver(&dest(1), None, Priority::Bulk, &msg(1));
+    inboxes.deliver(&dest(1), None, Priority::Bulk, &msg(2));
+    assert_eq!((stream.len(), stream.dropped()), (2, 0));
+    assert!(!stream.is_empty());
+    let whole = Inboxes::new(InboundConfig::new(2, 16));
+    let one = whole.stream(dest(1), &aspect("t.whole"));
+    whole.deliver(&dest(1), None, Priority::Bulk, &[7; 16]);
+    assert_eq!((one.len(), one.dropped()), (1, 0));
+    whole.deliver(&dest(1), None, Priority::Bulk, &[8; 17]);
+    assert_eq!((one.len(), one.dropped()), (1, 1));
+}

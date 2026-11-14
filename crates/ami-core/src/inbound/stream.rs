@@ -58,24 +58,22 @@ impl Stream {
         true
     }
 
-    /// Whether evicting messages no higher than `class`, lowest and oldest
-    /// first, can fit one more of `len` bytes.
+    /// Whether evicting every message no higher than `class` would fit one
+    /// more of `len` bytes. Evicting more only ever helps, so if this holds,
+    /// evicting lowest and oldest first stops as soon as there is room.
     fn can_make_room(&self, class: Priority, len: usize, room: usize) -> bool {
-        if len > room || self.capacity == 0 {
-            return false;
-        }
-        let mut count = self.len();
-        let mut bytes = self.bytes;
-        for queue in self.evictable(class) {
-            for message in queue {
-                if count < self.capacity && bytes.saturating_add(len) <= room {
-                    return true;
-                }
-                count = count.saturating_sub(1);
-                bytes = bytes.saturating_sub(message.payload.len());
-            }
-        }
-        count < self.capacity && bytes.saturating_add(len) <= room
+        let (count, bytes) =
+            self.evictable(class)
+                .flatten()
+                .fold((0_usize, 0_usize), |(count, bytes), message| {
+                    (
+                        count.saturating_add(1),
+                        bytes.saturating_add(message.payload.len()),
+                    )
+                });
+        let left = self.len().saturating_sub(count);
+        let held = self.bytes.saturating_sub(bytes);
+        left < self.capacity && held.saturating_add(len) <= room
     }
 
     /// The queues of `class` and lower, lowest first.

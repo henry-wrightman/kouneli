@@ -6,6 +6,7 @@ use std::pin::pin;
 use std::sync::Arc;
 use std::task::{Context, Poll, Wake, Waker};
 use std::thread::{self, Thread};
+use std::time::{Duration, Instant};
 
 struct Unpark(Thread);
 
@@ -15,15 +16,19 @@ impl Wake for Unpark {
     }
 }
 
-/// Runs `future` to completion on this thread.
+/// Runs `future` to completion on this thread, failing the test if it
+/// takes more than five seconds.
 pub fn block_on<F: Future>(future: F) -> F::Output {
     let mut future = pin!(future);
     let waker = Waker::from(Arc::new(Unpark(thread::current())));
     let mut context = Context::from_waker(&waker);
+    let deadline = Instant::now().checked_add(Duration::from_secs(5)).unwrap();
     loop {
         if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
             return output;
         }
-        thread::park();
+        let left = deadline.saturating_duration_since(Instant::now());
+        assert!(!left.is_zero(), "the future never finished");
+        thread::park_timeout(left);
     }
 }
