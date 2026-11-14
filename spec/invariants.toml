@@ -72,6 +72,8 @@ tests = [
     "ami-route::budgets::res_1_interfaces_past_the_limit_are_refused",
     "ami-route::rebroadcast::res_1_a_full_queue_keeps_its_relays_against_a_low_hop_flood",
     "ami-route::rebroadcast::res_1_interfaces_open_only_up_to_the_limit",
+    "ami-link::channel::res_1_early_messages_never_exceed_the_window",
+    "ami-link::channel::res_1_the_send_window_spans_sequence_numbers_not_a_count",
 ]
 
 [[invariant]]
