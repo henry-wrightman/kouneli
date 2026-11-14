@@ -1,10 +1,12 @@
-//! Name hashes and destination hashes (spec §5, ADR 0004). Both input layouts
-//! are inferred; the interop rig confirms them.
+//! Name hashes and destination hashes (spec §5, ADR 0004). The name hash
+//! length is inferred from the announce size; both hash inputs are *observe*
+//! until the interop rig confirms them.
 
 use ami_crypto::{SHA256_LEN, sha256, sha256_parts};
 use ami_types::{Aspect, Destination, IdentityHash, TRUNCATED_HASH_LEN};
 
-/// Length of a name hash in bytes (ADR 0004, inferred from the announce size).
+/// Length of a name hash in bytes (ADR 0004, inferred from the announce size;
+/// *observe*).
 pub const NAME_HASH_LEN: usize = 10;
 
 /// The hash of an application name with aspects, as announces carry it.

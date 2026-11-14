@@ -1,6 +1,9 @@
 //! Identities (spec §5): an X25519 key for encryption and an Ed25519 key for
-//! signing. Public halves travel as 64 bytes, X25519 first (ADR 0004,
-//! inferred; the interop rig confirms the order).
+//! signing. Public halves travel as 64 bytes. The 64 is stated in ADR 0004;
+//! X25519 first is *observe* until the interop rig confirms the order.
+//!
+//! The X25519 key isn't checked here: a low-order key is refused when Ami
+//! derives a shared secret from it (`ami-crypto`).
 
 use ami_crypto::{
     CryptoError, Ed25519Public, Ed25519Secret, KEY_LEN, X25519Public, X25519Secret, truncated_hash,
@@ -100,8 +103,7 @@ impl IdentityPublic {
         out
     }
 
-    /// The identity hash: the truncated hash of the 64 wire bytes (ADR 0004,
-    /// inferred).
+    /// The identity hash: the truncated hash of the 64 wire bytes (*observe*).
     #[must_use]
     pub fn hash(&self) -> IdentityHash {
         IdentityHash::from_bytes(truncated_hash(&self.to_bytes()))

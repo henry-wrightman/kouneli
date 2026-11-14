@@ -6,7 +6,7 @@
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
 
-use ami_crypto::truncated_hash;
+use ami_crypto::{Ed25519Secret, X25519Secret, truncated_hash};
 use ami_types::{Aspect, Destination, IdentityHash, limits::MTU};
 use ami_wire::{
     ANNOUNCE_MIN_LEN, Announce, AnnounceError, DestinationType, Flags, IdentityKeys, NameHash,
@@ -183,31 +183,127 @@ fn only_announce_packets_are_announces() {
 }
 
 #[test]
-fn random_payloads_never_verify_and_never_panic() {
+fn random_bound_announces_reach_the_signature_check_and_fail() {
     let mut state: u64 = 0x5eed_0000_0000_0003;
+    let mut reached_signature = 0;
     for _ in 0..2_000 {
         state ^= state.wrapping_shl(13);
         state ^= state.wrapping_shr(7);
         state ^= state.wrapping_shl(17);
-        let len = usize::try_from(state.checked_rem(300).unwrap()).unwrap();
-        let payload: Vec<u8> = (0..len)
+        let len = ANNOUNCE_MIN_LEN + usize::try_from(state.checked_rem(200).unwrap()).unwrap();
+        let mut payload: Vec<u8> = (0..len)
             .map(|i| {
                 state
                     .rotate_left(u32::try_from(i % 64).unwrap())
                     .to_le_bytes()[0]
             })
             .collect();
-        let parsed = packet(Destination::from_bytes([1; 16]), state & 1 == 1, &payload);
+        // A real signing key, so verification gets past the key check.
+        let keys = IdentityKeys::generate().unwrap();
+        payload[..64].copy_from_slice(&keys.public().to_bytes());
+        let destination = bound_destination(&payload);
+        let parsed = packet(destination, state & 1 == 1, &payload);
         if let Ok(announce) = Announce::parse(&parsed) {
-            assert!(announce.verify().is_err());
+            assert_eq!(announce.verify().err(), Some(AnnounceError::BadSignature));
+            reached_signature += 1;
         }
     }
+    assert!(reached_signature > 1_500, "{reached_signature}");
+}
+
+/// The destination an announce payload binds to: what an attacker computes.
+fn bound_destination(payload: &[u8]) -> Destination {
+    let identity = IdentityHash::from_bytes(truncated_hash(&payload[..64]));
+    let name = NameHash::from_bytes(payload[64..74].try_into().unwrap());
+    destination_hash(&name, &identity)
+}
+
+#[test]
+fn signed_fields_are_destination_keys_name_random_then_app_data() {
+    // Fixed keys and a signature built by hand, in the documented order.
+    let keys = IdentityKeys::from_secrets(
+        X25519Secret::from_bytes([1; 32]),
+        Ed25519Secret::from_bytes(&[2; 32]),
+    );
+    let public_key = keys.public().to_bytes();
+    let destination = destination_hash(&name(), &keys.public().hash());
+    let mut message = destination.as_bytes().to_vec();
+    message.extend_from_slice(&public_key);
+    message.extend_from_slice(name().as_bytes());
+    message.extend_from_slice(&RANDOM);
+    message.extend_from_slice(b"app");
+    let signature = keys.ed25519().sign(&message).to_bytes();
+    let mut payload = public_key.to_vec();
+    payload.extend_from_slice(name().as_bytes());
+    payload.extend_from_slice(&RANDOM);
+    payload.extend_from_slice(&signature);
+    payload.extend_from_slice(b"app");
+    let parsed = packet(destination, false, &payload);
+    assert!(Announce::parse(&parsed).unwrap().verify().is_ok());
+    // sign_announce produces exactly these bytes.
+    let signed = sign_announce(&keys, &name(), &RANDOM, None, b"app").unwrap();
+    assert_eq!(signed.packet().payload, payload.as_slice());
+}
+
+#[test]
+fn the_unsigned_context_flag_lets_a_ratchet_be_stripped() {
+    // Known weakness, decision register D19: moving the signature in front of
+    // the ratchet and clearing the flag gives a second valid reading.
+    let keys = keys();
+    let signed = sign_announce(&keys, &name(), &RANDOM, Some(&[5; RATCHET_LEN]), b"app").unwrap();
+    let original = signed.packet().payload;
+    let mut stripped = original[..84].to_vec();
+    stripped.extend_from_slice(&original[116..180]); // signature
+    stripped.extend_from_slice(&original[84..116]); // ratchet, now app data
+    stripped.extend_from_slice(&original[180..]);
+    let parsed = packet(signed.destination(), false, &stripped);
+    let announce = Announce::parse(&parsed).unwrap().verify().unwrap();
+    assert_eq!(announce.ratchet(), None);
+    assert_eq!(&announce.app_data()[..RATCHET_LEN], &[5; RATCHET_LEN]);
+}
+
+#[test]
+fn hand_built_packets_that_dont_fit_an_announce_are_refused() {
+    let payload = signed_bytes(&keys(), None, b"");
+    let parsed = Packet::parse(&payload, MTU).unwrap();
+    let mut group = parsed;
+    group.flags.destination_type = DestinationType::Group;
+    assert_eq!(
+        Announce::parse(&group).err(),
+        Some(AnnounceError::InvalidPacket)
+    );
+    let mut transport_without_id = parsed;
+    transport_without_id.flags.propagation = Propagation::Transport;
+    assert_eq!(
+        Announce::parse(&transport_without_id).err(),
+        Some(AnnounceError::InvalidPacket)
+    );
+}
+
+#[test]
+fn an_announce_of_the_largest_size_verifies() {
+    let keys = keys();
+    let room = ami_wire::MAX_PAYLOAD - ANNOUNCE_MIN_LEN - RATCHET_LEN;
+    let bytes = signed_bytes(&keys, Some([5; RATCHET_LEN]), &vec![7; room]);
+    let announce = verify(&bytes).unwrap();
+    assert_eq!(announce.app_data().len(), room);
+}
+
+#[test]
+fn the_context_byte_is_reported_but_not_signed() {
+    let keys = keys();
+    let signed = sign_announce(&keys, &name(), &RANDOM, None, b"").unwrap();
+    let mut other = signed.packet();
+    other.context = 0x42;
+    let bytes = other.encode(MTU).unwrap();
+    assert_eq!(verify(&bytes).unwrap().context(), 0x42);
 }
 
 #[test]
 fn errors_have_distinct_messages() {
     let errors = [
         (AnnounceError::NotAnnounce, "not an announce"),
+        (AnnounceError::InvalidPacket, "flags don't fit"),
         (AnnounceError::Truncated, "too short"),
         (AnnounceError::TooLarge, "too large"),
         (AnnounceError::DestinationMismatch, "doesn't match"),

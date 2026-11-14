@@ -47,6 +47,7 @@ dependencies = [
 name = "ami-wire-fuzz"
 version = "0.0.0"
 dependencies = [
+ "ami-crypto",
  "ami-types",
  "ami-wire",
  "libfuzzer-sys",

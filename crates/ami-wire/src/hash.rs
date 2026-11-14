@@ -1,9 +1,9 @@
-//! Packet hashes (spec §8): SHA-256 over the parts of a packet that relays
-//! never change, so every node computes the same hash for it. That is the
-//! destination and packet type bits of the flags byte, the destination, the
-//! context and the payload; not hops, the transport ID, propagation, the
-//! header type or the context flag (ADR 0004, inferred; the interop rig
-//! confirms it).
+//! Packet hashes (spec §8): SHA-256 over the destination and packet type bits
+//! of the flags byte, the destination, the context byte and the payload.
+//! Hops, the transport ID, the header type and propagation are left out
+//! because relays change them, so every node computes the same hash for one
+//! packet. The context flag is left out too. These inputs are *observe*: ADR
+//! 0004 doesn't record them, and the interop rig must confirm them.
 
 use ami_crypto::{SHA256_LEN, sha256_parts};
 

@@ -2,11 +2,20 @@
 //! the signing key, then the signature, and only then hands out a
 //! [`VerifiedAnnounce`], the one type routing accepts (invariant ROUTE-1).
 //!
-//! Payload layout (ADR 0004, inferred; the interop rig confirms it): public
-//! keys (64), name hash (10), random hash (10), a ratchet key (32) when the
-//! context flag is set, the signature (64), then app data. The signature covers
-//! the destination and every payload field except itself, in that order.
-//! Hops and the transport ID are not signed.
+//! Payload layout, *observe*: public keys (64), name hash (10), random hash
+//! (10), a ratchet key (32) when the context flag is set, the signature (64),
+//! then app data. The signature covers the destination and every payload field
+//! except itself, in that order. ADR 0004 records the field sizes from the
+//! reference's public descriptions; this order and the signed input are Ami's
+//! working assumption until the interop rig observes them. Hops, the transport
+//! ID and the context byte are not signed.
+//!
+//! **Known weakness (decision register D19).** The context flag isn't signed,
+//! and the signed bytes are the same whether 32 bytes count as a ratchet or as
+//! the start of the app data. So one signature verifies two readings: an
+//! attacker can strip a ratchet (its bytes then lead the app data) or promote
+//! the first 32 bytes of app data to a ratchet. Ami doesn't encrypt to ratchets
+//! yet, and applications must not rely on where app data starts.
 
 use core::fmt;
 
@@ -33,6 +42,7 @@ pub struct Announce<'a> {
     destination: Destination,
     hops: u8,
     transport_id: Option<TransportId>,
+    context: u8,
     public_key: &'a [u8; PUBLIC_KEY_LEN],
     name_hash: &'a [u8; NAME_HASH_LEN],
     random_hash: &'a [u8; RANDOM_HASH_LEN],
@@ -64,6 +74,9 @@ pub struct SignedAnnounce {
 pub enum AnnounceError {
     /// The packet isn't an announce.
     NotAnnounce,
+    /// The packet's flags don't fit an announce: it must go to a single
+    /// destination, with a transport ID exactly when propagation is transport.
+    InvalidPacket,
     /// The payload ends before the fields do.
     Truncated,
     /// The announce wouldn't fit in a packet.
@@ -82,10 +95,17 @@ impl<'a> Announce<'a> {
     ///
     /// # Errors
     ///
-    /// [`AnnounceError::NotAnnounce`] or [`AnnounceError::Truncated`].
+    /// [`AnnounceError::NotAnnounce`], [`AnnounceError::InvalidPacket`] or
+    /// [`AnnounceError::Truncated`].
     pub fn parse(packet: &Packet<'a>) -> Result<Self, AnnounceError> {
         if packet.flags.packet_type != PacketType::Announce {
             return Err(AnnounceError::NotAnnounce);
+        }
+        // Checked here too: a `Packet` can be built by hand, not only parsed.
+        if packet.flags.destination_type != DestinationType::Single
+            || !packet.flags.is_valid_with(packet.transport_id.is_some())
+        {
+            return Err(AnnounceError::InvalidPacket);
         }
         let short = AnnounceError::Truncated;
         let (public_key, rest) = packet.payload.split_first_chunk().ok_or(short)?;
@@ -102,6 +122,7 @@ impl<'a> Announce<'a> {
             destination: packet.destination,
             hops: packet.hops,
             transport_id: packet.transport_id,
+            context: packet.context,
             public_key,
             name_hash,
             random_hash,
@@ -182,7 +203,8 @@ impl VerifiedAnnounce<'_> {
         self.fields.ratchet.copied()
     }
 
-    /// The application's data.
+    /// The application's data. Its start isn't authenticated: see the known
+    /// weakness in the module docs.
     #[must_use]
     pub const fn app_data(&self) -> &[u8] {
         self.fields.app_data
@@ -198,6 +220,13 @@ impl VerifiedAnnounce<'_> {
     #[must_use]
     pub const fn transport_id(&self) -> Option<TransportId> {
         self.fields.transport_id
+    }
+
+    /// The packet's context byte. Not signed, so it can differ between copies
+    /// of one announce; deduplicate on destination and random hash instead.
+    #[must_use]
+    pub const fn context(&self) -> u8 {
+        self.fields.context
     }
 }
 
@@ -295,6 +324,7 @@ impl fmt::Display for AnnounceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::NotAnnounce => "packet is not an announce",
+            Self::InvalidPacket => "packet flags don't fit an announce",
             Self::Truncated => "announce is too short",
             Self::TooLarge => "announce is too large for a packet",
             Self::DestinationMismatch => "announce destination doesn't match its keys and name",
