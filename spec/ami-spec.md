@@ -64,7 +64,7 @@ Status: draft for Phase 0. Values marked *provisional* must be confirmed by meas
 | `ami-core` | Public API, wiring, backend trait | all of the above | 1,500 |
 | `ami-sim` | Deterministic link simulator, dev-only | all | 3,000 |
 | `ami-ffi` | UniFFI (Kotlin, Swift) and WASM bindings | core | 1,000 |
-| `amid` | Daemon and command-line interface | core | 1,000 |
+| `amid` | Daemon and command-line interface | core, iface | 1,000 |
 
 ## 4. Compatibility and backends
 
