@@ -19,7 +19,6 @@ name = "ami-core"
 version = "0.0.0"
 dependencies = [
  "ami-crypto",
- "ami-iface",
  "ami-link",
  "ami-route",
  "ami-types",

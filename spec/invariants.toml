@@ -76,6 +76,7 @@ tests = [
     "ami-link::channel::res_1_the_send_window_spans_sequence_numbers_not_a_count",
     "ami-link::table::res_1_the_table_never_exceeds_its_capacity",
     "ami-transfer::reassembly::res_1_reassembly_never_holds_more_than_its_limits",
+    "ami-iface::framing::res_1_the_decoder_never_holds_more_than_one_packet",
 ]
 
 [[invariant]]
