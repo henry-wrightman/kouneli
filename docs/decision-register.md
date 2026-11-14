@@ -314,8 +314,25 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Interop with a reference peer's raw link packets.** They are refused. If the interop suite needs them, they get their own context handling.
   - **Signing cost.** A replay of a message within a window of the next expected one costs a signature and a proof packet. Older replays cost a decryption only. `ami-core` rate-limits link packets per interface (D23).
   - **Adaptive windows and loss figures.** The window is fixed, and loss for `link_quality` (D14) is counted by `ami-core` from retries.
-- **Not yet:** keepalives, closing a link and the link table, which come next.
+- **Not yet:** keepalives, closing a link and the link table (D25).
 - **Revisit when:** the interop rig exchanges channel messages with the reference, or the simulator shows the window or timeouts hurt LoRa links.
+
+### D25. The link table
+
+- **Choice:**
+  - **One table, no I/O.** `LinkTable` holds every link a node has, open or opening, keyed by link ID. Callers hand it link packets and the time, and send what it returns. It reports links opening, messages arriving and links closing as events.
+  - **Size.** At most 1,024 entries (D8). At most a quarter of them may be handshakes that peers started and that haven't finished, so a flood of requests can't crowd out open links. A full table refuses new links (`TableFull`) and never evicts an open one.
+  - **Replayed requests.** A request for a link ID the table already holds is refused before any key work. If that link is still waiting for its RTT packet, the stored proof is sent again instead, in case the first was lost.
+  - **Lost RTT packets.** The initiator sends the RTT packet again on the channel's retry wait (D24) until an authenticated packet arrives from the responder.
+  - **Handshake timeout.** A handshake that hasn't finished 60 seconds after it started is dropped (*provisional*).
+  - **Keepalives.** After 360 seconds without an authenticated packet from the peer, the initiator sends a keepalive and the responder answers it (*observe*). Only the initiator asks and only the responder answers, so a keepalive reflected back to its sender is refused. A link with nothing authenticated from the peer for 720 seconds is closed (*observe*).
+  - **Encrypted keepalives.** The reference appears to send keepalives in the clear. Ami seals them, so a forged keepalive can't hold a dead link open. The plaintext is one byte, 0xFF to ask and 0xFE to answer, in context 0xFA (*observe*). If the rig shows the reference won't accept sealed keepalives, the answer is still never to count an unauthenticated packet as activity.
+  - **Closing.** A close packet seals the link ID in context 0xFC (*observe*). A received one closes the link only if it decrypts to that link's own ID. A link whose message runs out of tries is closed, and a close packet is sent.
+  - **Activity.** Only packets that authenticate count: messages and RTT packets that decrypt, acknowledgements whose signature checks, and keepalives that decrypt and have the right byte.
+- **What it doesn't give:**
+  - **Who the initiator is.** Inbound links are known by ID only, until links can identify their initiator.
+  - **Fair shares between peers.** One peer may hold many links. Per-identity limits need the initiator's identity.
+- **Revisit when:** the interop rig keeps a link open and closes it with the reference, or field data shows the timeouts hurt LoRa links.
 
 ## Deferred past the MVP
 

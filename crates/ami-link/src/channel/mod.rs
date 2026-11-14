@@ -80,6 +80,10 @@ struct Outstanding {
 }
 
 impl Channel {
+    pub(crate) const fn role(&self) -> Role {
+        self.role
+    }
+
     pub(crate) const fn new(role: Role) -> Self {
         Self {
             role,
@@ -218,16 +222,20 @@ impl Channel {
 }
 
 impl Outstanding {
-    /// When to send again: two and a half round trips, at least half a
-    /// second, doubling with each try, at most a minute.
+    /// When to send again (see [`retry_wait`]).
     fn deadline(&self, rtt_us: u64) -> u64 {
-        let base = (rtt_us.saturating_mul(5) / 2).max(RETRY_MIN_US);
-        let doublings = u32::from(self.tries.saturating_sub(1));
-        let wait = base
-            .saturating_mul(2_u64.saturating_pow(doublings))
-            .min(RETRY_MAX_US);
-        self.last_sent_us.saturating_add(wait)
+        self.last_sent_us
+            .saturating_add(retry_wait(rtt_us, self.tries))
     }
+}
+
+/// How long to wait after the `tries`th transmission: two and a half round
+/// trips, at least half a second, doubling with each try, at most a minute.
+pub(crate) fn retry_wait(rtt_us: u64, tries: u8) -> u64 {
+    let base = (rtt_us.saturating_mul(5) / 2).max(RETRY_MIN_US);
+    let doublings = u32::from(tries.saturating_sub(1));
+    base.saturating_mul(2_u64.saturating_pow(doublings))
+        .min(RETRY_MAX_US)
 }
 
 /// Seals `plaintext` into a data packet on link `id`.

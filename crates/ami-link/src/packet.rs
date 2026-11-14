@@ -16,7 +16,7 @@ pub const CONTEXT_LINK_RTT: u8 = 0xFE;
 pub(crate) const CONTEXT_NONE: u8 = 0;
 
 /// Names a link. Packets on the link are addressed to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LinkId([u8; TRUNCATED_HASH_LEN]);
 
 impl LinkId {
@@ -30,6 +30,11 @@ impl LinkId {
             *to = *from;
         }
         Self(id)
+    }
+
+    /// The link a packet addressed to `destination` would be on.
+    pub(crate) const fn from_destination(destination: Destination) -> Self {
+        Self(*destination.as_bytes())
     }
 
     /// The ID's bytes.

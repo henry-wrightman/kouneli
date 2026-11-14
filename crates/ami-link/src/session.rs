@@ -239,6 +239,11 @@ impl Link {
     }
 
     /// Seals the RTT packet and remembers its token.
+    /// Seals `plaintext` on the link in `context`.
+    pub(crate) fn seal_in(&self, context: u8, plaintext: &[u8]) -> Result<LinkPacket, LinkError> {
+        seal_packet(&self.keys.token, self.id, context, plaintext)
+    }
+
     pub(crate) fn seal_rtt(&mut self, plaintext: &[u8]) -> Result<LinkPacket, LinkError> {
         let packet = seal_packet(&self.keys.token, self.id, CONTEXT_LINK_RTT, plaintext)?;
         self.remember_rtt(packet.packet().payload);
@@ -253,7 +258,12 @@ impl Link {
         payload.last_chunk::<SHA256_LEN>() == self.rtt_mac.as_ref()
     }
 
-    fn is_data_for_link(&self, packet: &Packet<'_>, context: u8) -> bool {
+    /// Whether this end opened the link.
+    pub(crate) const fn is_initiator(&self) -> bool {
+        matches!(self.channel.role(), Role::Initiator)
+    }
+
+    pub(crate) fn is_data_for_link(&self, packet: &Packet<'_>, context: u8) -> bool {
         is_addressed(
             packet,
             PacketType::Data,
@@ -263,7 +273,7 @@ impl Link {
         )
     }
 
-    fn decrypt(&self, payload: &[u8]) -> Result<Vec<u8>, LinkError> {
+    pub(crate) fn decrypt(&self, payload: &[u8]) -> Result<Vec<u8>, LinkError> {
         if !is_token_shape(payload.len(), 0) {
             return Err(LinkError::Decrypt);
         }

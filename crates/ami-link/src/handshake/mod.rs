@@ -111,6 +111,17 @@ impl PendingLink {
         request_packet(self.destination, &self.request)
     }
 
+    /// The request as a packet to keep and send.
+    pub(crate) fn request_packet(&self) -> LinkPacket {
+        LinkPacket::new(
+            PacketType::LinkRequest,
+            DestinationType::Single,
+            self.destination,
+            CONTEXT_NONE,
+            self.request.clone(),
+        )
+    }
+
     /// The ID of the link this request opens.
     #[must_use]
     pub const fn link_id(&self) -> LinkId {
@@ -323,7 +334,7 @@ fn link_key(shared: &SharedKey, id: LinkId) -> Result<TokenKey, LinkError> {
 /// The RTT packet's plaintext (*observe*): the round trip in seconds as a
 /// MessagePack 64-bit float. Times beyond `u32::MAX` microseconds, about 71
 /// minutes, are sent as that.
-fn rtt_plaintext(rtt_us: u64) -> Vec<u8> {
+pub(crate) fn rtt_plaintext(rtt_us: u64) -> Vec<u8> {
     let micros = u32::try_from(rtt_us).unwrap_or(u32::MAX);
     let seconds = f64::from(micros) / 1_000_000.0;
     let mut plaintext = Vec::with_capacity(9);
