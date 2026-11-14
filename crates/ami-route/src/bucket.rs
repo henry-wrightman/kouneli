@@ -68,9 +68,9 @@ impl TokenBucket {
     }
 
     fn refill(&mut self, rate: &Rate, now: Millis) {
-        let elapsed = match now.0.checked_sub(self.last.0) {
-            Some(elapsed) if elapsed > 0 => elapsed,
-            _ => return,
+        // Zero elapsed time earns nothing below, so it needs no special case.
+        let Some(elapsed) = now.0.checked_sub(self.last.0) else {
+            return;
         };
         self.last = now;
         let per_period = u128::from(rate.count).saturating_mul(u128::from(MILLI));
