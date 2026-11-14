@@ -3,5 +3,5 @@ expect = "nothing may depend on xtask"
 
 [[replace]]
 file = "crates/ami-core/Cargo.toml"
-from = "ami-iface.workspace = true\n"
-to = "ami-iface.workspace = true\nxtask = { path = \"../../xtask\" }\n"
+from = "ami-link.workspace = true\n"
+to = "ami-link.workspace = true\nxtask = { path = \"../../xtask\" }\n"
