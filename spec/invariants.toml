@@ -62,7 +62,14 @@ tests = [
 [[invariant]]
 id = "ROUTE-1"
 text = "An announce that has not passed destination-binding and signature verification never creates or changes state kept per destination or identity: path tables, announce caches, known public keys or rate limits. A valid announce is accepted."
-tests = []
+tests = [
+    "ami-wire::announce::route_1_a_valid_announce_is_accepted",
+    "ami-wire::announce::route_1_a_valid_announce_with_a_ratchet_is_accepted",
+    "ami-wire::announce::route_1_an_announce_for_another_destination_is_rejected",
+    "ami-wire::announce::route_1_changing_any_signed_field_is_rejected",
+    "ami-wire::announce::route_1_hops_and_transport_id_are_not_signed",
+    "ami-wire::announce::route_1_a_correctly_bound_weak_key_is_rejected",
+]
 
 [[invariant]]
 id = "PRIO-1"
