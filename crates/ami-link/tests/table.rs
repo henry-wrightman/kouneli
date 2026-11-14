@@ -29,6 +29,7 @@ fn a_link_opens_and_carries_messages_both_ways() {
     exchange(&mut p.a, &mut p.b, id, b"hello", 3_000);
     exchange(&mut p.b, &mut p.a, id, b"hi", 4_000);
     assert_eq!(p.a.len(), 1);
+    assert!(!p.a.is_empty());
     // The handshake measured 2 000 µs; the acknowledgement came back at once.
     assert_eq!(p.b.link(id).unwrap().rtt_us(), Some(1_750));
 }
