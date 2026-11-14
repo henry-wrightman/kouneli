@@ -15,6 +15,11 @@ pub const PLAIN_MDU: usize = 464;
 /// Links carry more (ADR 0004).
 pub const ENCRYPTED_MDU: usize = 383;
 
+/// Largest plaintext in one packet on an open link, in bytes: the most whose
+/// token fits a plain payload (a 16-byte IV, whole padded blocks and a 32-byte
+/// MAC). ADR 0004 infers about 415; the interop rig confirms it (*observe*).
+pub const LINK_MDU: usize = 415;
+
 /// Most hops a path may have (spec §8).
 pub const MAX_HOPS: u8 = 128;
 
@@ -74,5 +79,6 @@ pub const TRANSFER_TOTAL_BYTES_MAX: usize = 33_554_432;
 
 // Checked when the crate builds, so a bad edit can't compile.
 const _: () = assert!(ENCRYPTED_MDU < PLAIN_MDU && PLAIN_MDU < MTU);
+const _: () = assert!(ENCRYPTED_MDU < LINK_MDU && LINK_MDU < PLAIN_MDU);
 const _: () = assert!(TRANSFERS_PER_PEER_MAX <= TRANSFERS_TOTAL_MAX);
 const _: () = assert!(TRANSFER_BYTES_MAX <= TRANSFER_TOTAL_BYTES_MAX);

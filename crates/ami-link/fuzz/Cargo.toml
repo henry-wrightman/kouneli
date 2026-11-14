@@ -19,6 +19,7 @@ libfuzzer-sys = "0.4"
 ami-link = { path = ".." }
 ami-wire = { path = "../../ami-wire" }
 ami-crypto = { path = "../../ami-crypto" }
+ami-types = { path = "../../ami-types" }
 
 [workspace]
 members = ["."]
@@ -33,6 +34,27 @@ bench = false
 [[bin]]
 name = "proof"
 path = "fuzz_targets/proof.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "link_request"
+path = "fuzz_targets/link_request.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "link_proof"
+path = "fuzz_targets/link_proof.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "link_data"
+path = "fuzz_targets/link_data.rs"
 test = false
 doc = false
 bench = false

@@ -22,16 +22,14 @@ use ami_crypto::{
     decrypt_token,
 };
 use ami_types::IdentityHash;
-use ami_types::limits::{ENCRYPTED_MDU, PLAIN_MDU};
+use ami_types::limits::ENCRYPTED_MDU;
 use ami_wire::{IdentityKeys, IdentityPublic};
 
 use crate::LinkError;
+use crate::shape::is_token_shape;
 
 /// The smallest sealed payload: an ephemeral key and an empty token.
 pub const SINGLE_OVERHEAD_MIN: usize = KEY_LEN + TOKEN_OVERHEAD_MIN;
-
-/// AES block size: a token's ciphertext is a whole number of these.
-const BLOCK_LEN: usize = 16;
 
 /// A payload sealed for one recipient. Only [`seal_single`] makes one, so a
 /// value of this type is never plaintext (invariant CRYPTO-1).
@@ -85,7 +83,7 @@ pub fn seal_single(
 ///
 /// [`LinkError::Decrypt`] for any failure.
 pub fn open_single(keys: &IdentityKeys, payload: &[u8]) -> Result<Vec<u8>, LinkError> {
-    if !has_sealed_shape(payload.len()) {
+    if !is_token_shape(payload.len(), KEY_LEN) {
         return Err(LinkError::Decrypt);
     }
     let (ephemeral, token) = payload
@@ -101,19 +99,6 @@ pub fn open_single(keys: &IdentityKeys, payload: &[u8]) -> Result<Vec<u8>, LinkE
         .map_err(|_| LinkError::Decrypt)?;
     let key = token_key(&shared, &keys.public().hash()).map_err(|_| LinkError::Decrypt)?;
     decrypt_token(&key, token).map_err(|_| LinkError::Decrypt)
-}
-
-/// Whether a payload of `len` bytes could be a sealed packet: within the
-/// plain payload limit, at least the minimum, and a whole number of blocks
-/// after the ephemeral key and the token's fixed parts.
-fn has_sealed_shape(len: usize) -> bool {
-    if !(SINGLE_OVERHEAD_MIN..=PLAIN_MDU).contains(&len) {
-        return false;
-    }
-    let fixed = SINGLE_OVERHEAD_MIN.saturating_sub(BLOCK_LEN);
-    len.checked_sub(fixed)
-        .and_then(|ciphertext| ciphertext.checked_rem(BLOCK_LEN))
-        == Some(0)
 }
 
 fn token_key(shared: &SharedKey, recipient: &IdentityHash) -> Result<TokenKey, LinkError> {

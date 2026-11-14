@@ -259,6 +259,40 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Proof packets.** How a proof is addressed on the wire comes with `ami-core`.
 - **Revisit when:** the interop rig decrypts a reference-sealed packet and checks a reference proof.
 
+### D23. The link handshake
+
+- **Choice:**
+  - **Packets.** These match ADR 0004's sizes: an 83-byte request, a 115-byte proof, and an RTT packet. The layouts, context values (0xFF for the proof, 0xFE for the RTT) and the link ID's inputs are *observe*.
+    - **Request:** the initiator's fresh X25519 key, then a fresh Ed25519 key, 64 bytes exactly.
+    - **Proof:** the destination identity's Ed25519 signature, then the responder's fresh X25519 key.
+    - **RTT:** the initiator's measured round trip, sealed on the link.
+  - **Link ID.** The request's packet hash, truncated to 16 bytes. Relays change neither, so both ends agree.
+  - **What the proof signs.** The link ID, the responder's X25519 key and the identity's Ed25519 key: 80 bytes. ADR 0004 states the first two; adding the signer's key is *observe*. No other Ami signature covers 80 bytes (delivery proofs sign 32, announces at least 100), so one can't stand in for another.
+  - **Key.** HKDF-SHA256 over the shared secret of the two fresh X25519 keys, salted with the link ID, with empty info (*observe*). The identity key only signs, which gives forward secrecy (§9).
+  - **When a link opens.** The initiator's link opens when the proof verifies. The responder's opens only when the RTT packet decrypts, the first sign that the initiator holds the key; until then it sends and accepts nothing.
+  - **Failures don't close anything.** A forged proof or RTT packet leaves the handshake waiting, so an attacker can't cancel it with junk.
+  - **One proof per request.** Once a proof is accepted, the pending link is spent: later proofs are refused and its secret is dropped.
+  - **Lost RTT packets.** The initiator's link opens before the responder's, so the caller resends the RTT packet until something arrives from the responder. The responder accepts it once.
+  - **Replayed requests.** `respond` would answer a replayed request with a second link under the same ID and a different key. The caller refuses a request whose link ID it already holds, or resends that link's stored proof if it is still waiting.
+  - **The RTT token isn't data.** The token's MAC doesn't cover the context byte, so the RTT packet could be relabelled as data. Each end remembers the RTT packet's token and refuses it as data.
+  - **Checks before key work.** Packet type, address, context, length and key encodings come first, then the signature, then Diffie-Hellman. Keys must be canonical and not low-order.
+  - **Round-trip time.** The initiator measures from request to proof and sends it as a MessagePack 64-bit float in seconds (*observe*). The responder measures from proof to RTT packet itself and ignores the value, so it parses no float from the network.
+  - **Size.** A link packet carries at most 415 bytes of plaintext (`LINK_MDU`), the most whose token fits a plain payload. Larger is refused, never split (API-1).
+  - **No I/O.** `ami-link` takes the time in microseconds and returns packets. Tables, timers and sending belong to the caller.
+- **What it doesn't give:**
+  - **Protection against replay, relabelling and reflection of data.** The MAC covers neither the packet type nor the context byte, and both ends use one key (*observe*). So a data packet can be replayed once duplicate suppression forgets it, relabelled with another context, or reflected to its sender, where it opens. Duplicate suppression by packet hash doesn't help against relabelling, because the hash includes the context. Acknowledgements must fix this before new contexts are added: they number their packets, suppress duplicates per link by token MAC, and make each context's plaintext say what it is.
+  - **Rate limits on requests and proofs.** Each request costs the responder a key exchange and a signature. Each forged proof costs the initiator a signature check, and link IDs are visible on the air. `ami-core` must put both under the per-interface and node-wide verification limits that announces use (§8), and the link table holds at most 1,024 links (D8).
+  - **A check that the destination is the responder's,** or that the initiator's destination and identity belong together. Callers pass both from their own tables.
+  - **Initiator authentication.** The responder learns nothing about who opened the link.
+- **Not yet:**
+  - **The link table:** timeouts for pending handshakes, keepalives and closing. These come with acknowledgements on links.
+  - **The initiator's Ed25519 key** is checked and then dropped, so identifying over a link and initiator signatures come later.
+  - **Link MTU discovery.** Requests with signalling bytes are refused. If the rig finds that `rns` 1.6.0 always sends them, that comes first.
+  - **Links to a destination that charges a request cost** (ADR 0004). Those are still reached with single packets.
+  - **Relayed link proofs.** Transport nodes verify them (§8) once `ami-route` keeps a link table.
+  - **The RTT packet's size.** Ami's is 83 bytes; ADR 0004's 99 bytes suggests a longer plaintext. The rig decides.
+- **Revisit when:** the interop rig opens a link with the reference in both directions.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
