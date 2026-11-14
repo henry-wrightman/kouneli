@@ -23,6 +23,7 @@ Goal (spec §16): Ami's own Reticulum-compatible backend behind the public API i
    - identity and destination hash sizes (§5)
    - header layout and the 500-byte packet limit (§6)
    - the token format (§9)
+   - **Kizuna depends on two of these.** It caps every one-packet message at 380 bytes, assuming about 465 bytes of payload in an encrypted single packet. It also keeps votes at about 100 bytes to fit a 124-byte LoRa frame. Send Kizuna the pinned payload size, and flag anything that breaks either assumption.
 5. [ ] **Interop rig.** Run the pinned reference daemon as a separate program, never a Cargo dependency, so tests can exchange packets with it. Add a nightly CI job for it. COMPAT-1.
 6. [ ] **`ami-types`.** Identity hashes, destinations, aspects, priority classes and limits. Also the §12 types that carry no payload: `SendError`, receipts and `LinkQuality`. `ami-types` depends on nothing (§3).
 7. [ ] **`ami-crypto`.** Thin wrappers over the approved libraries:
