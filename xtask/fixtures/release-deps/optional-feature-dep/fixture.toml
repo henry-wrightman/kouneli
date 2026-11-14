@@ -1,5 +1,5 @@
 description = "A shipped crate reaches an xtask-only crate behind a feature."
-expect = "ships with test-only crate quote"
+expect = "ships with test-only crate serde_json"
 
 [append]
-"crates/ami-types/Cargo.toml" = "\n[dependencies]\nquote = { path = \"../../../stubs/quote\", optional = true }\n\n[features]\njson = [\"dep:quote\"]\n"
+"crates/ami-types/Cargo.toml" = "\n[dependencies]\nserde_json = { path = \"../../../stubs/serde_json\", optional = true }\n\n[features]\njson = [\"dep:serde_json\"]\n"

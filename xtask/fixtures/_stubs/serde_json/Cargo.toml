@@ -1,6 +1,6 @@
 # Stub crate for fixtures; stands in for third-party code.
 [package]
-name = "quote"
+name = "serde_json"
 version = "1.0.0"
 edition = "2024"
 license = "MIT"
