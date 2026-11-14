@@ -17,14 +17,17 @@ pub enum LinkError {
     },
     /// The operating system's random number generator failed.
     Random,
-    /// The recipient's encryption key can't be used: it has low order.
+    /// A peer's encryption key can't be used: it has low order.
     InvalidKey,
     /// The payload couldn't be decrypted, for whatever reason.
     Decrypt,
-    /// The bytes aren't a well-formed proof.
+    /// The bytes aren't a well-formed proof, or the packet isn't the one
+    /// this step of the link expects.
     Malformed,
     /// The proof doesn't verify for that packet and signer.
     BadProof,
+    /// The link is still waiting for its handshake to finish.
+    NotEstablished,
     /// A cryptographic step failed in a way it shouldn't, such as key
     /// derivation refusing a fixed length.
     Internal,
@@ -44,13 +47,14 @@ impl fmt::Display for LinkError {
         match self {
             Self::TooLarge { max } => write!(
                 f,
-                "plaintext is larger than {max} bytes; use a link or chunked transfer"
+                "plaintext is larger than {max} bytes; use chunked transfer"
             ),
             Self::Random => f.write_str("the random number generator failed"),
-            Self::InvalidKey => f.write_str("the recipient's encryption key is invalid"),
+            Self::InvalidKey => f.write_str("a peer's encryption key is invalid"),
             Self::Decrypt => f.write_str("could not decrypt the payload"),
-            Self::Malformed => f.write_str("malformed delivery proof"),
-            Self::BadProof => f.write_str("delivery proof doesn't verify"),
+            Self::Malformed => f.write_str("malformed proof or unexpected packet"),
+            Self::BadProof => f.write_str("proof doesn't verify"),
+            Self::NotEstablished => f.write_str("the link is not established yet"),
             Self::Internal => f.write_str("an internal cryptographic step failed"),
         }
     }
