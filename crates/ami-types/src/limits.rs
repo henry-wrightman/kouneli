@@ -79,6 +79,10 @@ pub const TRANSFERS_TOTAL_MAX: usize = 32;
 /// before anything is allocated.
 pub const TRANSFER_BYTES_MAX: usize = 8_388_608;
 
+/// Bytes held for incoming chunked transfers from one peer: 8 MiB, so no one
+/// peer can hold the whole budget (decision register D26).
+pub const TRANSFER_PEER_BYTES_MAX: usize = 8_388_608;
+
 /// Bytes held for incoming chunked transfers in all: 32 MiB.
 pub const TRANSFER_TOTAL_BYTES_MAX: usize = 33_554_432;
 
@@ -87,4 +91,5 @@ const _: () = assert!(ENCRYPTED_MDU < PLAIN_MDU && PLAIN_MDU < MTU);
 const _: () = assert!(ENCRYPTED_MDU < LINK_MDU && LINK_MDU < PLAIN_MDU);
 const _: () = assert!(CHANNEL_MDU + 6 == LINK_MDU);
 const _: () = assert!(TRANSFERS_PER_PEER_MAX <= TRANSFERS_TOTAL_MAX);
-const _: () = assert!(TRANSFER_BYTES_MAX <= TRANSFER_TOTAL_BYTES_MAX);
+const _: () = assert!(TRANSFER_BYTES_MAX <= TRANSFER_PEER_BYTES_MAX);
+const _: () = assert!(TRANSFER_PEER_BYTES_MAX <= TRANSFER_TOTAL_BYTES_MAX);

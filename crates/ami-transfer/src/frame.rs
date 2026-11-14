@@ -94,9 +94,23 @@ impl<'a> Frame<'a> {
         }
     }
 
-    /// The frame's bytes.
-    #[must_use]
-    pub fn encode(&self) -> Vec<u8> {
+    /// The frame's bytes, which always fit a channel message.
+    ///
+    /// # Errors
+    ///
+    /// [`TransferError::TooLarge`] for a message over [`MESSAGE_MDU`] bytes,
+    /// and [`TransferError::Malformed`] for a chunk that is empty or over
+    /// [`CHUNK_LEN`] bytes.
+    pub fn encode(&self) -> Result<Vec<u8>, TransferError> {
+        match self {
+            Self::Message(message) if message.len() > MESSAGE_MDU => {
+                return Err(TransferError::TooLarge { max: MESSAGE_MDU });
+            }
+            Self::Chunk { data, .. } if data.is_empty() || data.len() > CHUNK_LEN => {
+                return Err(TransferError::Malformed);
+            }
+            _ => {}
+        }
         let mut out = Vec::new();
         match self {
             Self::Message(message) => {
@@ -123,7 +137,7 @@ impl<'a> Frame<'a> {
                 out.extend_from_slice(&id.to_be_bytes());
             }
         }
-        out
+        Ok(out)
     }
 }
 
@@ -146,8 +160,5 @@ fn parse_start(id: u32, rest: &[u8]) -> Result<Frame<'_>, TransferError> {
 /// [`TransferError::TooLarge`] above [`MESSAGE_MDU`] bytes: send it as a
 /// transfer instead.
 pub fn message(bytes: &[u8]) -> Result<Vec<u8>, TransferError> {
-    if bytes.len() > MESSAGE_MDU {
-        return Err(TransferError::TooLarge { max: MESSAGE_MDU });
-    }
-    Ok(Frame::Message(bytes).encode())
+    Frame::Message(bytes).encode()
 }

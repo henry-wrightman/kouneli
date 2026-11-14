@@ -32,7 +32,7 @@ fn every_frame_round_trips_with_its_layout() {
         (Frame::Refuse { id: 7 }, vec![4, 0, 0, 0, 7]),
     ];
     for (frame, bytes) in cases {
-        assert_eq!(frame.encode(), bytes, "{frame:?}");
+        assert_eq!(frame.encode(), Ok(bytes.clone()), "{frame:?}");
         assert_eq!(Frame::parse(&bytes), Ok(frame), "{bytes:?}");
     }
 }
@@ -58,7 +58,8 @@ fn badly_formed_frames_are_refused() {
         total: 2,
         hash: [0; 32],
     }
-    .encode();
+    .encode()
+    .unwrap();
     let bad: [&[u8]; 10] = [
         &[],
         &[5],
@@ -87,6 +88,25 @@ fn a_message_frame_may_be_empty_but_never_longer_than_the_limit() {
     assert_eq!(Frame::parse(&long), Err(TransferError::Malformed));
     let chunk = [vec![2, 0, 0, 0, 1], vec![1; CHUNK_LEN + 1]].concat();
     assert_eq!(Frame::parse(&chunk), Err(TransferError::Malformed));
+}
+
+#[test]
+fn only_frames_that_fit_can_be_encoded() {
+    assert_eq!(
+        Frame::Message(&[0; MESSAGE_MDU + 1]).encode(),
+        Err(TransferError::TooLarge { max: MESSAGE_MDU })
+    );
+    for data in [&[][..], &[0; CHUNK_LEN + 1][..]] {
+        assert_eq!(
+            Frame::Chunk { id: 1, data }.encode(),
+            Err(TransferError::Malformed)
+        );
+    }
+    let largest = Frame::Chunk {
+        id: 1,
+        data: &[0; CHUNK_LEN],
+    };
+    assert_eq!(largest.encode().unwrap().len(), CHANNEL_MDU);
 }
 
 #[test]

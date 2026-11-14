@@ -1,20 +1,32 @@
 //! Reassembling transfers (decision register D8, D26).
 //!
 //! A start states the total size, and is refused before anything is
-//! allocated if it would pass a limit: the size of one transfer, the count
-//! from one peer, the count in all, or the bytes reserved in all. Memory then
-//! grows only as chunks arrive. A transfer is delivered once its bytes hash
-//! to the start's SHA-256, and dropped if no chunk comes for [`STALL_US`].
+//! allocated if it would pass a limit: the size of one transfer, the count or
+//! bytes from one peer, or the count or bytes in all. Memory then grows with
+//! the chunks, never past the stated size. A transfer is delivered once its
+//! bytes hash to the start's SHA-256, and dropped if it stalls or takes
+//! longer than its size allows.
+//!
+//! Each peer's transfer IDs must increase and are never reused, so a stale
+//! refusal can't name a newer transfer. A refusal is sent at most once per
+//! ID, and only for an ID that was started, so junk chunks earn no replies.
+
+mod partial;
 
 use std::collections::BTreeMap;
 
 use ami_crypto::{SHA256_LEN, sha256};
 
 use crate::{Frame, Refused, TransferError, TransferLimits};
+use partial::Partial;
 
 /// How long a transfer may go without a chunk before it is dropped
 /// (*provisional*).
 pub const STALL_US: u64 = 120_000_000;
+
+/// The slowest average rate a transfer may take, in bytes a second: one
+/// takes at most [`STALL_US`] plus its size at this rate (*provisional*).
+pub const MIN_RATE_BYTES_PER_S: u64 = 512;
 
 /// What a frame delivered.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,20 +48,22 @@ pub enum Delivered {
 }
 
 /// Transfers in progress from every peer. `P` names a peer: for now, the
-/// link the frames arrive on.
+/// link the frames arrive on. The caller drops a peer's state with
+/// [`Reassembly::drop_peer`] when its link closes, which bounds the peers
+/// tracked by the links the caller holds.
 #[derive(Debug)]
 pub struct Reassembly<P> {
     limits: TransferLimits,
     partial: BTreeMap<(P, u32), Partial>,
+    peers: BTreeMap<P, PeerIds>,
     reserved: usize,
 }
 
-#[derive(Debug)]
-struct Partial {
-    total: usize,
-    hash: [u8; SHA256_LEN],
-    bytes: Vec<u8>,
-    last_us: u64,
+/// The IDs a peer has used: the highest started, and the last refused.
+#[derive(Clone, Copy, Debug, Default)]
+struct PeerIds {
+    highest: Option<u32>,
+    refused: Option<u32>,
 }
 
 impl<P: Ord + Copy> Reassembly<P> {
@@ -65,6 +79,7 @@ impl<P: Ord + Copy> Reassembly<P> {
         Self {
             limits,
             partial: BTreeMap::new(),
+            peers: BTreeMap::new(),
             reserved: 0,
         }
     }
@@ -91,8 +106,8 @@ impl<P: Ord + Copy> Reassembly<P> {
     ///
     /// # Errors
     ///
-    /// [`Refused`], with the transfer it named so the caller can send
-    /// [`Refused::reply`]. A transfer the refusal names is dropped.
+    /// [`Refused`]. A transfer it names is dropped, and the caller sends
+    /// [`Refused::reply`] when there is one.
     pub fn receive(
         &mut self,
         peer: P,
@@ -105,37 +120,37 @@ impl<P: Ord + Copy> Reassembly<P> {
             Frame::Start { id, total, hash } => self.start(peer, id, total, hash, now_us),
             Frame::Chunk { id, data } => self.chunk(peer, id, data, now_us),
             Frame::Abort { id } => {
-                self.remove(peer, id);
+                self.take(peer, id);
                 Ok(None)
             }
             Frame::Refuse { id } => Ok(Some(Delivered::Refused { id })),
         }
     }
 
-    /// Drops every transfer stalled at `now_us` and returns them.
+    /// Drops every transfer that stalled or ran out of time at `now_us`, and
+    /// returns them. The caller sends the peer a [`Frame::Refuse`] for each.
     pub fn poll(&mut self, now_us: u64) -> Vec<(P, u32)> {
-        let stalled: Vec<(P, u32)> = self
+        let expired: Vec<(P, u32)> = self
             .partial
             .iter()
-            .filter(|(_, p)| now_us >= p.last_us.saturating_add(STALL_US))
+            .filter(|(_, p)| now_us >= p.deadline())
             .map(|(key, _)| *key)
             .collect();
-        for (peer, id) in &stalled {
-            self.remove(*peer, *id);
+        for &(peer, id) in &expired {
+            self.take(peer, id);
+            self.mark_refused(peer, id);
         }
-        stalled
+        expired
     }
 
-    /// When the next transfer stalls, if any is in progress.
+    /// When the next transfer stalls or runs out of time, if any is in
+    /// progress.
     #[must_use]
     pub fn next_deadline(&self) -> Option<u64> {
-        self.partial
-            .values()
-            .map(|p| p.last_us.saturating_add(STALL_US))
-            .min()
+        self.partial.values().map(Partial::deadline).min()
     }
 
-    /// Drops every transfer from `peer`, such as when its link closes.
+    /// Drops every transfer and ID from `peer`, such as when its link closes.
     pub fn drop_peer(&mut self, peer: P) {
         let ids: Vec<u32> = self
             .partial
@@ -144,8 +159,9 @@ impl<P: Ord + Copy> Reassembly<P> {
             .map(|(_, id)| *id)
             .collect();
         for id in ids {
-            self.remove(peer, id);
+            self.take(peer, id);
         }
+        self.peers.remove(&peer);
     }
 
     fn start(
@@ -156,26 +172,29 @@ impl<P: Ord + Copy> Reassembly<P> {
         hash: [u8; SHA256_LEN],
         now_us: u64,
     ) -> Result<Option<Delivered>, Refused> {
-        let refuse = |reason| Err(Refused::new(Some(id), reason));
-        if self.remove(peer, id) {
-            return refuse(TransferError::Duplicate);
-        }
-        let Ok(total) = usize::try_from(total) else {
-            return refuse(TransferError::TooLarge {
-                max: self.limits.bytes_each(),
-            });
+        let ids = self.peers.get(&peer).copied().unwrap_or_default();
+        let increases = ids.highest.is_none_or(|highest| id > highest);
+        self.peers.insert(
+            peer,
+            PeerIds {
+                highest: Some(ids.highest.map_or(id, |h| h.max(id))),
+                ..ids
+            },
+        );
+        let checked = if increases {
+            usize::try_from(total)
+                .map_err(|_| TransferError::TooLarge {
+                    max: self.limits.bytes_each(),
+                })
+                .and_then(|total| self.check_room(peer, total).map(|()| total))
+        } else {
+            self.take(peer, id);
+            Err(TransferError::Duplicate)
         };
-        if let Err(reason) = self.check_room(peer, total) {
-            return refuse(reason);
-        }
-        let partial = Partial {
-            total,
-            hash,
-            bytes: Vec::new(),
-            last_us: now_us,
-        };
+        let total = checked.map_err(|reason| self.refuse(peer, id, reason))?;
         self.reserved = self.reserved.saturating_add(total);
-        self.partial.insert((peer, id), partial);
+        self.partial
+            .insert((peer, id), Partial::new(total, hash, now_us));
         self.finish_if_complete(peer, id)
     }
 
@@ -185,11 +204,19 @@ impl<P: Ord + Copy> Reassembly<P> {
                 max: self.limits.bytes_each(),
             });
         }
-        let from_peer = self.partial.keys().filter(|(p, _)| *p == peer).count();
-        if from_peer >= self.limits.per_peer() || self.partial.len() >= self.limits.total() {
+        let (count, bytes) = self
+            .partial
+            .iter()
+            .filter(|((p, _), _)| *p == peer)
+            .fold((0_usize, 0_usize), |(n, b), (_, t)| {
+                (n.saturating_add(1), b.saturating_add(t.total))
+            });
+        if count >= self.limits.per_peer() || self.partial.len() >= self.limits.total() {
             return Err(TransferError::TooMany);
         }
-        if self.reserved.saturating_add(total) > self.limits.bytes_total() {
+        let over_peer = bytes.saturating_add(total) > self.limits.bytes_per_peer();
+        let over_all = self.reserved.saturating_add(total) > self.limits.bytes_total();
+        if over_peer || over_all {
             return Err(TransferError::NoRoom);
         }
         Ok(())
@@ -203,15 +230,12 @@ impl<P: Ord + Copy> Reassembly<P> {
         now_us: u64,
     ) -> Result<Option<Delivered>, Refused> {
         let Some(partial) = self.partial.get_mut(&(peer, id)) else {
-            return Err(Refused::new(Some(id), TransferError::Unknown));
+            return Err(self.refuse(peer, id, TransferError::Unknown));
         };
-        let room = partial.total.saturating_sub(partial.bytes.len());
-        if data.len() > room {
-            self.remove(peer, id);
-            return Err(Refused::new(Some(id), TransferError::Overrun));
+        if let Err(reason) = partial.append(data, now_us) {
+            self.take(peer, id);
+            return Err(self.refuse(peer, id, reason));
         }
-        partial.bytes.extend_from_slice(data);
-        partial.last_us = partial.last_us.max(now_us);
         self.finish_if_complete(peer, id)
     }
 
@@ -220,7 +244,7 @@ impl<P: Ord + Copy> Reassembly<P> {
         let complete = self
             .partial
             .get(&(peer, id))
-            .is_some_and(|p| p.bytes.len() == p.total);
+            .is_some_and(Partial::is_complete);
         if !complete {
             return Ok(None);
         }
@@ -228,7 +252,7 @@ impl<P: Ord + Copy> Reassembly<P> {
             return Ok(None);
         };
         if sha256(&partial.bytes) != partial.hash {
-            return Err(Refused::new(Some(id), TransferError::Corrupt));
+            return Err(self.refuse(peer, id, TransferError::Corrupt));
         }
         Ok(Some(Delivered::Transfer {
             id,
@@ -236,14 +260,28 @@ impl<P: Ord + Copy> Reassembly<P> {
         }))
     }
 
+    /// A refusal for `id`, with a reply only if `peer` started that ID and it
+    /// hasn't been refused already.
+    fn refuse(&mut self, peer: P, id: u32, reason: TransferError) -> Refused {
+        let ids = self.peers.get(&peer).copied().unwrap_or_default();
+        let started = ids.highest.is_some_and(|highest| id <= highest);
+        if !started || ids.refused == Some(id) {
+            return Refused::new(None, reason);
+        }
+        self.mark_refused(peer, id);
+        Refused::new(Some(id), reason)
+    }
+
+    fn mark_refused(&mut self, peer: P, id: u32) {
+        if let Some(ids) = self.peers.get_mut(&peer) {
+            ids.refused = Some(id);
+        }
+    }
+
     fn take(&mut self, peer: P, id: u32) -> Option<Partial> {
         let partial = self.partial.remove(&(peer, id))?;
         self.reserved = self.reserved.saturating_sub(partial.total);
         Some(partial)
-    }
-
-    fn remove(&mut self, peer: P, id: u32) -> bool {
-        self.take(peer, id).is_some()
     }
 }
 

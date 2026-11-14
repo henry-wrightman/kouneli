@@ -22,4 +22,4 @@ pub use error::{Refused, TransferError};
 pub use frame::{CHUNK_LEN, Frame, MESSAGE_MDU, START_LEN, message};
 pub use limits::TransferLimits;
 pub use outgoing::Outgoing;
-pub use reassembly::{Delivered, Reassembly, STALL_US};
+pub use reassembly::{Delivered, MIN_RATE_BYTES_PER_S, Reassembly, STALL_US};

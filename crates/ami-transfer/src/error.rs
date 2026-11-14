@@ -18,7 +18,8 @@ pub enum TransferError {
     },
     /// Too many transfers are in progress, from this peer or in all.
     TooMany,
-    /// Too many bytes are already reserved for transfers in progress.
+    /// Too many bytes are already reserved, by this peer or in all, or the
+    /// memory couldn't be had.
     NoRoom,
     /// No transfer in progress has that ID.
     Unknown,
@@ -26,7 +27,7 @@ pub enum TransferError {
     Overrun,
     /// The reassembled payload doesn't match its hash.
     Corrupt,
-    /// A transfer with that ID is already in progress.
+    /// The transfer ID was already used: a peer's IDs must increase.
     Duplicate,
 }
 
@@ -36,11 +37,11 @@ impl fmt::Display for TransferError {
             Self::Malformed => f.write_str("malformed transfer frame"),
             Self::TooLarge { max } => write!(f, "payload is larger than {max} bytes"),
             Self::TooMany => f.write_str("too many transfers in progress"),
-            Self::NoRoom => f.write_str("no room left for another transfer"),
+            Self::NoRoom => f.write_str("no room left for that transfer"),
             Self::Unknown => f.write_str("unknown transfer"),
             Self::Overrun => f.write_str("chunk carries more than the transfer's stated size"),
             Self::Corrupt => f.write_str("transfer doesn't match its hash"),
-            Self::Duplicate => f.write_str("a transfer with that ID is already in progress"),
+            Self::Duplicate => f.write_str("that transfer ID was already used"),
         }
     }
 }
@@ -65,6 +66,6 @@ impl Refused {
     /// named a transfer.
     #[must_use]
     pub fn reply(&self) -> Option<Vec<u8>> {
-        self.id.map(|id| Frame::Refuse { id }.encode())
+        self.id.and_then(|id| Frame::Refuse { id }.encode().ok())
     }
 }

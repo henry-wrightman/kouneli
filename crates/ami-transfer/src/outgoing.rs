@@ -61,7 +61,7 @@ impl Outgoing {
                 total,
                 hash: sha256(&self.payload),
             };
-            return Some(start.encode());
+            return start.encode().ok();
         }
         let rest = self.payload.get(self.sent..)?;
         let data = rest.get(..CHUNK_LEN.min(rest.len()))?;
@@ -69,6 +69,6 @@ impl Outgoing {
             return None;
         }
         self.sent = self.sent.saturating_add(data.len());
-        Some(Frame::Chunk { id: self.id, data }.encode())
+        Frame::Chunk { id: self.id, data }.encode().ok()
     }
 }
