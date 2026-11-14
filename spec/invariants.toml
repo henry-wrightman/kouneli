@@ -77,6 +77,10 @@ tests = [
     "ami-link::table::res_1_the_table_never_exceeds_its_capacity",
     "ami-transfer::reassembly::res_1_reassembly_never_holds_more_than_its_limits",
     "ami-iface::framing::res_1_the_decoder_never_holds_more_than_one_packet",
+    "ami-iface::tcp::res_1_a_full_inbound_queue_drops_rather_than_grows",
+    "ami-iface::tcp::res_1_an_acceptor_holds_at_most_its_connections",
+    "ami-iface::tcp::res_1_an_acceptor_holds_at_most_its_share_from_one_address",
+    "ami-iface::slots::res_1_slots_stay_within_both_limits_and_come_back",
 ]
 
 [[invariant]]

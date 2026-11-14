@@ -41,7 +41,7 @@ impl InterfaceKind {
     }
 }
 
-/// Why a datagram was dropped before parsing.
+/// Why a packet or datagram was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum IfaceError {
@@ -49,13 +49,19 @@ pub enum IfaceError {
     TooLarge,
     /// Shorter than a packet header.
     TooShort,
+    /// The interface's outbound queue is full.
+    QueueFull,
+    /// The interface has closed.
+    Closed,
 }
 
 impl fmt::Display for IfaceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::TooLarge => "datagram is larger than the MTU",
-            Self::TooShort => "datagram is shorter than a packet header",
+            Self::TooLarge => "larger than the MTU",
+            Self::TooShort => "shorter than a packet header",
+            Self::QueueFull => "the interface's outbound queue is full",
+            Self::Closed => "the interface has closed",
         })
     }
 }

@@ -385,6 +385,25 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **What it doesn't give:** link MTU discovery, KISS framing, IPv6 multicast discovery like the reference's auto interface, and interface access codes (D12).
 - **Revisit when:** the interop rig exchanges packets with the reference over TCP and UDP.
 
+### D28. TCP and UDP drivers
+
+- **Choice:**
+  - **One `Interface` per peer or socket.** A driver hands its user an `Interface`: an ID the caller chose, its kind, a bounded queue of packets received, and a bounded way to send. A TCP connection, accepted or dialled, is one interface; a UDP broadcast socket is one interface.
+  - **Bounded queues that drop, not block.** Each direction holds at most 64 packets (*provisional*). A full inbound queue drops the newest packet, and a full outbound queue refuses it; both are counted. A slow consumer never makes a reader buffer without limit, and a slow peer never blocks the node.
+  - **Two tasks per interface.** A reader and a writer, on the caller's Tokio runtime (D1); the drivers panic outside one, as Tokio does. Either ending stops the other and closes the connection, and the interface reports itself closed.
+  - **TCP.** Frames as D27. Reads are at most 4 KiB, which bounds the frames one read yields. Listeners bind only the addresses configured and are off unless configured (D12). All values below are *provisional*.
+    - **Accepted connections are untrusted.** An acceptor holds at most 16 connections, and at most 4 from any one address; one past either is closed at once. Slots are reserved in one step, so concurrent accepts can't pass a limit, and freed when the connection ends. An accepted connection that delivers no valid frame for 600 seconds is closed, since noise isn't counted as a drop.
+    - **Dialled connections** are the node's own choice: no idle timeout, TCP keepalive on, and dialling gives up after 10 seconds.
+    - **Every connection** is closed if one write waits 30 seconds for the peer to read.
+    - **Accept errors,** whether a connection failed while being accepted or the node ran out of file descriptors, go to the caller, who waits a moment before accepting again.
+  - **UDP.** One packet per datagram. Reads use a buffer of the MTU plus one byte, so an oversized datagram is seen and dropped (D27). The socket sends to the configured broadcast address. Receive errors are counted and waited out, and 16 in a row close the interface.
+  - **Hearing broadcasts.** On Linux and BSD a socket bound to a unicast address doesn't receive subnet broadcasts, so a UDP interface that should hear its neighbours binds the unspecified address on its port. That listens on every network interface, which D12's "only the interface named" can't promise; operators firewall the port instead. The socket also hears its own broadcasts.
+  - **Self-heard packets.** Routing suppresses duplicate announces (D20), but there is no duplicate suppression for other packets yet (`SEEN_PACKETS_MAX` in D8 is reserved for it). `ami-core` must add it before UDP interfaces carry relayed traffic, or a node could relay its own packets back out.
+  - **The acceptor and routing.** Routing tracks 64 interfaces with admission state by default and at most 256 (D8, D20), counting configured ones; the 16 accepted connections leave room for them.
+  - **No reconnection here.** A dialled TCP interface that closes stays closed; `amid` decides when to dial again. That keeps retry policy with configuration.
+- **What it doesn't give:** reconnection with backoff, eviction of a poor peer to make room for a new one, interface access codes (D12), TLS, and IPv6 multicast discovery. A peer that sends one valid frame within each idle period keeps its slot; per-interface scoring in `ami-core` closes interfaces whose packets keep failing.
+- **Revisit when:** `amid` and the interop rig run the drivers against the reference, or the queues or timeouts drop traffic under normal load.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
