@@ -100,6 +100,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 | Link table | 1,024 links |
 | Announce rate-limit state, per identity | 16,384 entries, least recently used evicted first |
 | Interfaces with admission state | 256 |
+| Relayed announces queued per interface | 64, fewest hops kept |
 | Outbound queue | 256 messages per priority class |
 | Inbound stream | 256 messages per stream by default, at most 8 MiB across all streams |
 | Incoming chunked transfers | 4 per peer and 32 in all; each at most 8 MiB, at most 32 MiB in all |
@@ -213,6 +214,20 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - The new-destination rate slows displacement but doesn't prevent it. Each accepted attacker destination still evicts the path that expires first, which may be honest. With many interfaces, the node-wide rate is the per-interface rate times the number of interfaces. Many cheap identities also get around the per-identity limit.
   - Eviction by priority (§8), such as keeping paths from well-scored interfaces, comes with field data.
 - **Revisit when:** the rig shows the random hash's timestamp, which allows "older announces are dropped" (§8), and field data shows realistic announce rates.
+
+### D21. Rebroadcasting announces
+
+- **Choice:**
+  - Only a node configured with a transport ID relays. End nodes relay nothing.
+  - A transport node relays each fresh announce (`New` or `Replaced`) once on every other open interface. It adds one hop and its own transport ID, and leaves the signed payload untouched.
+  - It doesn't relay duplicates, kept or shortened copies, rate-limited announces, or a copy that would pass 128 hops.
+  - Each open interface has a bounded queue (64, D8), sent fewest hops first. When the queue is full, it keeps the announces with the fewest hops.
+  - Sending is limited to a share of the interface's bitrate (2%, spec §8). The budget refills continuously, with room for at least one full packet. On a 1,200 bit/s link that is 3 bytes a second: one minimal relay about every minute.
+- **Why:** this is the smallest behaviour that spreads paths while respecting the airtime budget on slow links.
+- **Not yet:**
+  - Random delays before relaying, retries, and suppressing a relay once a neighbour has relayed the same announce. The reference does some of these (*observe*).
+  - The node's own announces don't share this budget yet. `ami-core` must queue them through it when it sends them.
+- **Revisit when:** the interop rig shows the reference's relay timing, or field data shows announces crowding out traffic.
 
 ## Deferred past the MVP
 

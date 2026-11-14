@@ -49,6 +49,7 @@ pub struct Announce<'a> {
     ratchet: Option<&'a [u8; RATCHET_LEN]>,
     signature: &'a [u8; SIGNATURE_LEN],
     app_data: &'a [u8],
+    payload: &'a [u8],
 }
 
 /// An announce that passed destination binding and signature verification.
@@ -129,6 +130,7 @@ impl<'a> Announce<'a> {
             ratchet,
             signature,
             app_data,
+            payload: packet.payload,
         })
     }
 
@@ -166,7 +168,7 @@ impl<'a> Announce<'a> {
     }
 }
 
-impl VerifiedAnnounce<'_> {
+impl<'a> VerifiedAnnounce<'a> {
     /// The announced destination.
     #[must_use]
     pub const fn destination(&self) -> Destination {
@@ -227,6 +229,28 @@ impl VerifiedAnnounce<'_> {
     #[must_use]
     pub const fn context(&self) -> u8 {
         self.fields.context
+    }
+
+    /// The same announce as relayed by the transport node `transport_id`: one
+    /// more hop, that node's ID and transport propagation. The payload and
+    /// context byte are unchanged, so the copy verifies as the original did.
+    /// `None` once the hop count can't grow.
+    #[must_use]
+    pub fn relay(&self, transport_id: TransportId) -> Option<Packet<'a>> {
+        let hops = self.fields.hops.checked_add(1)?;
+        Some(Packet {
+            flags: Flags {
+                context_flag: self.fields.ratchet.is_some(),
+                propagation: Propagation::Transport,
+                destination_type: DestinationType::Single,
+                packet_type: PacketType::Announce,
+            },
+            hops,
+            transport_id: Some(transport_id),
+            destination: self.fields.destination,
+            context: self.fields.context,
+            payload: self.fields.payload,
+        })
     }
 }
 

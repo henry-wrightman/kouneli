@@ -11,6 +11,7 @@ mod admission;
 mod bucket;
 mod config;
 mod lru;
+mod outbound;
 mod paths;
 mod router;
 mod seen;

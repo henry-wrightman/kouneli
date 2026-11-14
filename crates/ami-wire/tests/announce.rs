@@ -342,3 +342,33 @@ fn signing_refuses_an_announce_that_wont_fit() {
         Some(AnnounceError::TooLarge)
     );
 }
+
+#[test]
+fn a_relayed_announce_gains_a_hop_and_still_verifies() {
+    let keys = keys();
+    let bytes = signed_bytes(&keys, Some([5; RATCHET_LEN]), b"app");
+    let parsed = Packet::parse(&bytes, MTU).unwrap();
+    let original = Announce::parse(&parsed).unwrap().verify().unwrap();
+    let relayed = original.relay([7; 16]).unwrap();
+    assert_eq!(relayed.hops, 1);
+    assert_eq!(relayed.transport_id, Some([7; 16]));
+    assert_eq!(relayed.flags.propagation, Propagation::Transport);
+    assert!(relayed.flags.context_flag);
+    assert_eq!(relayed.payload, parsed.payload);
+    assert_eq!(relayed.context, parsed.context);
+    let wire = relayed.encode(MTU).unwrap();
+    let again = verify(&wire).unwrap();
+    assert_eq!(again.hops(), 1);
+    assert_eq!(again.ratchet(), Some([5; RATCHET_LEN]));
+    assert_eq!(again.app_data(), b"app");
+}
+
+#[test]
+fn a_relay_stops_when_the_hop_count_cant_grow() {
+    let keys = keys();
+    let signed = sign_announce(&keys, &name(), &RANDOM, None, b"").unwrap();
+    let mut packet = signed.packet();
+    packet.hops = u8::MAX;
+    let bytes = packet.encode(MTU).unwrap();
+    assert!(verify(&bytes).unwrap().relay([1; 16]).is_none());
+}

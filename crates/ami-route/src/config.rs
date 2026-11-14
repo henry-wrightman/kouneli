@@ -3,7 +3,11 @@
 
 use core::fmt;
 
-use ami_types::limits::{ANNOUNCE_CACHE_MAX, KNOWN_IDENTITIES_MAX, PATH_TABLE_MAX};
+use ami_types::limits::{
+    ANNOUNCE_BANDWIDTH_PPM, ANNOUNCE_CACHE_MAX, ANNOUNCE_QUEUE_MAX, KNOWN_IDENTITIES_MAX,
+    PATH_TABLE_MAX,
+};
+use ami_wire::TransportId;
 
 use crate::{AdmissionConfig, Millis};
 
@@ -28,6 +32,14 @@ pub struct RouterConfig {
     pub path_expiry: Millis,
     /// Verification budgets and rate limits.
     pub admission: AdmissionConfig,
+    /// This node's transport ID, if it relays announces for others. `None`
+    /// for an end node, which relays nothing.
+    pub transport: Option<TransportId>,
+    /// Share of each interface's bitrate for relayed announces, in parts per
+    /// million, at most [`ANNOUNCE_BANDWIDTH_PPM`] (spec §8: 2%).
+    pub announce_share_ppm: u32,
+    /// Relayed announces queued per interface, at most [`ANNOUNCE_QUEUE_MAX`].
+    pub announce_queue_max: usize,
 }
 
 /// Why a configuration was refused.
@@ -48,6 +60,9 @@ impl Default for RouterConfig {
             announce_cache_max: ANNOUNCE_CACHE_MAX,
             path_expiry: DEFAULT_PATH_EXPIRY,
             admission: AdmissionConfig::default(),
+            transport: None,
+            announce_share_ppm: ANNOUNCE_BANDWIDTH_PPM,
+            announce_queue_max: ANNOUNCE_QUEUE_MAX,
         }
     }
 }
@@ -63,6 +78,8 @@ impl RouterConfig {
             || self.known_identities_max == 0
             || self.announce_cache_max == 0
             || self.path_expiry.0 == 0
+            || self.announce_share_ppm == 0
+            || self.announce_queue_max == 0
         {
             return Err(ConfigError::Zero);
         }
@@ -70,6 +87,8 @@ impl RouterConfig {
             || self.known_identities_max > KNOWN_IDENTITIES_MAX
             || self.announce_cache_max > ANNOUNCE_CACHE_MAX
             || self.path_expiry.0 > MAX_PATH_EXPIRY.0
+            || self.announce_share_ppm > ANNOUNCE_BANDWIDTH_PPM
+            || self.announce_queue_max > ANNOUNCE_QUEUE_MAX
         {
             return Err(ConfigError::AboveHardCap);
         }

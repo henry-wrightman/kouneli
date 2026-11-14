@@ -2,12 +2,13 @@
 
 use core::fmt;
 
-use ami_types::limits::MAX_HOPS;
+use ami_types::limits::{MAX_HOPS, MTU};
 use ami_types::{Destination, InterfaceId};
 use ami_wire::{IdentityPublic, RANDOM_HASH_LEN, VerifiedAnnounce};
 
 use crate::admission::Admission;
 use crate::lru::LruMap;
+use crate::outbound::Relays;
 use crate::paths::PathTable;
 use crate::seen::SeenAnnounces;
 use crate::{ConfigError, Millis, Path, RouterConfig};
@@ -45,6 +46,7 @@ pub struct Router {
     identities: LruMap<Destination, IdentityPublic>,
     seen: SeenAnnounces,
     admission: Admission,
+    relays: Relays,
 }
 
 impl Router {
@@ -60,6 +62,7 @@ impl Router {
             identities: LruMap::new(config.known_identities_max),
             seen: SeenAnnounces::new(config.announce_cache_max),
             admission: Admission::new(config.admission),
+            relays: Relays::new(&config),
             config,
         })
     }
@@ -102,25 +105,61 @@ impl Router {
         self.identities
             .insert(destination, announce.identity(), now);
         self.seen.insert((destination, random_hash));
+        let Some(path) = self.next_path(outcome, current, announce, interface, now) else {
+            return outcome;
+        };
+        self.paths.insert(destination, path);
+        if outcome != AnnounceOutcome::Shortened {
+            self.relay(announce, interface);
+        }
+        outcome
+    }
+
+    /// The path an outcome leads to, or `None` if the table doesn't change.
+    fn next_path(
+        &self,
+        outcome: AnnounceOutcome,
+        current: Option<Path>,
+        announce: &VerifiedAnnounce<'_>,
+        interface: InterfaceId,
+        now: Millis,
+    ) -> Option<Path> {
+        let hops = announce.hops();
         let next_hop = announce.transport_id();
-        let path = match (outcome, current) {
-            (AnnounceOutcome::New | AnnounceOutcome::Replaced, _) => Path {
+        match (outcome, current) {
+            (AnnounceOutcome::New | AnnounceOutcome::Replaced, _) => Some(Path {
                 hops,
                 next_hop,
                 interface,
                 expires: now.saturating_add(self.config.path_expiry),
-                random_hash,
-            },
-            (AnnounceOutcome::Shortened, Some(current)) => Path {
+                random_hash: announce.random_hash(),
+            }),
+            (AnnounceOutcome::Shortened, Some(current)) => Some(Path {
                 hops,
                 next_hop,
                 interface,
                 ..current
-            },
-            _ => return outcome,
+            }),
+            _ => None,
+        }
+    }
+
+    /// Queues a fresh announce for rebroadcast on every open interface but
+    /// the one it arrived on, if this node is a transport node and the relayed
+    /// copy stays within the hop limit (spec §8).
+    fn relay(&mut self, announce: &VerifiedAnnounce<'_>, arrival: InterfaceId) {
+        let Some(transport_id) = self.config.transport else {
+            return;
         };
-        self.paths.insert(destination, path);
-        outcome
+        let Some(packet) = announce.relay(transport_id) else {
+            return;
+        };
+        if packet.hops > MAX_HOPS {
+            return;
+        }
+        if let Ok(bytes) = packet.encode(MTU) {
+            self.relays.enqueue_except(arrival, packet.hops, &bytes);
+        }
     }
 
     /// The path to `destination`, unless there is none or it has expired at
@@ -161,6 +200,32 @@ impl Router {
     /// interface closes.
     pub fn remove_interface(&mut self, interface: InterfaceId) {
         self.admission.remove_interface(interface);
+        self.relays.remove(interface);
+    }
+
+    /// Opens `interface` for rebroadcasts, with its bitrate in bits per
+    /// second. Its announce budget is the configured share of that bitrate.
+    /// Returns `false` for a zero bitrate or when the interface limit is
+    /// reached. Opening an open interface updates its bitrate.
+    pub fn open_interface(
+        &mut self,
+        interface: InterfaceId,
+        bitrate_bps: u64,
+        now: Millis,
+    ) -> bool {
+        self.relays.open(interface, bitrate_bps, now)
+    }
+
+    /// The next relayed announce to send on `interface`, if one is queued and
+    /// the interface's announce budget allows it at `now`. Fewest hops first.
+    pub fn next_announce(&mut self, interface: InterfaceId, now: Millis) -> Option<Vec<u8>> {
+        self.relays.next(interface, now)
+    }
+
+    /// Relayed announces waiting on `interface`.
+    #[must_use]
+    pub fn queued_announces(&self, interface: InterfaceId) -> usize {
+        self.relays.queued(interface)
     }
 
     /// Removes paths that have expired at `now`, returning how many.
