@@ -40,6 +40,7 @@ text = "No payload marked encrypted is ever sent in plaintext, and no encrypted 
 tests = [
     "ami-crypto::token::crypto_1_a_token_never_contains_its_plaintext",
     "ami-link::single::crypto_1_a_sealed_payload_never_contains_its_plaintext",
+    "ami-link::link::crypto_1_link_data_never_contains_its_plaintext",
 ]
 
 [[invariant]]
@@ -97,6 +98,7 @@ id = "API-1"
 text = "Payloads above max_payload are rejected, never silently split or truncated."
 tests = [
     "ami-link::single::api_1_a_plaintext_over_the_limit_is_refused_not_split",
+    "ami-link::link::api_1_a_link_plaintext_over_the_limit_is_refused_not_split",
 ]
 
 [[invariant]]
