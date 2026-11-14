@@ -68,6 +68,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ami-node"
+version = "0.0.0"
+dependencies = [
+ "ami-types",
+]
+
+[[package]]
 name = "ami-route"
 version = "0.0.0"
 dependencies = [
