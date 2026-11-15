@@ -271,12 +271,8 @@ fn the_backend_says_when_it_queued_something() {
         backend.send(&to, Priority::Bulk, Bytes::from_static(b"m")),
         Err(SendError::NoPath)
     );
-    assert_eq!(calls.load(Ordering::Relaxed), 2, "a path request (D44)");
-    assert_eq!(
-        backend.send(&to, Priority::Bulk, Bytes::from_static(b"m")),
-        Err(SendError::NoPath)
-    );
-    assert_eq!(calls.load(Ordering::Relaxed), 2, "nothing more was queued");
+    // Its own destination: no path, and no path request either (D44).
+    assert_eq!(calls.load(Ordering::Relaxed), 1, "nothing was queued");
     let (mut a, _) = engine(1);
     pump(&mut backend.engine(), &mut a);
     let to_a = a.register(&aspect(), NOW);
@@ -284,7 +280,7 @@ fn the_backend_says_when_it_queued_something() {
     backend
         .send(&to_a, Priority::Bulk, Bytes::from_static(b"m"))
         .unwrap();
-    assert_eq!(calls.load(Ordering::Relaxed), 3);
+    assert_eq!(calls.load(Ordering::Relaxed), 2);
 }
 
 #[test]

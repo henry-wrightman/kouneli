@@ -57,6 +57,15 @@ impl Outbound {
             .is_some_and(|queue| room(queue, OUTBOUND_QUEUE_PER_CLASS, interface, self.shared))
     }
 
+    /// Frames waiting in `class`'s queue for `interface`.
+    pub(crate) fn queued(&self, class: Priority, interface: InterfaceId) -> usize {
+        self.classes
+            .get(usize::from(class.rank()))
+            .map_or(0, |queue| {
+                queue.iter().filter(|(id, _)| *id == interface).count()
+            })
+    }
+
     /// Queues a frame in `class`'s queue. Returns false if it is full.
     pub(crate) fn push(&mut self, class: Priority, frame: Frame) -> bool {
         if !self.has_room(class, frame.0) {

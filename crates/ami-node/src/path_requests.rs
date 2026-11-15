@@ -1,9 +1,9 @@
 //! The path requests a node has sent and answered lately (spec §8,
 //! decision register D44). Each destination is asked for at most once an
 //! interval, and each of the node's destinations answered for at most once
-//! an interval on each interface. Both tables are bounded: entries older
-//! than the interval make room, and while every entry is younger the table
-//! refuses new ones.
+//! a longer interval on each interface. Both tables are bounded: entries
+//! older than their interval make room, and while every entry is younger
+//! the table refuses new ones.
 
 use std::collections::BTreeMap;
 
@@ -12,21 +12,28 @@ use ami_types::limits::PENDING_PATH_REQUESTS_MAX;
 use ami_types::{Destination, InterfaceId};
 
 /// How long a node waits before asking for a path to the same destination
-/// again, and before answering for one of its destinations again on the
-/// same interface (*provisional*).
+/// again (*provisional*).
 pub const PATH_REQUEST_INTERVAL: Millis = Millis(15_000);
+
+/// How long a node waits before answering for one of its destinations
+/// again on the same interface (*provisional*). Longer than the request
+/// interval, so anyone asking can make an interface carry at most one
+/// announce a minute for each destination.
+pub const PATH_ANSWER_INTERVAL: Millis = Millis(60_000);
 
 /// When each key was last used, for at most [`PENDING_PATH_REQUESTS_MAX`]
 /// keys.
 #[derive(Debug)]
 struct Recent<K> {
     at: BTreeMap<K, Millis>,
+    interval: Millis,
 }
 
 impl<K: Ord> Recent<K> {
-    const fn new() -> Self {
+    const fn new(interval: Millis) -> Self {
         Self {
             at: BTreeMap::new(),
+            interval,
         }
     }
 
@@ -34,11 +41,12 @@ impl<K: Ord> Recent<K> {
     /// interval or there is no room. Time running backwards counts as within
     /// the interval.
     fn mark(&mut self, key: K, now: Millis) -> bool {
-        let recent = |at: &Millis| now < at.saturating_add(PATH_REQUEST_INTERVAL);
+        let interval = self.interval;
+        let recent = |at: &Millis| now < at.saturating_add(interval);
         if self.at.get(&key).is_some_and(recent) {
             return false;
         }
-        if !self.at.contains_key(&key) && self.at.len() >= PENDING_PATH_REQUESTS_MAX {
+        if self.at.len() >= PENDING_PATH_REQUESTS_MAX {
             self.at.retain(|_, at| recent(at));
             if self.at.len() >= PENDING_PATH_REQUESTS_MAX {
                 return false;
@@ -58,12 +66,13 @@ pub(crate) struct PathRequests {
 impl PathRequests {
     pub(crate) const fn new() -> Self {
         Self {
-            asked: Recent::new(),
-            answered: Recent::new(),
+            asked: Recent::new(PATH_REQUEST_INTERVAL),
+            answered: Recent::new(PATH_ANSWER_INTERVAL),
         }
     }
 
-    /// Whether to ask for a path to `to` at `now`; if so, it is recorded.
+    /// Whether it is time to ask for a path to `to` at `now`; if so, it is
+    /// recorded.
     pub(crate) fn ask(&mut self, to: Destination, now: Millis) -> bool {
         self.asked.mark(to, now)
     }

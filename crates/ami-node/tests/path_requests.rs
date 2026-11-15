@@ -1,6 +1,6 @@
 //! Path requests in the node engine (spec §8, decision register D44): a send
-//! with no path asks for one, and the destination answers with a fresh
-//! announce marked as a path response.
+//! with no path asks for one, and the destination answers with its latest
+//! announce, marked as a path response.
 
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
@@ -8,11 +8,13 @@
 mod common;
 
 use ami_core::{InboundConfig, Inboxes};
-use ami_node::{Engine, PATH_REQUEST_INTERVAL};
+use ami_node::{ANNOUNCE_INTERVAL, Engine, PATH_ANSWER_INTERVAL, PATH_REQUEST_INTERVAL};
 use ami_route::{Millis, RouterConfig};
-use ami_types::limits::{MTU, PENDING_PATH_REQUESTS_MAX};
+use ami_types::limits::{MTU, OUTBOUND_QUEUE_PER_CLASS, PENDING_PATH_REQUESTS_MAX};
 use ami_types::{Destination, InterfaceId, Priority, SendError};
-use ami_wire::{CONTEXT_PATH_RESPONSE, Packet, PacketType, PathRequest, path_request_destination};
+use ami_wire::{
+    Announce, CONTEXT_PATH_RESPONSE, Packet, PacketType, PathRequest, path_request_destination,
+};
 use common::{LINK, NOW, aspect, engine, keys, pump};
 
 const OTHER: InterfaceId = InterfaceId::new(2);
@@ -152,8 +154,11 @@ fn the_destination_answers_at_most_once_per_interval_on_each_interface() {
     frames(&mut b, NOW);
     b.receive(OTHER, &request(to, 3)[0].1, NOW);
     assert_eq!(responses(&frames(&mut b, NOW)), [(OTHER, to)]);
-    let next = after(NOW, PATH_REQUEST_INTERVAL);
-    deliver(&mut b, &request(to, 4), next);
+    let almost = Millis(after(NOW, PATH_ANSWER_INTERVAL).0.checked_sub(1).unwrap());
+    deliver(&mut b, &request(to, 4), almost);
+    assert!(responses(&frames(&mut b, almost)).is_empty());
+    let next = after(NOW, PATH_ANSWER_INTERVAL);
+    deliver(&mut b, &request(to, 5), next);
     assert_eq!(responses(&frames(&mut b, next)), [(LINK, to)]);
 }
 
@@ -194,4 +199,76 @@ fn res_1_pending_path_requests_stay_within_their_limit() {
         next,
     );
     assert_eq!(requests(&frames(&mut a, next)).len(), 1);
+}
+
+/// The random hash of the announce in `bytes`, which tells announces apart.
+fn random_of(bytes: &[u8]) -> [u8; 10] {
+    let packet = Packet::parse(bytes, MTU).unwrap();
+    Announce::parse(&packet)
+        .unwrap()
+        .verify()
+        .unwrap()
+        .random_hash()
+}
+
+#[test]
+fn an_answer_repeats_the_latest_announce_rather_than_signing_another() {
+    // Neighbours that heard the announce take the answer as a duplicate, so
+    // requests can't spend the destination's announce rate there.
+    let (mut b, _) = engine(10);
+    let to = b.register(&aspect(), NOW);
+    let announced = random_of(&frames(&mut b, NOW)[0].1);
+    deliver(&mut b, &request(to, 1), NOW);
+    assert_eq!(random_of(&frames(&mut b, NOW)[0].1), announced);
+    // An interface that opens gets a fresh announce, which answers repeat
+    // from then on.
+    assert!(b.open_interface(OTHER, 10_000_000, false, NOW));
+    let opened = random_of(&frames(&mut b, NOW)[0].1);
+    assert_ne!(opened, announced);
+    b.receive(OTHER, &request(to, 2)[0].1, NOW);
+    assert_eq!(random_of(&frames(&mut b, NOW)[0].1), opened);
+    // The periodic announce is one announce on every interface.
+    let due = after(NOW, ANNOUNCE_INTERVAL);
+    b.tick(due);
+    let round: Vec<[u8; 10]> = frames(&mut b, due)
+        .iter()
+        .map(|(_, bytes)| random_of(bytes))
+        .collect();
+    assert_eq!(round.len(), 2);
+    assert_eq!(round[0], round[1]);
+    assert_ne!(round[0], opened);
+}
+
+#[test]
+fn requests_take_at_most_a_quarter_of_the_control_queue() {
+    let (mut a, _) = engine(1);
+    for n in 0..OUTBOUND_QUEUE_PER_CLASS {
+        let _ = a.send(&unknown(n), Priority::Bulk, b"m", NOW);
+    }
+    let quarter = OUTBOUND_QUEUE_PER_CLASS.checked_div(4).unwrap();
+    assert_eq!(requests(&frames(&mut a, NOW)).len(), quarter);
+    // Those with no room weren't recorded, so the next send asks.
+    let last = unknown(OUTBOUND_QUEUE_PER_CLASS.checked_sub(1).unwrap());
+    let _ = a.send(&last, Priority::Bulk, b"m", NOW);
+    assert_eq!(requests(&frames(&mut a, NOW)).len(), 1);
+}
+
+#[test]
+fn a_send_to_the_nodes_own_destination_asks_nothing() {
+    let (_, mut b, _, to) = unheard();
+    assert_eq!(
+        b.send(&to, Priority::Bulk, b"m", NOW),
+        Err(SendError::NoPath)
+    );
+    assert!(frames(&mut b, NOW).is_empty());
+}
+
+#[test]
+fn with_no_interface_open_nothing_is_remembered() {
+    let (mut a, _) = engine(1);
+    a.close_interface(LINK);
+    let _ = a.send(&unknown(1), Priority::Bulk, b"m", NOW);
+    assert!(a.open_interface(LINK, 10_000_000, false, NOW));
+    let _ = a.send(&unknown(1), Priority::Bulk, b"m", NOW);
+    assert_eq!(requests(&frames(&mut a, NOW)).len(), 1);
 }

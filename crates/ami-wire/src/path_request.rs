@@ -10,6 +10,8 @@
 //! layout and the response's context byte are *observe* until the interop
 //! rig confirms them.
 
+use std::sync::OnceLock;
+
 use ami_types::limits::MTU;
 use ami_types::{Aspect, Destination, TRUNCATED_HASH_LEN};
 
@@ -50,11 +52,14 @@ pub enum PathRequestError {
 /// The plain destination path requests are sent to.
 #[must_use]
 pub fn path_request_destination() -> Destination {
-    // The name is a valid aspect, so this never falls back.
-    Aspect::new(PATH_REQUEST_NAME)
-        .map_or(Destination::from_bytes([0; TRUNCATED_HASH_LEN]), |name| {
-            plain_destination_hash(&NameHash::of(&name))
-        })
+    static DESTINATION: OnceLock<Destination> = OnceLock::new();
+    *DESTINATION.get_or_init(|| {
+        // The name is a valid aspect, so this never falls back.
+        Aspect::new(PATH_REQUEST_NAME)
+            .map_or(Destination::from_bytes([0; TRUNCATED_HASH_LEN]), |name| {
+                plain_destination_hash(&NameHash::of(&name))
+            })
+    })
 }
 
 impl PathRequest {

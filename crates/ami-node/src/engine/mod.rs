@@ -3,6 +3,7 @@
 //! priority, with no I/O. The caller hands it packets with the interface and time they
 //! arrived, and takes frames to send.
 
+mod announce;
 mod forward;
 mod path;
 mod receive;
@@ -12,11 +13,10 @@ mod send;
 use std::collections::{BTreeMap, BTreeSet};
 
 use ami_core::Inboxes;
-use ami_crypto::fill_random;
 use ami_route::{Medium, Millis, Router, RouterConfig};
-use ami_types::limits::{ENCRYPTED_MDU, MTU, SEEN_PACKETS_MAX};
+use ami_types::limits::{ENCRYPTED_MDU, SEEN_PACKETS_MAX};
 use ami_types::{Aspect, Destination, IdentityHash, InterfaceId, LinkQuality};
-use ami_wire::{IdentityKeys, NameHash, Packet, RANDOM_HASH_LEN, destination_hash, sign_announce};
+use ami_wire::{IdentityKeys, NameHash, SignedAnnounce, destination_hash};
 
 use crate::budget::InboundBudget;
 use crate::links::Links;
@@ -50,6 +50,8 @@ pub struct Engine {
     router: Router,
     inboxes: Inboxes,
     destinations: BTreeMap<Destination, NameHash>,
+    /// The latest announce of each destination (D44).
+    announced: BTreeMap<Destination, SignedAnnounce>,
     interfaces: BTreeSet<InterfaceId>,
     next_announce: Millis,
     seen: SeenPackets,
@@ -84,6 +86,7 @@ impl Engine {
             router: Router::new(router).map_err(|_| NodeError::Config)?,
             inboxes,
             destinations: BTreeMap::new(),
+            announced: BTreeMap::new(),
             interfaces: BTreeSet::new(),
             next_announce: Millis(0),
             seen: SeenPackets::new(SEEN_PACKETS_MAX),
@@ -112,9 +115,7 @@ impl Engine {
         let destination = destination_hash(&name, &self.identity);
         if self.destinations.insert(destination, name).is_none() {
             let interfaces: Vec<InterfaceId> = self.interfaces.iter().copied().collect();
-            for interface in interfaces {
-                self.announce(name, interface);
-            }
+            self.announce_fresh(name, &interfaces);
             self.next_announce = now.saturating_add(ANNOUNCE_INTERVAL);
         }
         destination
@@ -148,7 +149,7 @@ impl Engine {
         // others (D33).
         let names: Vec<NameHash> = self.destinations.values().copied().collect();
         for name in names {
-            self.announce(name, interface);
+            self.announce_fresh(name, &[interface]);
         }
         true
     }
@@ -218,10 +219,8 @@ impl Engine {
         self.next_announce = now.saturating_add(ANNOUNCE_INTERVAL);
         let names: Vec<NameHash> = self.destinations.values().copied().collect();
         let interfaces: Vec<InterfaceId> = self.interfaces.iter().copied().collect();
-        for interface in interfaces {
-            for name in &names {
-                self.announce(*name, interface);
-            }
+        for name in names {
+            self.announce_fresh(name, &interfaces);
         }
     }
 
@@ -307,31 +306,6 @@ impl Engine {
     #[must_use]
     pub fn seen(&self) -> usize {
         self.seen.len()
-    }
-
-    fn announce(&mut self, name: NameHash, interface: InterfaceId) {
-        self.announce_in(name, interface, 0);
-    }
-
-    /// Queues a fresh announce for `name` on `interface` with this context
-    /// byte, which isn't signed.
-    fn announce_in(&mut self, name: NameHash, interface: InterfaceId, context: u8) {
-        let mut random = [0_u8; RANDOM_HASH_LEN];
-        if fill_random(&mut random).is_err() {
-            return;
-        }
-        let Ok(signed) = sign_announce(&self.keys, &name, &random, None, &[]) else {
-            return;
-        };
-        let queued = Packet {
-            context,
-            ..signed.packet()
-        }
-        .encode(MTU)
-        .is_ok_and(|bytes| self.outbound.push_announce((interface, bytes)));
-        if !queued {
-            self.announces_dropped = self.announces_dropped.saturating_add(1);
-        }
     }
 }
 
