@@ -109,7 +109,6 @@ pub struct SimNet {
     nodes: Vec<SimNode>,
     interfaces: Vec<u32>,
     wires: Vec<Wire>,
-    dropped: u64,
 }
 
 impl SimNet {
@@ -124,7 +123,6 @@ impl SimNet {
             nodes: Vec::new(),
             interfaces: Vec::new(),
             wires: Vec::new(),
-            dropped: 0,
         }
     }
 
@@ -211,20 +209,18 @@ impl SimNet {
         self.clock.now().since_start()
     }
 
-    /// Frames refused by a link: too large, its queue full, or no link for
-    /// the interface.
-    #[must_use]
-    pub const fn dropped(&self) -> u64 {
-        self.dropped
-    }
-
     /// Runs until no frame is waiting or in flight and no link is opening or
     /// waiting for an acknowledgement, following deliveries and every node's
     /// timers. Returns false if that took more than ten simulated minutes.
     /// Once settled, every send has been delivered, or dropped where a link
     /// gave up.
     pub fn settle(&mut self) -> bool {
-        let deadline = self.clock.now().checked_add(SETTLE_MAX);
+        self.settle_within(SETTLE_MAX)
+    }
+
+    /// As [`SimNet::settle`], giving up after `limit` of simulated time.
+    pub fn settle_within(&mut self, limit: Duration) -> bool {
+        let deadline = self.clock.now().checked_add(limit);
         loop {
             while self.step() {}
             if self.is_quiet() {

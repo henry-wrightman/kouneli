@@ -65,8 +65,11 @@ impl SimNet {
                     .wires
                     .iter_mut()
                     .find(|wire| wire.from == node.index && wire.from_interface == interface);
-                if !wire.is_some_and(|wire| wire.link.send(at, frame).is_ok()) {
-                    self.dropped = self.dropped.saturating_add(1);
+                // The link had room and takes whole packets (`connect`
+                // checked), so it takes the frame; its stats count anything
+                // it refuses.
+                if let Some(wire) = wire {
+                    let _ = wire.link.send(at, frame);
                 }
             }
         }

@@ -149,7 +149,7 @@ fn the_same_seed_gives_the_same_run() {
         let got: Vec<Bytes> = std::iter::from_fn(|| inbound.try_recv())
             .map(|m| m.payload)
             .collect();
-        (identity, accepted, got, net.link_stats(), net.dropped())
+        (identity, accepted, got, net.link_stats(), net.now())
     };
     let first = run(7);
     assert_eq!(first, run(7));
@@ -179,7 +179,9 @@ fn res_1_frames_wait_in_the_node_while_the_link_is_full() {
         .unwrap();
     }
     assert!(net.settle());
-    assert_eq!((inbound.len(), net.dropped()), (11, 0));
+    assert_eq!(inbound.len(), 11);
+    let refused: u64 = net.link_stats().iter().map(|stats| stats.queue_full).sum();
+    assert_eq!(refused, 0, "no link was ever handed more than it holds");
 }
 
 #[test]
@@ -202,10 +204,55 @@ fn a_link_too_small_for_a_packet_is_refused() {
         Err(ConnectError::FrameLimit { max: 499 })
     );
     assert_eq!(net.connect(&a, &a, lossless()), Err(ConnectError::Nodes));
-    let other = SimNet::new(4).add_node(InboundConfig::default()).unwrap();
+    let mut elsewhere = SimNet::new(4);
+    elsewhere.add_node(InboundConfig::default()).unwrap();
+    let stranger = elsewhere.add_node(InboundConfig::default()).unwrap();
     assert_eq!(
-        net.connect(&a, &other, lossless()),
+        net.connect(&a, &stranger, lossless()),
         Err(ConnectError::Nodes)
     );
+    assert_eq!(
+        net.connect(&stranger, &b, lossless()),
+        Err(ConnectError::Nodes)
+    );
+    let texts = [
+        ConnectError::Nodes.to_string(),
+        ConnectError::NoRoom.to_string(),
+        ConnectError::FrameLimit { max: 255 }.to_string(),
+    ];
+    assert_eq!(
+        texts,
+        [
+            "those nodes can't be connected",
+            "a node has no room for another interface",
+            "frames of at most 255 bytes can't carry a packet",
+        ]
+    );
     assert!(net.connect(&a, &b, lossless()).is_ok());
+}
+
+#[test]
+fn settling_waits_for_frames_in_flight_and_can_give_up() {
+    let mut net = SimNet::new(6);
+    let a = net.add_node(InboundConfig::default()).unwrap();
+    let b = net.add_node(InboundConfig::default()).unwrap();
+    let mut config = lossless();
+    config.base_delay = Duration::from_millis(100);
+    net.connect(&a, &b, config).unwrap();
+    a.network().backend().engine().set_open_links(false);
+    let inbound = b.network().subscribe(&aspect());
+    let to = b.register(&aspect());
+    assert!(
+        !net.settle_within(Duration::from_millis(50)),
+        "the announce is still on its way"
+    );
+    assert!(net.settle());
+    assert_eq!(net.now(), Duration::from_millis(100));
+    now(a
+        .network()
+        .send(&to, Priority::Bulk, Bytes::from_static(b"m")))
+    .unwrap();
+    assert!(net.settle(), "only a single packet in flight");
+    assert_eq!(inbound.len(), 1);
+    assert_eq!(net.now(), Duration::from_millis(200));
 }
