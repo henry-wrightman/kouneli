@@ -6,12 +6,16 @@
 //! derives a shared secret from it (`ami-crypto`).
 
 use ami_crypto::{
-    CryptoError, Ed25519Public, Ed25519Secret, KEY_LEN, X25519Public, X25519Secret, truncated_hash,
+    CryptoError, Ed25519Public, Ed25519Secret, KEY_LEN, X25519Public, X25519Secret, Zeroizing,
+    truncated_hash,
 };
 use ami_types::IdentityHash;
 
 /// Length of an identity's public keys on the wire.
 pub const PUBLIC_KEY_LEN: usize = 2 * KEY_LEN;
+
+/// Length of an identity's secret keys in storage (decision register D34).
+pub const SECRET_KEY_LEN: usize = 2 * KEY_LEN;
 
 /// A node's identity: both secret keys. They never leave the device (§5).
 #[derive(Debug)]
@@ -66,6 +70,32 @@ impl IdentityKeys {
     #[must_use]
     pub const fn ed25519(&self) -> &Ed25519Secret {
         &self.ed25519
+    }
+
+    /// Both secret keys for storage, the X25519 key first (D34). Wiped when
+    /// dropped.
+    #[must_use]
+    pub fn to_secret_bytes(&self) -> Zeroizing<[u8; SECRET_KEY_LEN]> {
+        let mut bytes = Zeroizing::new([0_u8; SECRET_KEY_LEN]);
+        let (x25519, ed25519) = bytes.split_at_mut(KEY_LEN);
+        x25519.copy_from_slice(self.x25519.to_bytes().as_ref());
+        ed25519.copy_from_slice(self.ed25519.to_bytes().as_ref());
+        bytes
+    }
+
+    /// An identity from bytes [`IdentityKeys::to_secret_bytes`] stored. The
+    /// caller wipes its own copy.
+    #[must_use]
+    pub fn from_secret_bytes(bytes: &[u8; SECRET_KEY_LEN]) -> Self {
+        let mut x25519 = Zeroizing::new([0_u8; KEY_LEN]);
+        let mut ed25519 = Zeroizing::new([0_u8; KEY_LEN]);
+        let (first, second) = bytes.split_at(KEY_LEN);
+        x25519.copy_from_slice(first);
+        ed25519.copy_from_slice(second);
+        Self::from_secrets(
+            X25519Secret::from_bytes(*x25519),
+            Ed25519Secret::from_bytes(&ed25519),
+        )
     }
 }
 

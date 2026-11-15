@@ -27,6 +27,8 @@ pub use mac::{constant_time_eq, hmac_sha256, verify_hmac_sha256};
 pub use random::fill_random;
 pub use token::{TOKEN_KEY_LEN, TOKEN_OVERHEAD_MIN, Token, TokenKey, decrypt_token};
 pub use x25519::{SharedKey, X25519Public, X25519Secret};
+/// Bytes wiped when dropped, as secret keys are returned for storage.
+pub use zeroize::Zeroizing;
 
 /// Length in bytes of an X25519 or Ed25519 key, public or secret.
 pub const KEY_LEN: usize = 32;

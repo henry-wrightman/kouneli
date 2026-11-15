@@ -1,0 +1,276 @@
+//! The daemon's command line (decision register D34): `amid run` with its
+//! settings as flags, and `amid help`.
+
+use std::fmt;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+
+use ami_core::Aspect;
+
+/// Each repeatable flag may be given at most this many times: as many
+/// interfaces as routing tracks by default.
+pub const REPEAT_MAX: usize = 64;
+
+/// What to run.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Command {
+    /// Run the daemon.
+    Run(RunConfig),
+    /// Print the usage.
+    Help,
+}
+
+/// The daemon's settings.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct RunConfig {
+    /// The data directory, which holds the keys file.
+    pub data: PathBuf,
+    /// Addresses to listen on for TCP connections (D12).
+    pub listen: Vec<SocketAddr>,
+    /// TCP addresses to dial, and dial again.
+    pub connect: Vec<SocketAddr>,
+    /// UDP interfaces: the address to bind and the broadcast address.
+    pub udp: Vec<(SocketAddr, SocketAddr)>,
+    /// Destinations to register.
+    pub aspects: Vec<Aspect>,
+}
+
+/// Why the command line was refused.
+#[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ArgsError {
+    /// No command, or one that isn't `run` or `help`.
+    Command,
+    /// A flag `run` doesn't take.
+    Unknown(String),
+    /// A flag given without its value.
+    Missing(&'static str),
+    /// A value that doesn't parse.
+    Invalid(&'static str, String),
+    /// A repeatable flag given more than [`REPEAT_MAX`] times.
+    TooMany(&'static str),
+    /// `run` without `--data`, or with it twice.
+    Data,
+    /// An argument that isn't UTF-8.
+    NotUtf8,
+}
+
+impl fmt::Display for ArgsError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Command => f.write_str("expected `run` or `help`"),
+            Self::Unknown(flag) => write!(f, "unknown flag {flag}"),
+            Self::Missing(flag) => write!(f, "{flag} needs a value"),
+            Self::Invalid(flag, value) => write!(f, "{flag}: can't use {value:?}"),
+            Self::TooMany(flag) => write!(f, "{flag} given more than {REPEAT_MAX} times"),
+            Self::Data => f.write_str("give --data once"),
+            Self::NotUtf8 => f.write_str("arguments must be UTF-8"),
+        }
+    }
+}
+
+/// The usage text.
+pub const USAGE: &str = "usage: amid run --data DIR [--listen ADDR]... [--connect ADDR]...
+                [--udp BIND,BROADCAST]... [--aspect NAME]...
+       amid help";
+
+/// Parses the arguments after the program's name, as the operating system
+/// gave them.
+///
+/// # Errors
+///
+/// An [`ArgsError`] naming the first problem.
+pub fn parse_os(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Command, ArgsError> {
+    let args: Vec<String> = args
+        .into_iter()
+        .map(|arg| arg.into_string().map_err(|_| ArgsError::NotUtf8))
+        .collect::<Result<_, _>>()?;
+    parse(args)
+}
+
+/// Parses the arguments after the program's name.
+///
+/// # Errors
+///
+/// An [`ArgsError`] naming the first problem.
+pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, ArgsError> {
+    let mut args = args.into_iter();
+    match args.next().as_deref() {
+        Some("run") => parse_run(args).map(Command::Run),
+        Some("help" | "--help" | "-h") => Ok(Command::Help),
+        _ => Err(ArgsError::Command),
+    }
+}
+
+fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunConfig, ArgsError> {
+    let mut config = RunConfig::default();
+    let mut data = None;
+    while let Some(flag) = args.next() {
+        let name = flag_name(&flag)?;
+        let value = args
+            .next()
+            .filter(|value| !value.starts_with("--"))
+            .ok_or(ArgsError::Missing(name))?;
+        match name {
+            "--data" if data.is_none() => data = Some(PathBuf::from(value)),
+            "--data" => return Err(ArgsError::Data),
+            "--listen" => push(&mut config.listen, name, address(name, &value)?)?,
+            "--connect" => push(&mut config.connect, name, address(name, &value)?)?,
+            "--udp" => push(&mut config.udp, name, udp(&value)?)?,
+            _ => push(&mut config.aspects, name, aspect(&value)?)?,
+        }
+    }
+    config.data = data.ok_or(ArgsError::Data)?;
+    Ok(config)
+}
+
+fn flag_name(flag: &str) -> Result<&'static str, ArgsError> {
+    ["--data", "--listen", "--connect", "--udp", "--aspect"]
+        .into_iter()
+        .find(|name| *name == flag)
+        .ok_or_else(|| ArgsError::Unknown(flag.to_owned()))
+}
+
+fn push<T>(list: &mut Vec<T>, name: &'static str, value: T) -> Result<(), ArgsError> {
+    if list.len() >= REPEAT_MAX {
+        return Err(ArgsError::TooMany(name));
+    }
+    list.push(value);
+    Ok(())
+}
+
+fn address(name: &'static str, value: &str) -> Result<SocketAddr, ArgsError> {
+    value
+        .parse()
+        .map_err(|_| ArgsError::Invalid(name, value.to_owned()))
+}
+
+fn udp(value: &str) -> Result<(SocketAddr, SocketAddr), ArgsError> {
+    let invalid = || ArgsError::Invalid("--udp", value.to_owned());
+    let (bind, broadcast) = value.split_once(',').ok_or_else(invalid)?;
+    let bind = bind.parse().map_err(|_| invalid())?;
+    let broadcast = broadcast.parse().map_err(|_| invalid())?;
+    Ok((bind, broadcast))
+}
+
+fn aspect(value: &str) -> Result<Aspect, ArgsError> {
+    Aspect::new(value).map_err(|_| ArgsError::Invalid("--aspect", value.to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ArgsError, Command, REPEAT_MAX, RunConfig, parse};
+
+    fn args(line: &str) -> Vec<String> {
+        line.split_whitespace().map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn run_takes_every_flag_and_repeats() {
+        let line = "run --data /var/lib/amid --listen 0.0.0.0:4242 --connect 10.0.0.2:4242 \
+                    --connect [::1]:4242 --udp 0.0.0.0:4243,10.0.0.255:4243 --aspect kizuna.zone";
+        let Ok(Command::Run(config)) = parse(args(line)) else {
+            panic!("should parse");
+        };
+        assert_eq!(config.data.to_str(), Some("/var/lib/amid"));
+        assert_eq!(config.listen, ["0.0.0.0:4242".parse().unwrap()]);
+        assert_eq!(config.connect.len(), 2);
+        assert_eq!(
+            config.udp,
+            [(
+                "0.0.0.0:4243".parse().unwrap(),
+                "10.0.0.255:4243".parse().unwrap()
+            )]
+        );
+        assert_eq!(config.aspects[0].to_string(), "kizuna.zone");
+    }
+
+    #[test]
+    fn help_and_bad_commands() {
+        for help in ["help", "--help", "-h"] {
+            assert_eq!(parse(args(help)), Ok(Command::Help));
+        }
+        assert_eq!(parse(args("")), Err(ArgsError::Command));
+        assert_eq!(parse(args("start")), Err(ArgsError::Command));
+    }
+
+    #[test]
+    fn listeners_are_off_unless_given() {
+        assert_eq!(
+            parse(args("run --data d")),
+            Ok(Command::Run(RunConfig {
+                data: "d".into(),
+                ..RunConfig::default()
+            }))
+        );
+    }
+
+    #[test]
+    fn mistakes_are_named() {
+        let cases = [
+            ("run", ArgsError::Data),
+            ("run --data a --data b", ArgsError::Data),
+            ("run --data", ArgsError::Missing("--data")),
+            ("run --data --aspect", ArgsError::Missing("--data")),
+            ("run --data d --port 1", ArgsError::Unknown("--port".into())),
+            (
+                "run --data d --listen nowhere",
+                ArgsError::Invalid("--listen", "nowhere".into()),
+            ),
+            (
+                "run --data d --connect 1.2.3.4",
+                ArgsError::Invalid("--connect", "1.2.3.4".into()),
+            ),
+            (
+                "run --data d --udp 0.0.0.0:1",
+                ArgsError::Invalid("--udp", "0.0.0.0:1".into()),
+            ),
+            (
+                "run --data d --udp x,0.0.0.0:1",
+                ArgsError::Invalid("--udp", "x,0.0.0.0:1".into()),
+            ),
+            (
+                "run --data d --udp 0.0.0.0:1,x",
+                ArgsError::Invalid("--udp", "0.0.0.0:1,x".into()),
+            ),
+            (
+                "run --data d --aspect ..",
+                ArgsError::Invalid("--aspect", "..".into()),
+            ),
+        ];
+        for (line, error) in cases {
+            assert_eq!(parse(args(line)), Err(error), "{line}");
+        }
+    }
+
+    #[test]
+    fn res_1_a_repeated_flag_is_bounded() {
+        let mut line = String::from("run --data d");
+        for port in 0..=REPEAT_MAX {
+            line.push_str(&format!(" --connect 127.0.0.1:{}", 1000 + port));
+        }
+        assert_eq!(parse(args(&line)), Err(ArgsError::TooMany("--connect")));
+    }
+
+    #[test]
+    fn arguments_that_are_not_utf8_are_refused_not_a_panic() {
+        use std::os::unix::ffi::OsStringExt;
+        let args = ["run", "--data"].map(std::ffi::OsString::from);
+        let bad = std::ffi::OsString::from_vec(vec![0xff]);
+        let parsed = super::parse_os(args.into_iter().chain([bad]));
+        assert_eq!(parsed, Err(ArgsError::NotUtf8));
+        assert_eq!(super::parse_os(["help".into()]), Ok(Command::Help));
+    }
+
+    #[test]
+    fn errors_read_plainly() {
+        assert_eq!(
+            ArgsError::Missing("--data").to_string(),
+            "--data needs a value"
+        );
+        assert_eq!(
+            ArgsError::TooMany("--udp").to_string(),
+            "--udp given more than 64 times"
+        );
+    }
+}

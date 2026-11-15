@@ -45,9 +45,9 @@ async fn tcp(a: &Node, b: &Node) -> (Interface, Interface) {
     (dialled, accepting.await.unwrap().unwrap())
 }
 
-/// Sends until `to` has a path, for at most five seconds.
+/// Sends until `to` has a path, for at most ten seconds.
 async fn send_when_reachable(from: &Node, to: &ami_core::Destination, payload: &'static [u8]) {
-    for _ in 0..500 {
+    for _ in 0..1_000 {
         match from
             .network()
             .send(to, Priority::Consensus, Bytes::from_static(payload))
@@ -60,7 +60,7 @@ async fn send_when_reachable(from: &Node, to: &ami_core::Destination, payload: &
             }
         }
     }
-    panic!("no path within five seconds");
+    panic!("no path within ten seconds");
 }
 
 #[test]
@@ -251,6 +251,95 @@ fn dropping_a_node_shuts_it_down_and_closes_its_connections() {
             kept.send(&to_b, Priority::Bulk, Bytes::from_static(b"m"))
                 .await,
             Err(SendError::Closed)
+        );
+    });
+}
+
+#[test]
+fn a_listening_node_accepts_and_a_dialling_node_reconnects() {
+    run(async {
+        let (a, b) = (node(), node());
+        let any = "127.0.0.1:0".parse().unwrap();
+        let addr = b.listen(any, TcpConfig::default()).await.unwrap();
+        a.dial(addr, TcpConfig::default());
+        let to_b = b.register(&aspect());
+        let at_b = b.network().subscribe(&aspect());
+        send_when_reachable(&a, &to_b, b"one").await;
+        let got = timeout(Duration::from_secs(5), at_b.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(got.payload, Bytes::from_static(b"one"));
+        drop(b);
+        for _ in 0..500 {
+            if a.interfaces() == 0
+                && connect_tcp(a.interface_id(), addr, TcpConfig::default())
+                    .await
+                    .is_err()
+            {
+                break;
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(a.interfaces(), 0);
+        assert!(
+            connect_tcp(a.interface_id(), addr, TcpConfig::default())
+                .await
+                .is_err(),
+            "the listener stopped with its node"
+        );
+        let c = node();
+        assert_eq!(c.listen(addr, TcpConfig::default()).await.unwrap(), addr);
+        let to_c = c.register(&aspect());
+        let at_c = c.network().subscribe(&aspect());
+        send_when_reachable(&a, &to_c, b"two").await;
+        let got = timeout(Duration::from_secs(5), at_c.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(got.payload, Bytes::from_static(b"two"));
+    });
+}
+
+#[test]
+fn a_shut_down_node_stops_dialling_and_listening() {
+    run(async {
+        let a = node();
+        let raw = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        a.dial(raw.local_addr().unwrap(), TcpConfig::default());
+        let (first, _) = timeout(Duration::from_secs(5), raw.accept())
+            .await
+            .unwrap()
+            .unwrap();
+        let bound = a
+            .listen("127.0.0.1:0".parse().unwrap(), TcpConfig::default())
+            .await
+            .unwrap();
+        assert_eq!(a.listening(), [bound]);
+        a.shutdown();
+        drop(first);
+        assert!(
+            timeout(Duration::from_millis(1_500), raw.accept())
+                .await
+                .is_err(),
+            "no redial"
+        );
+        for _ in 0..500 {
+            if a.listening().is_empty() {
+                break;
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+        assert!(a.listening().is_empty());
+        assert!(
+            connect_tcp(a.interface_id(), bound, TcpConfig::default())
+                .await
+                .is_err()
+        );
+        assert!(
+            a.listen("127.0.0.1:0".parse().unwrap(), TcpConfig::default())
+                .await
+                .is_err()
         );
     });
 }

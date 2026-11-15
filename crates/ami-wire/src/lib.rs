@@ -24,7 +24,7 @@ pub use announce::{
 };
 pub use flags::{DestinationType, Flags, PacketType, Propagation};
 pub use hash::packet_hash;
-pub use identity::{IdentityKeys, IdentityPublic, PUBLIC_KEY_LEN};
+pub use identity::{IdentityKeys, IdentityPublic, PUBLIC_KEY_LEN, SECRET_KEY_LEN};
 pub use naming::{NAME_HASH_LEN, NameHash, destination_hash};
 pub use packet::{
     HEADER_1_LEN, HEADER_2_LEN, MAX_PAYLOAD, Packet, ParseError, TransportId, WireError,

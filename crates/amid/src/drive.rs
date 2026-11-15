@@ -38,9 +38,10 @@ struct StopOnExit<'a>(&'a Ami<Backend>, &'a Shared);
 
 impl Drop for StopOnExit<'_> {
     fn drop(&mut self) {
-        self.1.stopped.store(true, Ordering::Release);
         self.0.close();
+        self.1.stop();
         self.1.interfaces.store(0, Ordering::Release);
+        self.1.forget_all();
     }
 }
 
@@ -52,7 +53,7 @@ pub(crate) async fn drive(
 ) {
     let _stop = StopOnExit(&network, &shared);
     let mut interfaces: Vec<Interface> = Vec::new();
-    while !shared.stopped.load(Ordering::Acquire) {
+    while !shared.is_stopped() {
         let wake_at = prepare(&network, &interfaces, &shared, clock::now());
         let events = wait(&mut interfaces, &mut adding, &shared.wake, wake_at).await;
         if events.dropped {
@@ -155,14 +156,19 @@ fn apply(network: &Ami<Backend>, shared: &Shared, interfaces: &mut Vec<Interface
     }
     for id in &events.closed {
         engine.close_interface(*id);
+        shared.forget(*id);
     }
     interfaces.retain(|i| !events.closed.contains(&i.id()));
     for interface in events.added {
         let (id, kind) = (interface.id(), interface.kind());
         let fresh = !interfaces.iter().any(|i| i.id() == id);
-        if fresh && engine.open_interface(id, kind.default_bitrate_bps(), kind.is_shared(), now) {
+        if !fresh {
+            // The ID belongs to the open interface, which stays live.
+            shared.interfaces_refused.fetch_add(1, Ordering::Relaxed);
+        } else if engine.open_interface(id, kind.default_bitrate_bps(), kind.is_shared(), now) {
             interfaces.push(interface);
         } else {
+            shared.forget(id);
             shared.interfaces_refused.fetch_add(1, Ordering::Relaxed);
         }
     }

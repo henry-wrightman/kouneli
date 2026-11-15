@@ -1,8 +1,9 @@
 //! The handle an application holds (decision register D33): the section 12
 //! API, a way to add interfaces, and shutdown.
 
-use std::sync::Arc;
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use ami_core::Backend as _;
 use ami_core::{Ami, Aspect, Destination, InboundConfig, Inboxes};
@@ -18,15 +19,98 @@ pub type Backend = NodeBackend<fn() -> Millis>;
 /// Interfaces waiting to be added: at most this many.
 const ADDING_MAX: usize = 16;
 
-/// What the node and its driver share.
+/// What the node, its driver, and its listening and dialling tasks share.
 #[derive(Debug, Default)]
 pub(crate) struct Shared {
     pub(crate) stopped: AtomicBool,
+    /// Wakes the driver.
     pub(crate) wake: Notify,
+    /// Wakes every task waiting for the node to stop.
+    pub(crate) stopping: Notify,
     pub(crate) interfaces: AtomicUsize,
     pub(crate) interfaces_refused: AtomicU64,
     pub(crate) frames_dropped: AtomicU64,
     next_id: AtomicU32,
+    /// IDs of interfaces added and not yet closed or refused: at most the
+    /// interfaces open plus those waiting to be added.
+    live: Mutex<BTreeSet<InterfaceId>>,
+    /// Addresses the node listens on: one per call to `listen`.
+    listening: Mutex<Vec<std::net::SocketAddr>>,
+}
+
+impl Shared {
+    pub(crate) fn is_stopped(&self) -> bool {
+        self.stopped.load(Ordering::Acquire)
+    }
+
+    /// Stops the node's driver and every task waiting on it.
+    pub(crate) fn stop(&self) {
+        self.stopped.store(true, Ordering::Release);
+        self.wake.notify_one();
+        self.stopping.notify_waiters();
+    }
+
+    /// A fresh interface ID. IDs are never reused: once all 2^32 are taken,
+    /// every further one is the last, and the node refuses interfaces that
+    /// repeat an ID.
+    pub(crate) fn next_id(&self) -> InterfaceId {
+        let taken = self
+            .next_id
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1));
+        InterfaceId::new(taken.map_or(u32::MAX, |id| id.saturating_add(1)))
+    }
+
+    /// Whether interface `id` was added and hasn't closed or been refused.
+    pub(crate) fn is_live(&self, id: InterfaceId) -> bool {
+        self.live().contains(&id)
+    }
+
+    pub(crate) fn forget(&self, id: InterfaceId) {
+        self.live().remove(&id);
+    }
+
+    pub(crate) fn listening_on(&self, addr: std::net::SocketAddr) {
+        self.listening
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(addr);
+    }
+
+    pub(crate) fn not_listening_on(&self, addr: std::net::SocketAddr) {
+        self.listening
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|bound| *bound != addr);
+    }
+
+    pub(crate) fn forget_all(&self) {
+        self.live().clear();
+    }
+
+    fn live(&self) -> MutexGuard<'_, BTreeSet<InterfaceId>> {
+        self.live.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Hands `interface` to the driver through `adding`.
+    pub(crate) fn add(
+        &self,
+        adding: &mpsc::Sender<Interface>,
+        interface: Interface,
+    ) -> Result<(), Interface> {
+        if self.is_stopped() {
+            return Err(interface);
+        }
+        let id = interface.id();
+        let fresh = self.live().insert(id);
+        adding.try_send(interface).map_err(|error| {
+            if fresh {
+                self.forget(id);
+            }
+            match error {
+                mpsc::error::TrySendError::Full(i) | mpsc::error::TrySendError::Closed(i) => i,
+            }
+        })
+    }
 }
 
 /// A running node. Dropping it shuts it down: its driver sees it go.
@@ -91,11 +175,7 @@ impl Node {
     /// once all 2^32 are taken, every further one is the last, and the node
     /// refuses interfaces that repeat an ID.
     pub fn interface_id(&self) -> InterfaceId {
-        let taken = self
-            .shared
-            .next_id
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1));
-        InterfaceId::new(taken.map_or(u32::MAX, |id| id.saturating_add(1)))
+        self.shared.next_id()
     }
 
     /// Hands `interface` to the node, which opens it and announces on it.
@@ -107,14 +187,24 @@ impl Node {
     /// The interface back if the node has shut down or too many are waiting
     /// to be added.
     pub fn add_interface(&self, interface: Interface) -> Result<(), Interface> {
-        if self.shared.stopped.load(Ordering::Acquire) {
-            return Err(interface);
-        }
-        self.adding
-            .try_send(interface)
-            .map_err(|error| match error {
-                mpsc::error::TrySendError::Full(i) | mpsc::error::TrySendError::Closed(i) => i,
-            })
+        self.shared.add(&self.adding, interface)
+    }
+
+    /// The addresses the node is listening on, as bound.
+    #[must_use]
+    pub fn listening(&self) -> Vec<std::net::SocketAddr> {
+        self.shared
+            .listening
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Whether the node has stopped, by shutdown or because its driver
+    /// ended.
+    #[must_use]
+    pub fn is_stopped(&self) -> bool {
+        self.shared.is_stopped()
     }
 
     /// Interfaces open.
@@ -139,9 +229,14 @@ impl Node {
     /// Stops the node: sends are refused, streams yield what they hold and
     /// end, and every interface closes.
     pub fn shutdown(&self) {
-        self.shared.stopped.store(true, Ordering::Release);
         self.network.close();
-        self.shared.wake.notify_one();
+        self.shared.stop();
+    }
+
+    /// What listening and dialling tasks need: the shared state, and a way
+    /// to add interfaces that doesn't keep the node alive.
+    pub(crate) fn parts(&self) -> (Arc<Shared>, mpsc::WeakSender<Interface>) {
+        (Arc::clone(&self.shared), self.adding.downgrade())
     }
 }
 
