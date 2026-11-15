@@ -12,13 +12,13 @@ ami-core.workspace = true
 ami-iface.workspace = true
 ami-node.workspace = true
 ami-runner.workspace = true
-bytes.workspace = true
 tokio = { workspace = true, features = ["rt", "time", "sync", "net", "io-util"] }
 
 [dev-dependencies]
 ami-sim = { path = "../ami-sim" }
 # Reads the spec vectors; approved for xtask and these tests only.
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+bytes.workspace = true
 tokio = { workspace = true, features = ["rt", "time", "sync", "net", "io-util", "test-util"] }
 
 [lints]

@@ -9,10 +9,10 @@ use std::net::SocketAddr;
 use ami_core::{InboundConfig, Network};
 use ami_iface::{TcpConfig, open_udp};
 use ami_node::NodeError;
-
-use crate::cli::RunConfig;
 use ami_runner::keys::{KeysError, load_or_create};
 use ami_runner::{Node, NodeOptions};
+
+use crate::cli::RunConfig;
 
 /// Why the daemon stopped.
 #[derive(Debug)]

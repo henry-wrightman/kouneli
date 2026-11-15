@@ -5,6 +5,8 @@
 //! `ami-iface` interfaces, and hands out the section 12 API. Applications
 //! such as Kizuna link it in-process (D11); the `amid` daemon runs the same
 //! node and adds its command line and control socket.
+//!
+//! The keys file ([`keys`]) is Unix-only for now (D10), like the daemon.
 
 mod clock;
 mod connect;

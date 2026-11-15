@@ -14,8 +14,5 @@ ami-node.workspace = true
 bytes.workspace = true
 tokio = { workspace = true, features = ["rt", "time", "sync", "net", "io-util"] }
 
-[dev-dependencies]
-tokio = { workspace = true, features = ["rt", "time", "sync", "net", "io-util", "test-util"] }
-
 [lints]
 workspace = true

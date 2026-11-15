@@ -53,6 +53,12 @@ fn a_watch_sees_what_the_node_sees() {
         assert_eq!(watch.interfaces(), 1);
         assert_eq!(watch.interfaces_refused(), node.interfaces_refused());
         assert_eq!(watch.frames_dropped(), node.frames_dropped());
+        // Frames may still move between the two reads, so the node's later
+        // totals are at least the watch's.
+        let (sent, received) = watch.traffic();
+        let (node_sent, node_received) = node.traffic();
+        assert!(sent > 0, "the node announced on its new interface");
+        assert!(node_sent >= sent && node_received >= received);
     });
 }
 
@@ -61,6 +67,7 @@ fn a_watch_stops_waiting_when_the_node_stops() {
     run(async {
         let node = node();
         let watch = node.watch();
+        assert!(!watch.is_stopped());
         assert_eq!(watch.unless_stopped(async { 7 }).await, Some(7));
         let waiting = tokio::spawn({
             let watch = watch.clone();
@@ -71,5 +78,6 @@ fn a_watch_stops_waiting_when_the_node_stops() {
         let stopped = timeout(Duration::from_secs(5), waiting).await.unwrap();
         assert_eq!(stopped.unwrap(), None, "a watch doesn't keep it running");
         assert_eq!(watch.unless_stopped(async { 7 }).await, None);
+        assert!(watch.is_stopped());
     });
 }

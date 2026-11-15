@@ -33,7 +33,9 @@ impl NodeWatch {
         self.network.backend().register(aspect)
     }
 
-    /// Runs `look` on the engine, as [`crate::Node::inspect`].
+    /// Runs `look` on the engine, as [`crate::Node::inspect`]. `look` must
+    /// not call back into the node or this watch: that waits for the lock
+    /// `look` holds, and never gets it.
     pub fn inspect<R>(&self, look: impl FnOnce(&Engine) -> R) -> R {
         look(&self.network.backend().engine())
     }
@@ -61,6 +63,23 @@ impl NodeWatch {
     #[must_use]
     pub fn frames_dropped(&self) -> u64 {
         self.shared.frames_dropped.load(Ordering::Relaxed)
+    }
+
+    /// Whether the node has stopped, by shutdown, by being dropped, or
+    /// because its driver ended.
+    #[must_use]
+    pub fn is_stopped(&self) -> bool {
+        self.shared.is_stopped()
+    }
+
+    /// Frames handed to interfaces, and frames taken from them, as
+    /// [`crate::Node::traffic`].
+    #[must_use]
+    pub fn traffic(&self) -> (u64, u64) {
+        (
+            self.shared.frames_sent.load(Ordering::Relaxed),
+            self.shared.frames_received.load(Ordering::Relaxed),
+        )
     }
 
     /// Runs `future` unless the node stops first, returning `None` if it

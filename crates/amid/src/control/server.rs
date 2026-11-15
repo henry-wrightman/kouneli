@@ -231,10 +231,9 @@ fn status(context: &Context) -> String {
     let watch = &context.watch;
     let (links, queued, transport, forwarded, relays) = watch.inspect(|engine| {
         let transport = if engine.is_transport() { "on" } else { "off" };
-        let counts = (engine.links(), engine.queued());
         (
-            counts.0,
-            counts.1,
+            engine.links(),
+            engine.queued(),
             transport,
             engine.forwarded(),
             engine.relays_waiting(),

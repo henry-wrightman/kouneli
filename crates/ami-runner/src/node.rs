@@ -246,7 +246,9 @@ impl Node {
     }
 
     /// Runs `look` on the engine, for status and tests. The lock is held
-    /// only while `look` runs, which can't await.
+    /// only while `look` runs, which can't await. `look` must not call back
+    /// into the node, such as to register or send: that waits for the same
+    /// lock, and never gets it.
     pub fn inspect<R>(&self, look: impl FnOnce(&Engine) -> R) -> R {
         look(&self.network.backend().engine())
     }
