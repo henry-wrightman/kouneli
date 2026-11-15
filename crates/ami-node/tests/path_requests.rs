@@ -280,7 +280,8 @@ fn with_no_interface_open_nothing_is_remembered() {
 #[test]
 fn res_1_announces_kept_for_answers_go_with_their_interface() {
     let (mut b, _) = engine(10);
-    b.register(&aspect(), NOW);
+    let to = b.register(&aspect(), NOW);
+    let announced = random_of(&frames(&mut b, NOW)[0].1);
     b.register(&ami_types::Aspect::new("kizuna.other").unwrap(), NOW);
     for id in 2..10 {
         let interface = InterfaceId::new(id);
@@ -289,4 +290,8 @@ fn res_1_announces_kept_for_answers_go_with_their_interface() {
         b.close_interface(interface);
     }
     assert_eq!(b.announces_kept(), 2);
+    frames(&mut b, NOW);
+    // The open interface's own announce is still the one answered with.
+    deliver(&mut b, &request(to, 1), NOW);
+    assert_eq!(random_of(&frames(&mut b, NOW)[0].1), announced);
 }
