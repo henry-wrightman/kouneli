@@ -446,7 +446,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 ### D31. Links in the node engine
 
 - **Choice:**
-  - **Opened on first send.** The first time an application sends to a destination, the payload goes as a single packet and the node starts a link to it (D23, D25). Later sends use the link once it is open, so messages to frequent peers are acknowledged and sent again until they arrive (D24). The link table's timers close links that go quiet. A setting turns this off, for media where each handshake's airtime matters, such as LoRa.
+  - **Opened on first send.** The first time an application sends to a destination, the payload goes as a single packet and the node starts a link to it (D23, D25). Later sends use the link once it is open, so messages to frequent peers are acknowledged and sent again until they arrive (D24). The link table's timers close links that go quiet, and the node closes links it opened once they carry nothing for 6 minutes (D43). A setting turns this off, for media where each handshake's airtime matters, such as LoRa.
   - **One limit.** `max_payload` stays 382 bytes over a link too (D29), so what an application is told never changes with the link's state. A link message is a transfer frame for an application message (D26) holding the class byte and the payload. Larger payloads wait for chunked transfer.
   - **Fallback.** A send on a link that can't take it (its window full, its sequence numbers used up, or not yet open) goes as a single packet instead.
   - **Which way messages flow.** The responder delivers link messages to the stream of the destination the link was opened to. The initiator delivers nothing from a link: a reply goes the replier's own way, by its own single packet or link, so the initiator has no stream to name.
@@ -690,7 +690,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **A link that would turn back on its own interface isn't relayed.** If the destination's path leaves by the interface the request came in on, as on a relay with one radio, the two directions couldn't be told apart, so the request is dropped. The initiator's handshake times out, and it keeps sending single packets meanwhile.
   - **The responder needs no change.** It answers on the request's interface; relays carry the rest by the link's ID.
 - **What these bounds don't stop:**
-  - **Long-lived honest links keep their slots.** Links have no idle close: an initiator's keepalive every 6 minutes renews its relay entry, and a close packet, which the relay can't authenticate, renews it once more. A busy hub's table can fill with honest links. New links through it are then refused and those senders keep using single packets, so delivery degrades but doesn't stop. The fix is an idle close at the initiator (D31), its own change.
+  - **Busy honest links keep their slots.** Idle links close after 6 minutes (D43), but links that keep carrying messages hold their entries. A busy hub's table can fill with honest links. New links through it are then refused and those senders keep using single packets, so delivery degrades but doesn't stop.
   - **A shared medium shares one quota.** Every neighbour on one UDP broadcast interface draws on that interface's 64, so one of them can take them all.
   - **Replayed proofs.** A proof has no freshness. Once the duplicate cache and the entry have expired, someone on the destination's side can replay an old request and its proof and hold a proven entry with the destination offline. Anyone can get a real proven entry anyway, so this costs only a slot.
   - **Racing a request.** A copy of a request that reaches the relay first on another interface takes the initiator's side, and the real link never opens. That needs a peer on the path that is faster than the initiator, and it only denies service.
@@ -700,6 +700,19 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Delivery proofs for single packets,** which need a reverse table (D39).
   - **Reserved capacity for relayed link traffic.** It queues in `bulk`, like forwarded packets.
 - **Revisit when:** the interop rig shows how the reference relays links, especially over one interface, or field data shows the table's limits are wrong.
+
+### D43. Closing idle links
+
+- **Choice:**
+  - **The initiator closes a link it has sent nothing on for 6 minutes** (*provisional*), counted from when it started the link or last sent a message on it, and sends a close. The next send to that destination goes as a single packet and starts a new link, as the first did (D31).
+  - **Before the first keepalive.** The idle time equals the time a link may stay quiet before the initiator sends a keepalive (D25). The keepalive's clock starts from the last packet heard, which is never earlier than the last message sent, so a link with nothing to carry closes instead of sending keepalives. That saves airtime and frees the relays' slots (D42). Reopening later costs a handshake of three packets; keeping a quiet link open would cost a keepalive and its answer every 6 minutes.
+  - **No message is dropped.** A message waiting for its acknowledgement gets five tries with waits of at most a minute (D24), so it is acknowledged or its link fails within 5 minutes of the last send, before the idle close. A test holds this at the longest retry waits.
+  - **The responder doesn't close idle links.** It waits for the close, or closes the link once it has heard nothing for 12 minutes (D25), as it did before.
+  - **A close doesn't renew a relay's entry.** A relay passes the close on but doesn't count it as traffic, so its entry is forgotten 12 minutes after the link's last other packet rather than 12 minutes after the close. The relay can't authenticate a close, so it doesn't forget the link on one either: anyone could end others' links that way.
+- **What it doesn't do:**
+  - **A sender with a message every few minutes keeps its link,** and so its relay slots, for as long as it sends.
+  - **Junk renews a relay's entry.** After the proof a relay can't tell a link's real packets from forged ones with its ID, so a peer on the path can keep an entry alive. It could equally hold one with a real link of its own.
+- **Revisit when:** Kizuna's traffic or field data shows links reopening often enough that the handshakes cost more than keepalives would, or relays filling with links that carry little.
 
 ## Deferred past the MVP
 

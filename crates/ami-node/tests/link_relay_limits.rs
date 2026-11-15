@@ -5,8 +5,8 @@
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
 
-use ami_link::{HANDSHAKE_TIMEOUT_US, STALE_US};
-use ami_node::RELAY_LINKS_PER_INTERFACE;
+use ami_link::{CONTEXT_LINK_CLOSE, HANDSHAKE_TIMEOUT_US, STALE_US};
+use ami_node::{LINK_IDLE_US, RELAY_LINKS_PER_INTERFACE};
 use ami_route::Millis;
 use ami_types::Priority;
 use ami_wire::{Packet, PacketType};
@@ -97,6 +97,28 @@ fn a_proven_link_lasts_while_used_and_is_forgotten_once_quiet() {
             .checked_add(STALE_US.checked_div(1_000).unwrap())
             .unwrap(),
     ));
+    assert_eq!(line[1].relay_links(), 0);
+}
+
+#[test]
+fn a_close_crossing_the_relay_does_not_keep_its_entry() {
+    let (mut line, _, to) = three();
+    line[0].send(&to, Priority::Payment, b"x", LATER).unwrap();
+    flood(&mut line, LATER);
+    assert_eq!(line[1].relay_links(), 1);
+    // The initiator closes the idle link (D43), and the close crosses.
+    let idle = after(LINK_IDLE_US);
+    line[0].tick(idle);
+    let close = take(&mut line[0], ON, idle);
+    assert_eq!(close.len(), 1);
+    assert_eq!(parse(&close[0]).context, CONTEXT_LINK_CLOSE);
+    line[1].receive(BACK, &close[0], idle);
+    assert_eq!(take(&mut line[1], ON, idle).len(), 1);
+    // The relay can't authenticate it, so it neither forgets the link nor
+    // renews it: the entry lasts as long as the link's last real traffic
+    // allows.
+    assert_eq!(line[1].relay_links(), 1);
+    line[1].tick(after(STALE_US));
     assert_eq!(line[1].relay_links(), 0);
 }
 

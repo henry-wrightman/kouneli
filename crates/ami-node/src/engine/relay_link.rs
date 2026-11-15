@@ -4,7 +4,7 @@
 //! destination's proof verifies, only that proof crosses, back toward the
 //! initiator.
 
-use ami_link::{LinkId, proves_link};
+use ami_link::{CONTEXT_LINK_CLOSE, LinkId, proves_link};
 use ami_route::Millis;
 use ami_types::InterfaceId;
 use ami_types::limits::{MAX_HOPS, MTU};
@@ -52,7 +52,12 @@ impl Engine {
         let Ok(bytes) = Packet { hops, ..*packet }.encode(MTU) else {
             return;
         };
-        if self.outbound.push(FORWARDED_CLASS, (out, bytes)) {
+        // A close says the link is ending, so it doesn't renew the entry,
+        // which lasts as long as the link's last other packet allows. The
+        // relay can't authenticate a close, so it doesn't forget the link
+        // either: anyone could end others' links that way (D43).
+        if self.outbound.push(FORWARDED_CLASS, (out, bytes)) && packet.context != CONTEXT_LINK_CLOSE
+        {
             self.relay_links.used(&link, now);
         }
     }

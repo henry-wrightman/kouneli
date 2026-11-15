@@ -18,4 +18,5 @@ pub use ami_wire::{IdentityKeys, SECRET_KEY_LEN};
 pub use backend::NodeBackend;
 pub use budget::INBOUND_PACKETS_PER_SECOND;
 pub use engine::{ANNOUNCE_INTERVAL, Engine, FORWARDED_MAX, NodeError, SINGLE_PAYLOAD_MAX};
+pub use links::LINK_IDLE_US;
 pub use relay_links::{RELAY_LINKS_MAX, RELAY_LINKS_PER_INTERFACE};
