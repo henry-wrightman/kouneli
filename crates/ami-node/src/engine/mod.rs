@@ -153,6 +153,14 @@ impl Engine {
         self.open_links = open;
     }
 
+    /// Whether the node has a path to `to` on an open interface at `now`.
+    #[must_use]
+    pub fn knows_path(&self, to: &Destination, now: Millis) -> bool {
+        self.router
+            .path(to, now)
+            .is_some_and(|path| self.interfaces.contains(&path.interface()))
+    }
+
     /// Links held, open or opening.
     #[must_use]
     pub fn links(&self) -> usize {

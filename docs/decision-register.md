@@ -610,6 +610,19 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **Not yet:** shared media such as several radios on one LoRa channel, and collisions (deferred in the table below); forwarding through a middle node, which waits for forwarding in the engine.
 - **Revisit when:** the engine forwards for others, or LoRa capacity planning needs shared-channel collisions.
 
+### D38. The vector runner
+
+- **Choice:**
+  - **Both backends, one interpreter.** `ami-sim`'s `api_vectors` test reads every file under the shared vectors directory (Phase 0 item 13) and runs each case through one step interpreter against two harnesses (API-2):
+    - **Simulator:** the simulator backend (D37), every pair of nodes joined by a lossless link, waiting with `settle`;
+    - **Real nodes:** `amid` nodes on one Tokio runtime, every pair joined by a TCP connection on the loopback address.
+  - **Destinations exist before sends.** A vector names a destination by node and aspect, and its first send to it expects success. The harness registers the destination and waits until every other node knows a path to it (`Engine::knows_path`, `Node::knows_path`). Discovery is an announce's business, not the vector's.
+  - **Settling on real nodes.** A real harness settles when no node has a frame queued or a link busy, five checks in a row 10 ms apart. On the loopback address, whatever has left a node arrives within that time. It fails the test after 10 seconds.
+  - **Reading.** The files are read with `toml`, already approved for xtask and now for these tests too, by walking its values. No `serde` derive is needed.
+  - **A case that doesn't parse fails the test**, as does an empty vector directory.
+- **Not yet:** running the vectors from Kizuna's side, which Kizuna does with its own runner; vectors for link quality once a link is open, for receipts, and for errors other than `payload_too_large`.
+- **Revisit when:** a vector needs loss or timing, which only the simulator can give exactly.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

@@ -1,0 +1,153 @@
+//! The vectors over real nodes (decision register D33): `amid` nodes on one
+//! Tokio runtime, every pair joined by a TCP connection on the loopback
+//! address.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
+
+use ami_core::{Aspect, Destination, Inbound, InboundConfig, Network, Priority, SendError};
+use ami_iface::TcpConfig;
+use ami_node::IdentityKeys;
+use ami_types::limits::{INBOUND_STREAM_DEFAULT, INBOUND_TOTAL_BYTES_MAX};
+use amid::Node;
+use bytes::Bytes;
+use tokio::runtime::Runtime;
+
+use super::{Case, Harness};
+
+/// How often waits look again, and how long they may take in all.
+const POLL: Duration = Duration::from_millis(10);
+const WAIT_MAX: Duration = Duration::from_secs(10);
+/// Quiet checks in a row that count as settled.
+const QUIET_CHECKS: usize = 5;
+
+pub struct AmidHarness {
+    runtime: Runtime,
+    nodes: BTreeMap<String, Node>,
+    streams: BTreeMap<(String, String), Inbound>,
+    registered: BTreeSet<(String, String)>,
+}
+
+impl AmidHarness {
+    pub fn new(case: &Case) -> Self {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let capacity = case.inbound_capacity.unwrap_or(INBOUND_STREAM_DEFAULT);
+        let nodes: BTreeMap<String, Node> = runtime.block_on(async {
+            let mut nodes = BTreeMap::new();
+            for name in &case.nodes {
+                let inbound = InboundConfig::new(capacity, INBOUND_TOTAL_BYTES_MAX);
+                let node = Node::start(IdentityKeys::generate().unwrap(), inbound).unwrap();
+                nodes.insert(name.clone(), node);
+            }
+            let all: Vec<&Node> = nodes.values().collect();
+            for (i, listener) in all.iter().enumerate() {
+                let any = "127.0.0.1:0".parse().unwrap();
+                let addr = listener.listen(any, TcpConfig::default()).await.unwrap();
+                for dialler in all.iter().take(i) {
+                    dialler.dial(addr, TcpConfig::default());
+                }
+            }
+            nodes
+        });
+        let harness = Self {
+            runtime,
+            nodes,
+            streams: BTreeMap::new(),
+            registered: BTreeSet::new(),
+        };
+        let peers = harness.nodes.len().checked_sub(1).unwrap();
+        harness.wait_until(|nodes| nodes.values().all(|node| node.interfaces() == peers));
+        harness
+    }
+
+    fn node(&self, name: &str) -> &Node {
+        &self.nodes[name]
+    }
+
+    /// Lets the nodes run until `done` holds, for at most [`WAIT_MAX`].
+    fn wait_until(&self, mut done: impl FnMut(&BTreeMap<String, Node>) -> bool) {
+        let tries = WAIT_MAX.as_millis().checked_div(POLL.as_millis()).unwrap();
+        for _ in 0..tries {
+            if done(&self.nodes) {
+                return;
+            }
+            self.runtime
+                .block_on(async { tokio::time::sleep(POLL).await });
+        }
+        panic!("timed out waiting for the nodes");
+    }
+}
+
+impl Harness for AmidHarness {
+    fn subscribe(&mut self, node: &str, aspect: &Aspect) {
+        let stream = self.node(node).network().subscribe(aspect);
+        self.streams
+            .insert((node.to_owned(), aspect.to_string()), stream);
+        self.destination(node, aspect);
+    }
+
+    fn destination(&mut self, node: &str, aspect: &Aspect) -> Destination {
+        let destination = self.node(node).register(aspect);
+        if self
+            .registered
+            .insert((node.to_owned(), aspect.to_string()))
+        {
+            let owner = node.to_owned();
+            self.wait_until(|nodes| {
+                nodes
+                    .iter()
+                    .filter(|(name, _)| **name != owner)
+                    .all(|(_, other)| other.knows_path(&destination))
+            });
+        }
+        destination
+    }
+
+    fn max_payload(&self, from: &str, to: &Destination) -> usize {
+        self.node(from).network().max_payload(to)
+    }
+
+    fn send(
+        &mut self,
+        from: &str,
+        to: &Destination,
+        class: Priority,
+        payload: Vec<u8>,
+    ) -> Result<(), SendError> {
+        let network = self.node(from).network();
+        let sent = self
+            .runtime
+            .block_on(network.send(to, class, Bytes::from(payload)));
+        sent.map(|_| ())
+    }
+
+    /// Waits until no node has a frame queued or a link busy, several checks
+    /// in a row: on the loopback address, what has left a node arrives
+    /// within that time.
+    fn settle(&mut self) {
+        let mut quiet = 0_usize;
+        self.wait_until(|nodes| {
+            let now_quiet = nodes
+                .values()
+                .all(|node| node.inspect(|engine| engine.queued() == 0 && !engine.links_busy()));
+            quiet = if now_quiet {
+                quiet.checked_add(1).unwrap()
+            } else {
+                0
+            };
+            quiet >= QUIET_CHECKS
+        });
+    }
+
+    fn drain(&mut self, node: &str, aspect: &Aspect) -> (Vec<Vec<u8>>, u64) {
+        super::drain(&self.streams[&(node.to_owned(), aspect.to_string())])
+    }
+
+    fn link_quality(&self, node: &str, peer: &str) -> bool {
+        let peer = self.node(peer).network().local_identity();
+        self.node(node).network().link_quality(&peer).is_some()
+    }
+}

@@ -1,0 +1,26 @@
+//! The section 12 conformance vectors, shared with Kizuna, against both
+//! backends (invariant API-2): the simulator, and real `amid` nodes over TCP.
+
+// Marks this file as test code, so Clippy lets it unwrap and index.
+#![cfg(test)]
+
+mod vectors;
+
+use vectors::amid::AmidHarness;
+use vectors::sim::SimHarness;
+
+#[test]
+fn api_2_the_simulator_passes_every_vector() {
+    let cases = vectors::cases();
+    assert!(cases.len() >= 10, "found {} cases", cases.len());
+    for case in &cases {
+        vectors::run(case, &mut SimHarness::new(case));
+    }
+}
+
+#[test]
+fn api_2_real_nodes_over_tcp_pass_every_vector() {
+    for case in &vectors::cases() {
+        vectors::run(case, &mut AmidHarness::new(case));
+    }
+}

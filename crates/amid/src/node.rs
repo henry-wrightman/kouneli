@@ -189,6 +189,12 @@ impl Node {
         self.network.backend().register(aspect)
     }
 
+    /// Whether the node has a path to `to` now.
+    #[must_use]
+    pub fn knows_path(&self, to: &Destination) -> bool {
+        self.inspect(|engine| engine.knows_path(to, clock::now()))
+    }
+
     /// Runs `look` on the engine, for status and tests. The lock is held
     /// only while `look` runs, which can't await.
     pub fn inspect<R>(&self, look: impl FnOnce(&Engine) -> R) -> R {
