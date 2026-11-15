@@ -50,8 +50,8 @@ pub struct Engine {
     router: Router,
     inboxes: Inboxes,
     destinations: BTreeMap<Destination, NameHash>,
-    /// The latest announce of each destination (D44).
-    announced: BTreeMap<Destination, SignedAnnounce>,
+    /// The announce last sent for each destination on each interface (D44).
+    announced: BTreeMap<(Destination, InterfaceId), SignedAnnounce>,
     interfaces: BTreeSet<InterfaceId>,
     next_announce: Millis,
     seen: SeenPackets,
@@ -163,6 +163,7 @@ impl Engine {
         self.budget.forget(interface);
         self.links.close_interface(interface);
         self.relay_links.close_interface(interface);
+        self.announced.retain(|(_, on), _| *on != interface);
     }
 
     /// Whether a first send to a neighbour opens a link to it (D31). On by
@@ -300,6 +301,13 @@ impl Engine {
     /// (spec §8).
     pub fn interface_score(&mut self, interface: InterfaceId, now: Millis) -> Option<u32> {
         self.router.interface_score(interface, now)
+    }
+
+    /// The node's announces kept to answer path requests with: one for each
+    /// destination on each open interface (D44).
+    #[must_use]
+    pub fn announces_kept(&self) -> usize {
+        self.announced.len()
     }
 
     /// Packets remembered for duplicate suppression.

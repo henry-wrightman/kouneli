@@ -220,15 +220,19 @@ fn an_answer_repeats_the_latest_announce_rather_than_signing_another() {
     let announced = random_of(&frames(&mut b, NOW)[0].1);
     deliver(&mut b, &request(to, 1), NOW);
     assert_eq!(random_of(&frames(&mut b, NOW)[0].1), announced);
-    // An interface that opens gets a fresh announce, which answers repeat
-    // from then on.
+    // An interface that opens gets a fresh announce, which answers there
+    // repeat. Answers elsewhere still repeat what was sent there, which the
+    // neighbours there heard.
     assert!(b.open_interface(OTHER, 10_000_000, false, NOW));
     let opened = random_of(&frames(&mut b, NOW)[0].1);
     assert_ne!(opened, announced);
     b.receive(OTHER, &request(to, 2)[0].1, NOW);
     assert_eq!(random_of(&frames(&mut b, NOW)[0].1), opened);
+    let later = after(NOW, PATH_ANSWER_INTERVAL);
+    deliver(&mut b, &request(to, 3), later);
+    assert_eq!(random_of(&frames(&mut b, later)[0].1), announced);
     // The periodic announce is one announce on every interface.
-    let due = after(NOW, ANNOUNCE_INTERVAL);
+    let due = after(later, ANNOUNCE_INTERVAL);
     b.tick(due);
     let round: Vec<[u8; 10]> = frames(&mut b, due)
         .iter()
@@ -271,4 +275,18 @@ fn with_no_interface_open_nothing_is_remembered() {
     assert!(a.open_interface(LINK, 10_000_000, false, NOW));
     let _ = a.send(&unknown(1), Priority::Bulk, b"m", NOW);
     assert_eq!(requests(&frames(&mut a, NOW)).len(), 1);
+}
+
+#[test]
+fn res_1_announces_kept_for_answers_go_with_their_interface() {
+    let (mut b, _) = engine(10);
+    b.register(&aspect(), NOW);
+    b.register(&ami_types::Aspect::new("kizuna.other").unwrap(), NOW);
+    for id in 2..10 {
+        let interface = InterfaceId::new(id);
+        assert!(b.open_interface(interface, 10_000_000, false, NOW));
+        assert_eq!(b.announces_kept(), 4);
+        b.close_interface(interface);
+    }
+    assert_eq!(b.announces_kept(), 2);
 }

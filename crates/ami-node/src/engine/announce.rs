@@ -1,9 +1,9 @@
 //! The node's own announces (spec §8, decision register D30, D44). Each is
-//! signed once, queued on the interfaces it is for, and kept as its
-//! destination's latest; a path request is answered with that latest one.
-//! A neighbour that has heard it takes it as a duplicate, so answering a
-//! request spends no signature and none of the destination's announce rate
-//! at that neighbour (D20).
+//! signed once and queued on the interfaces it is for, and the node keeps
+//! the last one it sent on each interface. A path request is answered with
+//! the one last sent on its interface, which a neighbour there that heard it
+//! takes as a duplicate, so answering spends no signature and none of the
+//! destination's announce rate at that neighbour (D20).
 
 use ami_crypto::fill_random;
 use ami_types::InterfaceId;
@@ -24,28 +24,34 @@ impl Engine {
             return;
         };
         for interface in interfaces {
+            self.announced
+                .insert((signed.destination(), *interface), signed.clone());
             self.queue_announce(&signed, *interface, 0);
         }
     }
 
-    /// Queues `name`'s latest announce on `interface`, signing one if there
-    /// is none yet, with this context byte, which isn't signed.
+    /// Queues the announce for `name` last sent on `interface` again, with
+    /// this context byte, which isn't signed. With none sent there yet, a
+    /// fresh one is signed and kept for `interface`.
     pub(super) fn announce_latest(&mut self, name: NameHash, interface: InterfaceId, context: u8) {
-        let destination = destination_hash(&name, &self.identity);
-        let latest = self.announced.get(&destination).cloned();
-        let Some(signed) = latest.or_else(|| self.sign_announce(name)) else {
-            return;
+        let key = (destination_hash(&name, &self.identity), interface);
+        let signed = match self.announced.get(&key).cloned() {
+            Some(signed) => signed,
+            None => {
+                let Some(signed) = self.sign_announce(name) else {
+                    return;
+                };
+                self.announced.insert(key, signed.clone());
+                signed
+            }
         };
         self.queue_announce(&signed, interface, context);
     }
 
-    /// A fresh announce for `name`, kept as its latest.
-    fn sign_announce(&mut self, name: NameHash) -> Option<SignedAnnounce> {
+    fn sign_announce(&self, name: NameHash) -> Option<SignedAnnounce> {
         let mut random = [0_u8; RANDOM_HASH_LEN];
         fill_random(&mut random).ok()?;
-        let signed = sign_announce(&self.keys, &name, &random, None, &[]).ok()?;
-        self.announced.insert(signed.destination(), signed.clone());
-        Some(signed)
+        sign_announce(&self.keys, &name, &random, None, &[]).ok()
     }
 
     fn queue_announce(&mut self, signed: &SignedAnnounce, interface: InterfaceId, context: u8) {
