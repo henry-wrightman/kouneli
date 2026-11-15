@@ -472,6 +472,27 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Low bandwidth (§13).** Interfaces under 1 Mbit/s refuse transfers not marked necessary.
 - **Revisit when:** Kizuna starts state sync (its D-14).
 
+### D33. The node runner
+
+- **Choice:**
+  - **A library in `amid`.** Kizuna links Ami in-process (D11), so the code that drives the engine over real interfaces is a library that both Kizuna and the daemon use. It lives in `amid`, the only crate allowed both Tokio's runtime and `ami-iface` (§3, ADR 0003). `amid` reaches the types it names through re-exports from `ami-core`, `ami-iface` and `ami-node`, not new dependencies.
+  - **`Node`.** `Node::start` builds the engine with the caller's keys and inbound settings and spawns one driver task on the caller's Tokio runtime. The node offers:
+    - the §12 `Network`;
+    - `register`;
+    - fresh interface IDs, never reused;
+    - `add_interface` for any `ami-iface` interface, with at most 16 waiting to be added;
+    - `shutdown`, which also happens on drop.
+  - **One driver task** owns the interfaces. It waits for a packet, a closed interface, a new interface, a send or the engine's next timer, then feeds them to the engine. It takes at most one packet from each interface per wait, so no interface starves the others. It never holds the engine's lock across a wait.
+  - **Waking on sends.** `NodeBackend` calls a hook after each send or registration that queued something, and the hook wakes the driver.
+  - **Back-pressure.** A frame leaves the engine only for an interface whose queue has room, using `Interface::has_room` and `Engine::next_frame_where`. Frames for a full interface wait in the engine's bounded queues, and the driver looks again 5 ms later. A burst never overflows a driver queue and drops frames.
+  - **Closing.** An interface whose driver stops is closed in the engine, with its links.
+  - **The clock** is milliseconds since the process first asked, so it never goes backwards.
+- **Not yet:**
+  - the daemon itself: configuration, the keys file (D10), the control socket (D11) and the command line;
+  - dialling again after a TCP connection closes (D28);
+  - accepting connections in a loop. The caller accepts and adds each one.
+- **Revisit when:** several applications share one node (D11), or the driver's single task becomes the bottleneck.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

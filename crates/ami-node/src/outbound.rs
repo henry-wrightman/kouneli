@@ -48,11 +48,15 @@ impl Outbound {
         true
     }
 
-    /// The next frame: announces first, then the highest class.
-    pub(crate) fn pop(&mut self) -> Option<Frame> {
-        self.announces
-            .pop_front()
-            .or_else(|| self.classes.iter_mut().find_map(VecDeque::pop_front))
+    /// The next frame for an interface that is `ready`: announces first,
+    /// then the highest class. Frames for other interfaces keep their place.
+    pub(crate) fn pop_where(&mut self, ready: impl Fn(InterfaceId) -> bool) -> Option<Frame> {
+        std::iter::once(&mut self.announces)
+            .chain(self.classes.iter_mut())
+            .find_map(|queue| {
+                let at = queue.iter().position(|(interface, _)| ready(*interface))?;
+                queue.remove(at)
+            })
     }
 
     /// Drops every frame for `interface`, which has closed.

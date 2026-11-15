@@ -10,6 +10,8 @@ mod links;
 mod outbound;
 mod seen;
 
+pub use ami_route::{Millis, RouterConfig};
+pub use ami_wire::IdentityKeys;
 pub use backend::NodeBackend;
 pub use budget::INBOUND_PACKETS_PER_SECOND;
 pub use engine::{ANNOUNCE_INTERVAL, Engine, NodeError, SINGLE_PAYLOAD_MAX};

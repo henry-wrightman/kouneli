@@ -158,6 +158,13 @@ impl Interface {
         self.incoming.recv().await
     }
 
+    /// Whether [`Interface::send`] would queue a packet now rather than
+    /// refuse it as full.
+    #[must_use]
+    pub fn has_room(&self) -> bool {
+        self.outgoing.capacity() > 0
+    }
+
     /// Whether the driver has stopped. Its reader stops last, whichever
     /// direction ended first, so that is what this checks.
     #[must_use]
@@ -181,5 +188,25 @@ impl Drop for Interface {
         for task in &self.tasks {
             task.abort();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ami_types::InterfaceId;
+
+    use super::{Interface, QUEUE_LEN};
+    use crate::{IfaceError, InterfaceKind};
+
+    #[test]
+    fn res_1_has_room_until_the_outbound_queue_is_full() {
+        let (interface, _uplink, _outgoing) =
+            Interface::new(InterfaceId::new(1), InterfaceKind::Tcp, None);
+        for _ in 0..QUEUE_LEN {
+            assert!(interface.has_room());
+            interface.send(vec![0; 20]).unwrap();
+        }
+        assert!(!interface.has_room());
+        assert_eq!(interface.send(vec![0; 20]), Err(IfaceError::QueueFull));
     }
 }

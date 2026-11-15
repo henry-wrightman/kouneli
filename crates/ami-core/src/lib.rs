@@ -10,6 +10,10 @@ mod config;
 mod inbound;
 mod network;
 
+pub use ami_types::{
+    Aspect, Destination, GroupId, GroupReceipt, IdentityHash, LinkQuality, Priority, SendError,
+    SendReceipt,
+};
 pub use backend::Backend;
 pub use config::InboundConfig;
 pub use inbound::{Inbound, InboundMessage, Inboxes};

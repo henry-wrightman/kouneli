@@ -1,0 +1,11 @@
+//! Ami's daemon and the node runner (spec §14, decision register D11, D33).
+//!
+//! [`Node`] drives the `ami-node` engine on the caller's Tokio runtime over
+//! `ami-iface` interfaces, and hands out the section 12 API. Applications
+//! such as Kizuna link it in-process (D11); the daemon uses the same runner.
+
+mod clock;
+mod drive;
+mod node;
+
+pub use node::{Backend, Node};

@@ -10,7 +10,7 @@ use ami_link::seal_single;
 use ami_node::{ANNOUNCE_INTERVAL, Engine, NodeBackend, SINGLE_PAYLOAD_MAX};
 use ami_route::{Millis, RouterConfig};
 use ami_types::limits::OUTBOUND_QUEUE_PER_CLASS;
-use ami_types::{Priority, SendError};
+use ami_types::{InterfaceId, Priority, SendError};
 use ami_wire::{DestinationType, Flags, Packet, PacketType, Propagation};
 use bytes::Bytes;
 
@@ -232,4 +232,51 @@ fn the_interval_and_the_backend_are_what_they_say() {
     let engine = Engine::new(keys(1), RouterConfig::default(), inboxes).unwrap();
     let backend = NodeBackend::new(engine, || NOW);
     assert_eq!(format!("{backend:?}"), "NodeBackend");
+}
+
+#[test]
+fn frames_for_an_interface_not_ready_wait_while_others_go() {
+    let (mut a, _) = engine(1);
+    let other = InterfaceId::new(2);
+    assert!(a.open_interface(other, 10_000_000, false, NOW));
+    a.register(&aspect(), NOW);
+    let first = a.next_frame_where(NOW, |interface| interface == other);
+    assert_eq!(first.map(|(interface, _)| interface), Some(other));
+    assert_eq!(
+        a.next_frame_where(NOW, |interface| interface == other),
+        None
+    );
+    assert_eq!(a.queued(), 1);
+    assert_eq!(
+        a.next_frame(NOW).map(|(interface, _)| interface),
+        Some(LINK)
+    );
+    assert_eq!(a.queued(), 0);
+}
+
+#[test]
+fn the_backend_says_when_it_queued_something() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&calls);
+    let (b, _) = engine(10);
+    let backend = NodeBackend::new(b, || NOW).with_notify(move || {
+        counter.fetch_add(1, Ordering::Relaxed);
+    });
+    let to = backend.register(&aspect());
+    assert_eq!(calls.load(Ordering::Relaxed), 1);
+    assert_eq!(
+        backend.send(&to, Priority::Bulk, Bytes::from_static(b"m")),
+        Err(SendError::NoPath)
+    );
+    assert_eq!(calls.load(Ordering::Relaxed), 1, "nothing was queued");
+    let (mut a, _) = engine(1);
+    pump(&mut backend.engine(), &mut a);
+    let to_a = a.register(&aspect(), NOW);
+    pump(&mut a, &mut backend.engine());
+    backend
+        .send(&to_a, Priority::Bulk, Bytes::from_static(b"m"))
+        .unwrap();
+    assert_eq!(calls.load(Ordering::Relaxed), 2);
 }

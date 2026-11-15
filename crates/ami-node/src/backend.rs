@@ -15,6 +15,7 @@ use crate::Engine;
 pub struct NodeBackend<C> {
     engine: Mutex<Engine>,
     clock: C,
+    queued: Option<Box<dyn Fn() + Send + Sync>>,
 }
 
 impl<C: Fn() -> Millis + Send + Sync> NodeBackend<C> {
@@ -23,6 +24,21 @@ impl<C: Fn() -> Millis + Send + Sync> NodeBackend<C> {
         Self {
             engine: Mutex::new(engine),
             clock,
+            queued: None,
+        }
+    }
+
+    /// Calls `queued` after each send or registration that may have queued
+    /// frames, so the driver knows to take them.
+    #[must_use]
+    pub fn with_notify(mut self, queued: impl Fn() + Send + Sync + 'static) -> Self {
+        self.queued = Some(Box::new(queued));
+        self
+    }
+
+    fn notify(&self) {
+        if let Some(queued) = &self.queued {
+            queued();
         }
     }
 
@@ -45,7 +61,9 @@ impl<C: Fn() -> Millis + Send + Sync> Backend for NodeBackend<C> {
 
     fn register(&self, aspect: &Aspect) -> Destination {
         let now = (self.clock)();
-        self.engine().register(aspect, now)
+        let destination = self.engine().register(aspect, now);
+        self.notify();
+        destination
     }
 
     fn max_payload(&self, _to: &Destination) -> usize {
@@ -59,7 +77,11 @@ impl<C: Fn() -> Millis + Send + Sync> Backend for NodeBackend<C> {
         payload: Bytes,
     ) -> Result<SendReceipt, SendError> {
         let now = (self.clock)();
-        self.engine().send(to, class, &payload, now)
+        let sent = self.engine().send(to, class, &payload, now);
+        if sent.is_ok() {
+            self.notify();
+        }
+        sent
     }
 
     fn link_quality(&self, peer: &IdentityHash) -> Option<LinkQuality> {

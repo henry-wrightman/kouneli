@@ -205,10 +205,25 @@ impl Engine {
     /// The next frame to send: the node's announces, then relayed announces
     /// within each interface's budget, then data by class.
     pub fn next_frame(&mut self, now: Millis) -> Option<(InterfaceId, Vec<u8>)> {
-        if let Some(frame) = self.outbound.pop() {
+        self.next_frame_where(now, |_| true)
+    }
+
+    /// The next frame for an interface that is `ready` to take one, such as
+    /// one whose driver queue has room. Frames for the others wait here.
+    pub fn next_frame_where(
+        &mut self,
+        now: Millis,
+        ready: impl Fn(InterfaceId) -> bool,
+    ) -> Option<(InterfaceId, Vec<u8>)> {
+        if let Some(frame) = self.outbound.pop_where(&ready) {
             return Some(frame);
         }
-        let interfaces: Vec<InterfaceId> = self.interfaces.iter().copied().collect();
+        let interfaces: Vec<InterfaceId> = self
+            .interfaces
+            .iter()
+            .copied()
+            .filter(|interface| ready(*interface))
+            .collect();
         interfaces.into_iter().find_map(|interface| {
             self.router
                 .next_announce(interface, now)

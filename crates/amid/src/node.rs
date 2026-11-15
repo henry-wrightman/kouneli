@@ -1,0 +1,131 @@
+//! The handle an application holds (decision register D33): the section 12
+//! API, a way to add interfaces, and shutdown.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+
+use ami_core::Backend as _;
+use ami_core::{Ami, Aspect, Destination, InboundConfig, Inboxes};
+use ami_iface::{Interface, InterfaceId};
+use ami_node::{Engine, IdentityKeys, Millis, NodeBackend, NodeError, RouterConfig};
+use tokio::sync::{Notify, mpsc};
+
+use crate::{clock, drive};
+
+/// The backend a [`Node`] runs: the engine with the process clock.
+pub type Backend = NodeBackend<fn() -> Millis>;
+
+/// Interfaces waiting to be added: at most this many.
+const ADDING_MAX: usize = 16;
+
+/// What the node and its driver share.
+#[derive(Debug, Default)]
+pub(crate) struct Shared {
+    pub(crate) stopped: AtomicBool,
+    pub(crate) wake: Notify,
+    pub(crate) interfaces: AtomicUsize,
+    pub(crate) frames_dropped: AtomicU64,
+    next_id: AtomicU32,
+}
+
+/// A running node. Dropping it shuts it down.
+#[derive(Debug)]
+pub struct Node {
+    network: Arc<Ami<Backend>>,
+    shared: Arc<Shared>,
+    adding: mpsc::Sender<Interface>,
+}
+
+impl Node {
+    /// Starts a node with `keys`, delivering into streams sized by
+    /// `inbound`, on the current Tokio runtime.
+    ///
+    /// # Errors
+    ///
+    /// [`NodeError::Config`] if the routing settings are out of range.
+    ///
+    /// # Panics
+    ///
+    /// Outside a Tokio runtime, as Tokio does.
+    pub fn start(keys: IdentityKeys, inbound: InboundConfig) -> Result<Self, NodeError> {
+        let inboxes = Inboxes::new(inbound);
+        let engine = Engine::new(keys, RouterConfig::default(), inboxes.clone())?;
+        let shared = Arc::new(Shared::default());
+        let waker = Arc::clone(&shared);
+        let now: fn() -> Millis = clock::now;
+        let backend = NodeBackend::new(engine, now).with_notify(move || waker.wake.notify_one());
+        let network = Arc::new(Ami::new(backend, inboxes));
+        let (adding, added) = mpsc::channel(ADDING_MAX);
+        tokio::spawn(drive::drive(
+            Arc::clone(&network),
+            Arc::clone(&shared),
+            added,
+        ));
+        Ok(Self {
+            network,
+            shared,
+            adding,
+        })
+    }
+
+    /// The section 12 API.
+    #[must_use]
+    pub const fn network(&self) -> &Arc<Ami<Backend>> {
+        &self.network
+    }
+
+    /// The node's destination for `aspect`, which it starts accepting and
+    /// announcing. Subscribe to the aspect first so nothing is missed.
+    pub fn register(&self, aspect: &Aspect) -> Destination {
+        self.network.backend().register(aspect)
+    }
+
+    /// A fresh ID for an interface about to be opened. IDs are never reused.
+    pub fn interface_id(&self) -> InterfaceId {
+        let id = self.shared.next_id.fetch_add(1, Ordering::Relaxed);
+        InterfaceId::new(id.saturating_add(1))
+    }
+
+    /// Hands `interface` to the node, which opens it and announces on it.
+    ///
+    /// # Errors
+    ///
+    /// The interface back if the node has shut down or too many are waiting
+    /// to be added.
+    pub fn add_interface(&self, interface: Interface) -> Result<(), Interface> {
+        if self.shared.stopped.load(Ordering::Acquire) {
+            return Err(interface);
+        }
+        self.adding
+            .try_send(interface)
+            .map_err(|error| match error {
+                mpsc::error::TrySendError::Full(i) | mpsc::error::TrySendError::Closed(i) => i,
+            })
+    }
+
+    /// Interfaces open.
+    #[must_use]
+    pub fn interfaces(&self) -> usize {
+        self.shared.interfaces.load(Ordering::Acquire)
+    }
+
+    /// Frames the engine produced that no open interface could take.
+    #[must_use]
+    pub fn frames_dropped(&self) -> u64 {
+        self.shared.frames_dropped.load(Ordering::Relaxed)
+    }
+
+    /// Stops the node: sends are refused, streams yield what they hold and
+    /// end, and every interface closes.
+    pub fn shutdown(&self) {
+        self.shared.stopped.store(true, Ordering::Release);
+        self.network.close();
+        self.shared.wake.notify_one();
+    }
+}
+
+impl Drop for Node {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
