@@ -105,15 +105,15 @@ allow = [
     # check-release-deps` reads the "xtask only" reason and rejects any shipped
     # crate that reaches these.
     { crate = "serde_json@1", reason = "xtask only: reads cargo metadata output" },
-    { crate = "serde_core@1", reason = "xtask only, and ami-sim's tests: required by serde_json and toml" },
+    { crate = "serde_core@1", reason = "xtask only, and amid's vector tests: required by serde_json and toml" },
     { crate = "itoa@1", reason = "xtask only: required by serde_json" },
     { crate = "zmij@1", reason = "xtask only: required by serde_json" },
     { crate = "memchr@2", reason = "xtask only: required by serde_json" },
-    { crate = "toml@1", reason = "xtask only, and ami-sim's tests: reads manifests, invariants, fixture specs and the spec/vectors files" },
-    { crate = "toml_parser@1", reason = "xtask only, and ami-sim's tests: required by toml" },
-    { crate = "toml_datetime@1", reason = "xtask only, and ami-sim's tests: required by toml" },
-    { crate = "serde_spanned@1", reason = "xtask only, and ami-sim's tests: required by toml" },
-    { crate = "winnow@1", reason = "xtask only, and ami-sim's tests: required by toml" },
+    { crate = "toml@1", reason = "xtask only, and amid's vector tests: reads manifests, invariants, fixture specs and the spec/vectors files" },
+    { crate = "toml_parser@1", reason = "xtask only, and amid's vector tests: required by toml" },
+    { crate = "toml_datetime@1", reason = "xtask only, and amid's vector tests: required by toml" },
+    { crate = "serde_spanned@1", reason = "xtask only, and amid's vector tests: required by toml" },
+    { crate = "winnow@1", reason = "xtask only, and amid's vector tests: required by toml" },
     # syn and its helpers run only at compile time, inside proc macros, so no
     # code from them ships. Besides xtask, curve25519-dalek-derive and
     # zeroize_derive use them.
