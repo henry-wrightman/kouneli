@@ -11,7 +11,8 @@ use ami_route::{
 };
 use ami_types::{Destination, InterfaceId, limits};
 use ami_wire::{
-    Announce, IdentityKeys, NameHash, Packet, Propagation, VerifiedAnnounce, sign_announce,
+    Announce, CONTEXT_PATH_RESPONSE, IdentityKeys, NameHash, Packet, Propagation, VerifiedAnnounce,
+    sign_announce,
 };
 
 const ME: [u8; 16] = [9; 16];
@@ -325,4 +326,32 @@ fn rebroadcast_defaults_match_the_decision_register() {
     assert_eq!(base.announce_relay_max_age, Millis(600_000));
     assert_eq!(MAX_RELAY_MAX_AGE, Millis(3_600_000));
     assert_eq!(base.transport, None);
+}
+
+#[test]
+fn a_path_response_gives_a_path_but_is_not_relayed() {
+    // It answers one requester, so passing it on to everyone would only
+    // spend bandwidth (decision register D44).
+    let mut router = transport_router(RouterConfig::default(), Medium::PointToPoint);
+    let bytes = announce_bytes(&IdentityKeys::generate().unwrap(), 1, 2);
+    let packet = Packet::parse(&bytes, limits::MTU).unwrap();
+    let response = Packet {
+        context: CONTEXT_PATH_RESPONSE,
+        ..packet
+    }
+    .encode(limits::MTU)
+    .unwrap();
+    assert_eq!(
+        router.on_announce(&verified(&response), A, Millis(0)),
+        AnnounceOutcome::New
+    );
+    assert!(
+        router
+            .path(&relayed_destination(&response), Millis(0))
+            .is_some()
+    );
+    assert_eq!(
+        (router.queued_announces(B), router.queued_announces(C)),
+        (0, 0)
+    );
 }

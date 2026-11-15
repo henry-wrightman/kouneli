@@ -17,6 +17,7 @@ mod hash;
 mod identity;
 mod naming;
 mod packet;
+mod path_request;
 
 pub use announce::{
     ANNOUNCE_MIN_LEN, Announce, AnnounceError, RANDOM_HASH_LEN, RATCHET_LEN, SignedAnnounce,
@@ -25,7 +26,11 @@ pub use announce::{
 pub use flags::{DestinationType, Flags, PacketType, Propagation};
 pub use hash::packet_hash;
 pub use identity::{IdentityKeys, IdentityPublic, PUBLIC_KEY_LEN, SECRET_KEY_LEN};
-pub use naming::{NAME_HASH_LEN, NameHash, destination_hash};
+pub use naming::{NAME_HASH_LEN, NameHash, destination_hash, plain_destination_hash};
 pub use packet::{
     HEADER_1_LEN, HEADER_2_LEN, MAX_PAYLOAD, Packet, ParseError, TransportId, WireError,
+};
+pub use path_request::{
+    CONTEXT_PATH_RESPONSE, PATH_REQUEST_NAME, PATH_REQUEST_TAG_MAX, PathRequest, PathRequestError,
+    path_request_destination,
 };

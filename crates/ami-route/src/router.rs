@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 use ami_types::limits::{MAX_HOPS, MTU};
 use ami_types::{Destination, InterfaceId};
-use ami_wire::{IdentityPublic, RANDOM_HASH_LEN, TransportId, VerifiedAnnounce};
+use ami_wire::{
+    CONTEXT_PATH_RESPONSE, IdentityPublic, RANDOM_HASH_LEN, TransportId, VerifiedAnnounce,
+};
 
 use crate::admission::Admission;
 use crate::lru::LruMap;
@@ -148,11 +150,15 @@ impl Router {
     /// Queues a fresh announce for rebroadcast on the open interfaces, if this
     /// node is a transport node and the relayed copy stays within the hop
     /// limit (spec §8, decision register D21). The context byte is copied as
-    /// received (*observe*).
+    /// received (*observe*). A path response answers one requester, so it
+    /// isn't relayed (D44, *observe*).
     fn relay(&mut self, announce: &VerifiedAnnounce<'_>, arrival: InterfaceId, now: Millis) {
         let Some(transport_id) = self.config.transport else {
             return;
         };
+        if announce.context() == CONTEXT_PATH_RESPONSE {
+            return;
+        }
         let Some(packet) = announce.relay(transport_id) else {
             return;
         };

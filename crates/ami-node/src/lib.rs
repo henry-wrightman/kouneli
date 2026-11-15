@@ -9,6 +9,7 @@ mod budget;
 mod engine;
 mod links;
 mod outbound;
+mod path_requests;
 mod relay_links;
 mod seen;
 
@@ -19,4 +20,5 @@ pub use backend::NodeBackend;
 pub use budget::INBOUND_PACKETS_PER_SECOND;
 pub use engine::{ANNOUNCE_INTERVAL, Engine, FORWARDED_MAX, NodeError, SINGLE_PAYLOAD_MAX};
 pub use links::LINK_IDLE_US;
+pub use path_requests::PATH_REQUEST_INTERVAL;
 pub use relay_links::{RELAY_LINKS_MAX, RELAY_LINKS_PER_INTERFACE};

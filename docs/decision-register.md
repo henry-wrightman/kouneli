@@ -640,7 +640,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **Not yet:**
   - **Forwarding links:** done in D42.
   - **Proofs:** a reverse table, so delivery proofs (D22) find their way back.
-  - **Path requests:** a sender with no path has to wait for the next announce, at most 10 minutes (D30).
+  - **Path requests:** a sender with no path has to wait for the next announce, at most 10 minutes (D30). Between neighbours, D44 adds them.
   - **Forwarding in a packet's own class,** which needs the class outside the sealed payload (Ami mode, spec §11) or reserved capacity per class (D9).
   - **Same-interface bounces:** on a point-to-point interface, a path that leads back out the arrival interface bounces once, until the duplicate cache stops it.
 - **Revisit when:** the interop rig shows the reference's forwarding (hop counting, the transport identity, stripping the transport ID on the last hop), or field data shows relayed traffic starving.
@@ -714,6 +714,27 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **A sender with a message every few minutes keeps its link,** and so its relay slots, for as long as it sends.
   - **Junk renews a relay's entry.** After the proof a relay can't tell a link's real packets from forged ones with its ID, so a peer on the path can keep an entry alive. It could equally hold one with a real link of its own.
 - **Revisit when:** Kizuna's traffic or field data shows links reopening often enough that the handshakes cost more than keepalives would, or relays filling with links that carry little.
+
+### D44. Path requests between neighbours
+
+- **Choice:**
+  - **A send with no path asks for one.** When `send` returns `NoPath`, the node broadcasts a path request for that destination on every open interface, in the `control` class. `NoPath` still comes back at once, so the application retries as before, and a retry a moment later can succeed instead of waiting up to 10 minutes for the next announce. The backend's wake hook fires because a frame was queued, so the request goes out at once.
+  - **The destination answers.** A node that receives a request for one of its own destinations answers with a fresh announce on the interface the request came in on, with context byte `0x0B` marking it as a path response (*observe*). The context isn't signed, so the answer verifies like any announce and goes through the same admission and replay rules (D20, D21). Being fresh, it has a new random hash, so it gives a path even to a node that heard an older announce.
+  - **Relays don't pass path responses on.** A path response answers one requester, so a transport node takes the path from it but doesn't rebroadcast it (*observe*).
+  - **Requests for others are ignored.** Only transport nodes will answer for destinations they know (see below).
+  - **Wire format (*observe*):** a request is a data packet to the plain destination named `rnstransport.path.request`, whose address is the truncated hash of its name hash alone. It carries no transport ID. Its payload is the destination wanted, then the requester's transport ID if it is a transport node, then a tag of 1 to 16 bytes. A payload over 32 bytes carries a transport ID. Anything else sent to that destination is dropped; a payload with no tag or over 48 bytes is refused. `ami-wire` parses it, with a fuzz target.
+  - **Bounds (*provisional*):**
+    - each destination is asked for at most once every 15 seconds;
+    - each of the node's destinations is answered for at most once every 15 seconds on each interface, so a flood of requests costs at most one signature per destination and interface each interval;
+    - both tables hold at most 1,024 entries (the D8 pending path request limit). Entries older than the interval make room; while all are younger, new ones are refused, so a burst of sends to unknown destinations sends no more than 1,024 requests an interval.
+  - **No budget spent.** Requests aren't decrypted, and the answer limit already bounds the signing, so they don't draw on the interface's inbound budget (D30).
+- **What it doesn't do:**
+  - **Across relays.** A transport node doesn't answer from its path table or pass on requests it can't answer, so a sender beyond a relay still waits for the next announce. That is its own change, and needs the relay to keep each destination's announce to answer with.
+  - **Retries.** The node asks once per interval, and only when an application sends. A request lost on the way is asked again only when a send after the interval finds no path.
+  - **Anyone can ask.** A request names no one and isn't signed, so any node can make the destination announce on an interface once every 15 seconds. That costs the destination a signature and an announce's bandwidth, and outside the 2% announce share (D21), as the node's own announces are.
+  - **A full queue loses a request.** An interface whose `control` queue is full misses the request; the next send after the interval asks again.
+- **Kizuna:** `NoPath` now means "no path yet; one has been asked for". Retrying the send after a few seconds is enough between neighbours.
+- **Revisit when:** the interop rig shows the reference's request format, its response context and whether it rebroadcasts path responses, or relays start answering requests.
 
 ## Deferred past the MVP
 

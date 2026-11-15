@@ -4,6 +4,7 @@
 //! arrived, and takes frames to send.
 
 mod forward;
+mod path;
 mod receive;
 mod relay_link;
 mod send;
@@ -15,11 +16,12 @@ use ami_crypto::fill_random;
 use ami_route::{Medium, Millis, Router, RouterConfig};
 use ami_types::limits::{ENCRYPTED_MDU, MTU, SEEN_PACKETS_MAX};
 use ami_types::{Aspect, Destination, IdentityHash, InterfaceId, LinkQuality};
-use ami_wire::{IdentityKeys, NameHash, RANDOM_HASH_LEN, destination_hash, sign_announce};
+use ami_wire::{IdentityKeys, NameHash, Packet, RANDOM_HASH_LEN, destination_hash, sign_announce};
 
 use crate::budget::InboundBudget;
 use crate::links::Links;
 use crate::outbound::Outbound;
+use crate::path_requests::PathRequests;
 use crate::relay_links::RelayLinks;
 use crate::seen::SeenPackets;
 
@@ -58,6 +60,7 @@ pub struct Engine {
     open_links: bool,
     forwarded: SeenPackets,
     relay_links: RelayLinks,
+    path_requests: PathRequests,
     /// When a driver last asked for frames (D39).
     flushed_at: Millis,
 }
@@ -91,6 +94,7 @@ impl Engine {
             open_links: true,
             forwarded: SeenPackets::new(FORWARDED_MAX),
             relay_links: RelayLinks::default(),
+            path_requests: PathRequests::new(),
             flushed_at: Millis(0),
         })
     }
@@ -306,6 +310,12 @@ impl Engine {
     }
 
     fn announce(&mut self, name: NameHash, interface: InterfaceId) {
+        self.announce_in(name, interface, 0);
+    }
+
+    /// Queues a fresh announce for `name` on `interface` with this context
+    /// byte, which isn't signed.
+    fn announce_in(&mut self, name: NameHash, interface: InterfaceId, context: u8) {
         let mut random = [0_u8; RANDOM_HASH_LEN];
         if fill_random(&mut random).is_err() {
             return;
@@ -313,10 +323,12 @@ impl Engine {
         let Ok(signed) = sign_announce(&self.keys, &name, &random, None, &[]) else {
             return;
         };
-        let queued = signed
-            .packet()
-            .encode(MTU)
-            .is_ok_and(|bytes| self.outbound.push_announce((interface, bytes)));
+        let queued = Packet {
+            context,
+            ..signed.packet()
+        }
+        .encode(MTU)
+        .is_ok_and(|bytes| self.outbound.push_announce((interface, bytes)));
         if !queued {
             self.announces_dropped = self.announces_dropped.saturating_add(1);
         }
