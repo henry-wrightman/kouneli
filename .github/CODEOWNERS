@@ -33,4 +33,5 @@
 /crates/ami-iface/      @henry-wrightman
 /crates/ami-core/       @henry-wrightman
 /crates/ami-ffi/        @henry-wrightman
+/crates/ami-runner/     @henry-wrightman
 /crates/amid/           @henry-wrightman
