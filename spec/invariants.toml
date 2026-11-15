@@ -94,6 +94,7 @@ tests = [
     "ami-node::forwarding_limits::res_1_forwarding_counts_against_the_arrival_interfaces_budget",
     "ami-node::forwarding_limits::res_1_the_forwarded_cache_stays_within_its_limit",
     "ami-node::forwarding_limits::res_1_forwarded_packets_fill_at_most_their_share_of_the_bulk_queue",
+    "ami-node::link_relay_limits::res_1_one_interface_holds_at_most_its_share_of_relayed_links",
     "ami-iface::driver::res_1_has_room_until_the_outbound_queue_is_full",
 ]
 
