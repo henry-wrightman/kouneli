@@ -1,6 +1,6 @@
-//! Transport nodes in the simulator (decision register D37, D39): messages
-//! cross relays through the section 12 API, and settling waits for relayed
-//! announces.
+//! Transport nodes in the simulator (decision register D37, D39, D42):
+//! messages cross relays through the section 12 API, by single packets and
+//! then by links, and settling waits for relayed announces.
 
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
@@ -55,10 +55,21 @@ fn messages_cross_two_relays_both_ways() {
         at_a.try_recv().unwrap().payload,
         Bytes::from_static(b"receipt")
     );
+    // The first sends opened links across both relays (D42), which carry
+    // the next messages.
     let peer = b.network().local_identity();
     assert!(
-        a.network().link_quality(&peer).is_none(),
-        "no link beyond a hop (D31)"
+        a.network().link_quality(&peer).is_some(),
+        "a link two relays long"
+    );
+    now(a
+        .network()
+        .send(&to_b, Priority::Consensus, Bytes::from_static(b"again")))
+    .unwrap();
+    assert!(net.settle());
+    assert_eq!(
+        at_b.try_recv().unwrap().payload,
+        Bytes::from_static(b"again")
     );
 }
 

@@ -1,5 +1,6 @@
-//! A transport node on real sockets (decision register D39, D40): two nodes
-//! that share no connection talk through a relay over TCP.
+//! A transport node on real sockets (decision register D39, D40, D42): two
+//! nodes that share no connection talk through a relay over TCP, by single
+//! packets and then by links.
 
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
@@ -88,7 +89,21 @@ fn a_relay_carries_messages_both_ways() {
         assert_eq!(got.payload, Bytes::from_static(b"vote"));
         let got = timeout(wait, at_a.recv()).await.unwrap().unwrap();
         assert_eq!(got.payload, Bytes::from_static(b"receipt"));
-        assert_eq!(relay.inspect(|engine| engine.forwarded()), 2);
+        // Each first send went as a single packet and started a link: two
+        // packets and two link requests through the relay (D42).
+        assert_eq!(relay.inspect(|engine| engine.forwarded()), 4);
+        let peer = b.network().local_identity();
+        for _ in 0..1_000 {
+            if a.network().link_quality(&peer).is_some() {
+                break;
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+        assert!(
+            a.network().link_quality(&peer).is_some(),
+            "a link across it"
+        );
+        assert_eq!(relay.inspect(|engine| engine.relay_links()), 2);
     });
 }
 

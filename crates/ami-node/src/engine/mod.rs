@@ -5,6 +5,7 @@
 
 mod forward;
 mod receive;
+mod relay_link;
 mod send;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,6 +20,7 @@ use ami_wire::{IdentityKeys, NameHash, RANDOM_HASH_LEN, destination_hash, sign_a
 use crate::budget::InboundBudget;
 use crate::links::Links;
 use crate::outbound::Outbound;
+use crate::relay_links::RelayLinks;
 use crate::seen::SeenPackets;
 
 pub use forward::FORWARDED_MAX;
@@ -55,6 +57,7 @@ pub struct Engine {
     links: Links,
     open_links: bool,
     forwarded: SeenPackets,
+    relay_links: RelayLinks,
     /// When a driver last asked for frames (D39).
     flushed_at: Millis,
 }
@@ -87,6 +90,7 @@ impl Engine {
             links: Links::new(),
             open_links: true,
             forwarded: SeenPackets::new(FORWARDED_MAX),
+            relay_links: RelayLinks::default(),
             flushed_at: Millis(0),
         })
     }
@@ -153,6 +157,7 @@ impl Engine {
         self.outbound.forget(interface);
         self.budget.forget(interface);
         self.links.close_interface(interface);
+        self.relay_links.close_interface(interface);
     }
 
     /// Whether a first send to a neighbour opens a link to it (D31). On by
@@ -200,6 +205,7 @@ impl Engine {
     /// [`Engine::next_wake`] passes.
     pub fn tick(&mut self, now: Millis) {
         self.router.expire(now);
+        self.relay_links.expire(now);
         let produced = self.links.poll(micros(now));
         self.apply(produced);
         if now < self.next_announce {

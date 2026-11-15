@@ -24,13 +24,20 @@ impl Engine {
         match packet.flags.packet_type {
             PacketType::Announce => self.take_announce(&packet, interface, now),
             PacketType::Data | PacketType::Proof if to_link => {
-                self.take_link_packet(&packet, interface, now);
+                if self.links.holds(&packet.destination) {
+                    self.take_link_packet(&packet, interface, now);
+                } else {
+                    self.relay_link_packet(&packet, interface, now);
+                }
             }
             PacketType::Data if self.destinations.contains_key(&packet.destination) => {
                 self.take_data(&packet, interface, now);
             }
             PacketType::Data => self.forward(&packet, interface, now),
-            PacketType::LinkRequest => self.take_link_request(&packet, interface, now),
+            PacketType::LinkRequest if self.destinations.contains_key(&packet.destination) => {
+                self.take_link_request(&packet, interface, now);
+            }
+            PacketType::LinkRequest => self.forward(&packet, interface, now),
             PacketType::Proof => {}
         }
     }

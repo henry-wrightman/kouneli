@@ -19,6 +19,8 @@ use chain::{BACK, LATER, NOW, ON, aspect, flood, node, parse, take, three, throu
 fn a_packet_crosses_a_relay_to_a_node_two_hops_away() {
     let (mut line, b_inboxes, to) = three();
     let stream = b_inboxes.stream(to, &aspect());
+    // Single packets only: links across relays are tested on their own.
+    line[0].set_open_links(false);
     assert!(line[1].is_transport());
     assert!(line[0].knows_path(&to, LATER));
     line[0]
@@ -43,7 +45,6 @@ fn a_packet_crosses_a_relay_to_a_node_two_hops_away() {
         (got.class, got.payload),
         (Priority::Payment, Bytes::from_static(b"spend"))
     );
-    assert_eq!(line[0].links(), 0, "no link to a node beyond a hop (D31)");
 }
 
 #[test]
@@ -164,11 +165,10 @@ fn a_path_back_through_this_node_is_not_followed() {
 }
 
 #[test]
-fn only_single_data_packets_are_forwarded() {
+fn other_kinds_of_packet_are_not_forwarded() {
     let (mut line, _, to) = three();
     let data = through(to, Some(transport_id(2)), 0, &[1; 64]);
     let kinds = [
-        (DestinationType::Single, PacketType::LinkRequest),
         (DestinationType::Single, PacketType::Proof),
         (DestinationType::Link, PacketType::Data),
         (DestinationType::Plain, PacketType::Data),

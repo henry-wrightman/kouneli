@@ -33,7 +33,8 @@ impl LinkId {
     }
 
     /// The link a packet addressed to `destination` would be on.
-    pub(crate) const fn from_destination(destination: Destination) -> Self {
+    #[must_use]
+    pub const fn from_destination(destination: Destination) -> Self {
         Self(*destination.as_bytes())
     }
 

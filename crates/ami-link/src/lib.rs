@@ -31,7 +31,7 @@ pub use channel::{CHANNEL_WINDOW, CONTEXT_CHANNEL, MAX_TRIES};
 pub use control::{CONTEXT_KEEPALIVE, CONTEXT_LINK_CLOSE};
 pub use envelope::{ENVELOPE_LEN, Envelope, INITIATOR_MESSAGE_TYPE, RESPONDER_MESSAGE_TYPE};
 pub use error::LinkError;
-pub use handshake::{LINK_PROOF_LEN, LINK_REQUEST_LEN, PendingLink, respond};
+pub use handshake::{LINK_PROOF_LEN, LINK_REQUEST_LEN, PendingLink, proves_link, respond};
 pub use packet::{CONTEXT_LINK_PROOF, CONTEXT_LINK_RTT, LinkId, LinkPacket};
 pub use proof::{DeliveryProof, PROOF_LEN};
 pub use session::{Link, Received};
