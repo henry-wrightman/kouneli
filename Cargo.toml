@@ -30,14 +30,15 @@ bytes = "1"
 # Crypto (spec section 9, decision register D2), only for ami-crypto. Features
 # are kept narrow: no OS RNG or serde inside the curve crates, since ami-crypto
 # draws randomness from getrandom itself.
-x25519-dalek = { version = "3", default-features = false, features = ["precomputed-tables", "static_secrets", "zeroize"] }
-ed25519-dalek = { version = "3", default-features = false, features = ["fast", "zeroize"] }
-aes = { version = "0.9", features = ["zeroize"] }
-cbc = { version = "0.2", default-features = false, features = ["block-padding", "zeroize"] }
-hmac = { version = "0.13", features = ["zeroize"] }
-hkdf = "0.13"
-sha2 = { version = "0.11", default-features = false, features = ["zeroize"] }
-getrandom = "0.4"
+# Versions match Kizuna's, so one node binary has one copy of each (D35).
+x25519-dalek = { version = "2", default-features = false, features = ["precomputed-tables", "static_secrets", "zeroize"] }
+ed25519-dalek = { version = "2", default-features = false, features = ["fast", "zeroize"] }
+aes = { version = "0.8", features = ["zeroize"] }
+cbc = { version = "0.1", default-features = false, features = ["block-padding", "zeroize"] }
+hmac = "0.12"
+hkdf = "0.12"
+sha2 = { version = "0.10", default-features = false }
+getrandom = "0.2"
 zeroize = { version = "1", default-features = false }
 subtle = { version = "2", default-features = false }
 
