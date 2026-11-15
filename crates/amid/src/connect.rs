@@ -1,13 +1,11 @@
 //! Listening and dialling (decision register D12, D28, D34): tasks on the
 //! caller's runtime that hand the node each connection, and stop with it.
 
-use std::future::{Future, poll_fn};
+use std::future::Future;
 use std::io;
 use std::net::SocketAddr;
-use std::pin::pin;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::task::Poll;
 use std::time::Duration;
 
 use ami_iface::{Interface, TcpAcceptor, TcpConfig, connect_tcp, listen_tcp};
@@ -57,19 +55,7 @@ impl Tasks {
 
     /// Runs `future` unless the node stops first.
     async fn unless_stopped<F: Future>(&self, future: F) -> Option<F::Output> {
-        let mut stopping = pin!(self.shared.stopping.notified());
-        stopping.as_mut().enable();
-        if self.shared.is_stopped() {
-            return None;
-        }
-        let mut future = pin!(future);
-        poll_fn(|cx| {
-            if stopping.as_mut().poll(cx).is_ready() {
-                return Poll::Ready(None);
-            }
-            future.as_mut().poll(cx).map(Some)
-        })
-        .await
+        self.shared.unless_stopped(future).await
     }
 }
 

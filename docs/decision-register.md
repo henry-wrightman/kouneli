@@ -568,6 +568,31 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **New in the graph:** `generic-array` (with `version_check` at build time), and `zeroize_derive` at build time. Kizuna's graph already has both.
 - **Revisit when:** Kizuna can move to `curve25519-dalek` 5, or an advisory hits the older lines.
 
+### D36. The control socket
+
+- **Choice:**
+  - **Where.** `amid run` listens on `DIR/control/socket`, a Unix socket. The `control` directory is created with mode 0700 and the socket set to 0600. The directory closes the window before the socket's mode is set, and there is no network port (D11).
+  - **One daemon per directory.** The daemon holds a lock on `DIR/control/lock` (`flock`, through std) while it runs, and the operating system drops it if the process dies.
+    - A second daemon that can't take the lock refuses to start, so two can't share an identity even if they start together.
+    - Holding the lock, a daemon replaces a socket left by one that crashed, and removes its own when it stops.
+  - **Path length.** A Unix socket path holds at most 103 bytes on every Unix we target. A data directory whose socket path would be longer stops the start with an error that says so.
+  - **Who.** The daemon checks each connection's peer credentials and refuses any user but its own.
+  - **Frames.** Each frame is a 2-byte big-endian length, then a body of at most 8 KiB whose first byte is its kind. That fits a status listing 64 listeners. A longer frame closes the connection. A send too large for a frame is refused by the client as too large.
+    - Requests: `status`; `send`, holding the 16-byte destination, a class byte and the payload; `subscribe`, holding the aspect.
+    - Answers: the status as text; `sent`; `subscribed`, with the destination; a `message`, with its class and payload; an `error`, as text.
+  - **One request per connection.** `status` and `send` answer once and close. `subscribe` answers `subscribed`, then streams messages until either side closes or the node stops.
+  - **Limits.**
+    - At most 8 connections at once; one more is closed at once. Each connection's slot is returned however its task ends.
+    - A client has 10 seconds to send its request.
+    - Each answer may wait 30 seconds for the client to read it, so a subscriber that stops reading loses its connection rather than holding a slot.
+    - The aspect's bounded stream drops by the §12 rule.
+  - **Commands.** `amid status --data DIR`, `amid send --data DIR --to DEST --class CLASS TEXT`, and `amid subscribe --data DIR --aspect NAME`. Each command takes only its own flags. `--` marks the rest as the text.
+  - **Printing untrusted payloads.** Anyone who knows a destination can send to it (D22), so `subscribe` never writes a payload raw. It prints `text "…"` with every control character escaped, or `hex …` for bytes that aren't UTF-8. That keeps escape sequences and fake lines off the terminal.
+  - **Registration.** Subscribing registers the aspect, which stays registered and announced after the subscriber leaves, until announces stop for ended streams (D30). The daemon's user can register any aspect.
+  - **Shared streams.** Subscribers to one aspect share its stream, as any two handles do (§12), so each message reaches one of them.
+- **Not yet:** binary payloads on the command line (text only); delivery receipts; a JSON form for scripts.
+- **Revisit when:** several applications share one node (D11), or tooling needs machine-readable status.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

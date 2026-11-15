@@ -14,6 +14,23 @@ amid run --data DIR [--listen ADDR]... [--connect ADDR]... [--udp BIND,BROADCAST
 - The keys file has mode 0600. `amid` refuses to start if anyone else can read or write it, or if it is a symlink.
 - Back the file up if the node's identity must survive the machine. There is no command that exports it.
 
+## Talking to a running daemon
+
+A running daemon listens on `DIR/control/socket`. Only its own user can reach it: the `control` directory has mode 0700, the socket 0600, and the daemon checks each client's user (D36).
+
+```
+amid status --data DIR
+amid send --data DIR --to DESTINATION [--class CLASS] TEXT
+amid subscribe --data DIR --aspect NAME
+```
+
+- `status` prints the node's identity, interfaces, listeners, links and counters.
+- `send` sends `TEXT` to a destination, given as 32 hex digits, in a class: `control`, `consensus`, `payment`, `sync` or `bulk` (the default).
+- `subscribe` prints each message to the aspect as it arrives: its class, then `text "…"` with control characters escaped, or `hex …`. Payloads come from anyone who knows the destination, so treat them as untrusted. Subscribers to one aspect share its messages.
+- `send` takes text after `--` if it starts with `--`.
+
+A second daemon on the same directory refuses to start while the first is running; it holds a lock in `DIR/control`. Keep `DIR` short: the socket's whole path must fit in 103 bytes.
+
 ## Exposure
 
 - Nothing listens unless `--listen` is given, and only on the addresses given (D12). Anyone who can reach a listener can join. There are no access codes yet, so firewall listeners to the networks you mean.
