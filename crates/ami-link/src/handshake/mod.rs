@@ -194,6 +194,32 @@ impl PendingLink {
     }
 }
 
+/// Whether `proof` is link `id`'s proof, signed by the destination's
+/// `identity` (spec §8, D42). A transport node checks this before it trusts a
+/// link it relays: it has only public keys, so it can't derive the link key,
+/// but it can tell the destination answered this request. Shape and the
+/// key's encoding are checked before the signature.
+#[must_use]
+pub fn proves_link(id: LinkId, identity: &IdentityPublic, proof: &Packet<'_>) -> bool {
+    let addressed = is_addressed(
+        proof,
+        PacketType::Proof,
+        DestinationType::Link,
+        id.destination(),
+        CONTEXT_LINK_PROOF,
+    );
+    if !addressed {
+        return false;
+    }
+    let Ok((signature, key)) = split_proof(proof.payload) else {
+        return false;
+    };
+    let signer = identity.ed25519();
+    signer
+        .verify(&signed_by_proof(id, &key, signer), &signature)
+        .is_ok()
+}
+
 /// Answers a link request to `destination`, one of `keys`' destinations,
 /// at `now_us`. Returns the responder's link, which waits for the RTT
 /// packet, and the proof to send. Shape and key encodings are checked before

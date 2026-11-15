@@ -8,13 +8,16 @@ use ami_link::{LinkError, LinkEvent, LinkId, LinkPacket, LinkTable, Output};
 use ami_transfer::{Frame, message};
 use ami_types::limits::LINK_TABLE_MAX;
 use ami_types::{Destination, IdentityHash, InterfaceId, LinkQuality, Priority};
-use ami_wire::{IdentityKeys, IdentityPublic, Packet};
+use ami_wire::{IdentityKeys, IdentityPublic, Packet, TransportId};
 
 /// One link's place in the node.
 #[derive(Debug)]
 struct Info {
     id: LinkId,
     interface: InterfaceId,
+    /// The transport node this node's packets for the link go through, for
+    /// a link it opened beyond its neighbours (D42).
+    next_hop: Option<TransportId>,
     /// The destination the link serves.
     destination: Destination,
     /// The peer's identity, for a link this node opened.
@@ -77,10 +80,12 @@ impl Links {
         self.opened.contains_key(to)
     }
 
-    /// The interface of the link this node started to `to`.
-    pub(crate) fn interface_to(&self, to: &Destination) -> Option<InterfaceId> {
+    /// The interface and next transport node of the link this node started
+    /// to `to`.
+    pub(crate) fn route_to(&self, to: &Destination) -> Option<(InterfaceId, Option<TransportId>)> {
         let id = self.opened.get(to)?;
-        Some(self.info.get(&id.destination())?.interface)
+        let info = self.info.get(&id.destination())?;
+        Some((info.interface, info.next_hop))
     }
 
     /// Closes the link this node started to `to`, and returns its close
@@ -99,18 +104,20 @@ impl Links {
             .then_some(id)
     }
 
-    /// Starts a link to `to` on `interface`, and returns its request.
+    /// Starts a link to `to` on `interface`, through `next_hop` if `to` is
+    /// beyond this node's neighbours, and returns its request.
     pub(crate) fn start(
         &mut self,
         to: Destination,
         identity: &IdentityPublic,
-        interface: InterfaceId,
+        (interface, next_hop): (InterfaceId, Option<TransportId>),
         now_us: u64,
     ) -> Option<(InterfaceId, LinkPacket)> {
         let (id, request) = self.table.initiate(to, identity, now_us).ok()?;
         let info = Info {
             id,
             interface,
+            next_hop,
             destination: to,
             peer: Some(identity.hash()),
         };
@@ -171,9 +178,12 @@ impl Links {
         else {
             return Produced::default();
         };
+        // The responder answers on the request's interface; relays carry
+        // the rest by the link's ID (D42).
         self.info.entry(id.destination()).or_insert(Info {
             id,
             interface,
+            next_hop: None,
             destination,
             peer: None,
         });

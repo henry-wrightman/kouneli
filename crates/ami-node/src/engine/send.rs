@@ -1,13 +1,15 @@
-//! Sending (decision register D30, D31): on an open link this node started
-//! to the destination, or else as a single packet, which also starts a link
-//! to a neighbour.
+//! Sending (decision register D30, D31, D42): on an open link this node
+//! started to the destination, or else as a single packet, which also starts
+//! a link to it, through relays if it is beyond a hop.
 
 use ami_link::{LinkPacket, seal_single};
 use ami_route::Millis;
 use ami_types::TRUNCATED_HASH_LEN;
 use ami_types::limits::MTU;
 use ami_types::{Destination, InterfaceId, Priority, SendError, SendReceipt};
-use ami_wire::{DestinationType, Flags, IdentityPublic, Packet, PacketType, Propagation};
+use ami_wire::{
+    DestinationType, Flags, IdentityPublic, Packet, PacketType, Propagation, TransportId,
+};
 
 use super::{Engine, SINGLE_PAYLOAD_MAX, micros};
 use crate::links::{LinkSend, Produced};
@@ -16,8 +18,8 @@ impl Engine {
     /// Sends `payload` to `to` in `class`, on the interface its path came
     /// from: on the link this node opened to `to` if it is open and can take
     /// it, or else as a single packet sealed for `to`'s identity. A first
-    /// single packet to a neighbour starts a link to it, unless links are
-    /// turned off.
+    /// single packet to a destination starts a link to it, through relays if
+    /// it is beyond a hop, unless links are turned off.
     ///
     /// # Errors
     ///
@@ -46,34 +48,34 @@ impl Engine {
         if !self.outbound.has_room(class, interface) {
             return Err(SendError::QueueFull { class });
         }
-        let neighbour = next_hop.is_none();
-        if self.send_on_link(to, interface, neighbour, class, payload, now) {
+        let route = (interface, next_hop);
+        if self.send_on_link(to, route, class, payload, now) {
             return Ok(SendReceipt::accepted());
         }
         let identity = self.router.identity(to).ok_or(SendError::NoPath)?;
         self.send_single(to, &identity, next_hop, class, payload, interface)?;
-        if self.open_links && neighbour && !self.links.has_link_to(to) {
-            self.start_link(to, &identity, interface, now);
+        if self.open_links && !self.links.has_link_to(to) {
+            self.start_link(to, &identity, route, now);
         }
         Ok(SendReceipt::accepted())
     }
 
     /// Sends on the link this node started to `to`, if it is open, still on
-    /// `to`'s path, and can take the message. A link whose neighbour has
-    /// moved, or that can't take more, is closed so a new one can start.
+    /// `to`'s path, and can take the message. A link whose path has moved to
+    /// another interface or another next relay, or that can't take more, is
+    /// closed so a new one can start.
     fn send_on_link(
         &mut self,
         to: &Destination,
-        interface: InterfaceId,
-        neighbour: bool,
+        route: (InterfaceId, Option<TransportId>),
         class: Priority,
         payload: &[u8],
         now: Millis,
     ) -> bool {
-        let Some(on) = self.links.interface_to(to) else {
+        let Some(on) = self.links.route_to(to) else {
             return false;
         };
-        if !neighbour || on != interface {
+        if on != route {
             let closing = self.links.close_to(to);
             self.queue_control(closing);
             return false;
@@ -91,19 +93,29 @@ impl Engine {
         }
     }
 
-    /// Starts a link to `to`. A request that can't be queued is abandoned,
-    /// or it would block another until the handshake timed out.
+    /// Starts a link to `to`. Beyond a hop, the request goes through the
+    /// path's next relay, which records the link (D42). A request that can't
+    /// be queued is abandoned, or it would block another until the handshake
+    /// timed out.
     fn start_link(
         &mut self,
         to: &Destination,
         identity: &IdentityPublic,
-        interface: InterfaceId,
+        route: (InterfaceId, Option<TransportId>),
         now: Millis,
     ) {
-        let Some((on, request)) = self.links.start(*to, identity, interface, micros(now)) else {
+        let Some((on, request)) = self.links.start(*to, identity, route, micros(now)) else {
             return;
         };
-        if !self.queue_link(Priority::Control, on, &request) {
+        let mut packet = request.packet();
+        if let Some(relay) = route.1 {
+            packet.transport_id = Some(relay);
+            packet.flags.propagation = Propagation::Transport;
+        }
+        let queued = packet
+            .encode(MTU)
+            .is_ok_and(|bytes| self.outbound.push(Priority::Control, (on, bytes)));
+        if !queued {
             let _ = self.links.close_to(to);
         }
     }

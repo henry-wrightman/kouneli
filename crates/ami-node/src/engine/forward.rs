@@ -3,10 +3,11 @@
 //! the destination: to the next transport node, or directly to the
 //! destination when that is a neighbour. It never opens what it forwards.
 
+use ami_link::LinkId;
 use ami_route::Millis;
 use ami_types::limits::{MAX_HOPS, MTU};
-use ami_types::{InterfaceId, Priority};
-use ami_wire::{DestinationType, Flags, Packet, Propagation, packet_hash};
+use ami_types::{Destination, InterfaceId, Priority};
+use ami_wire::{DestinationType, Flags, Packet, PacketType, Propagation, TransportId, packet_hash};
 
 use super::Engine;
 
@@ -17,62 +18,70 @@ pub const FORWARDED_MAX: usize = 16_384;
 /// The class forwarded packets queue in. A relay can't read the class byte,
 /// which is sealed, so it puts them last: a flood through this node can
 /// never delay or refuse its own higher classes (D39).
-const FORWARDED_CLASS: Priority = Priority::Bulk;
+pub(super) const FORWARDED_CLASS: Priority = Priority::Bulk;
 
 impl Engine {
-    /// Passes on a single data packet that names this node as its transport
-    /// node, if this node is one. Cheap checks come first; the arrival
-    /// interface's budget is spent only on a packet that will be queued, and
-    /// its hash is remembered only once it is.
+    /// Passes on a single data packet or link request that names this node
+    /// as its transport node, if this node is one. Cheap checks come first;
+    /// the arrival interface's budget is spent only on a packet that will be
+    /// queued, and its hash is remembered only once it is. A link request
+    /// also records the link, so its later packets can cross (D42).
     pub(super) fn forward(&mut self, packet: &Packet<'_>, arrival: InterfaceId, now: Millis) {
         let Some(own) = self.router.transport() else {
             return;
         };
-        // The receiver hands over only data packets.
+        // The receiver hands over only data packets and link requests.
         let through_us = packet.transport_id == Some(own)
             && packet.flags.destination_type == DestinationType::Single;
         let Some(hops) = packet.hops.checked_add(1).filter(|hops| *hops <= MAX_HOPS) else {
             return;
         };
-        if !through_us {
-            return;
-        }
         let hash = packet_hash(packet);
-        if self.forwarded.contains(&hash) {
+        if !through_us || self.forwarded.contains(&hash) {
             return;
         }
-        let Some(path) = self.router.path(&packet.destination, now) else {
+        let Some((out, next_hop)) = self.onward(&packet.destination, own, now) else {
             return;
         };
-        let (out, next_hop) = (path.interface(), path.next_hop());
-        // A path back through this node itself would only loop.
-        if next_hop == Some(own) || !self.interfaces.contains(&out) {
+        let request = packet.flags.packet_type == PacketType::LinkRequest;
+        // A link that turned back on its own interface couldn't tell its
+        // two directions apart (D42).
+        if request && (out == arrival || !self.relay_links.has_room(arrival, now)) {
             return;
         }
         if !self.outbound.has_room(FORWARDED_CLASS, out) || !self.budget.allow(arrival, now) {
             return;
         }
-        let propagation = if next_hop.is_some() {
-            Propagation::Transport
-        } else {
-            Propagation::Broadcast
-        };
-        let onward = Packet {
-            flags: Flags {
-                propagation,
-                ..packet.flags
-            },
-            hops,
-            transport_id: next_hop,
-            ..*packet
-        };
-        // Can't fail: a parsed payload leaves room for a transport ID.
-        let Ok(bytes) = onward.encode(MTU) else {
+        let Some(bytes) = onward_bytes(packet, hops, next_hop) else {
             return;
         };
         if self.outbound.push(FORWARDED_CLASS, (out, bytes)) {
             self.forwarded.insert(hash);
+            if request {
+                let link = LinkId::of_request(packet).destination();
+                self.relay_links
+                    .add(link, arrival, out, packet.destination, now);
+            }
         }
+    }
+
+    /// The open interface and next transport node of this node's path to
+    /// `destination`. A path back through this node itself would only loop.
+    fn onward(
+        &self,
+        destination: &Destination,
+        own: TransportId,
+        now: Millis,
+    ) -> Option<(InterfaceId, Option<TransportId>)> {
+        let path = self.router.path(destination, now)?;
+        let (out, next_hop) = (path.interface(), path.next_hop());
+        (next_hop != Some(own) && self.interfaces.contains(&out)).then_some((out, next_hop))
+    }
+
+    /// Links carried for others (D42).
+    #[must_use]
+    pub fn relay_links(&self) -> usize {
+        self.relay_links.len()
     }
 
     /// Packets remembered as forwarded.
@@ -103,4 +112,25 @@ impl Engine {
             .map(|interface| self.router.queued_announces(*interface))
             .sum()
     }
+}
+
+/// `packet` one hop further on, through `next_hop` or, with none, directly.
+/// `None` only if it can't be encoded, which a parsed payload rules out.
+fn onward_bytes(packet: &Packet<'_>, hops: u8, next_hop: Option<TransportId>) -> Option<Vec<u8>> {
+    let propagation = if next_hop.is_some() {
+        Propagation::Transport
+    } else {
+        Propagation::Broadcast
+    };
+    Packet {
+        flags: Flags {
+            propagation,
+            ..packet.flags
+        },
+        hops,
+        transport_id: next_hop,
+        ..*packet
+    }
+    .encode(MTU)
+    .ok()
 }
