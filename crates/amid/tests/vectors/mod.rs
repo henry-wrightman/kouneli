@@ -8,7 +8,6 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use ami_core::{Aspect, Destination, Priority, SendError};
-use ami_types::limits::INBOUND_STREAM_DEFAULT;
 use toml::{Table, Value};
 
 /// A payload as a vector states it.
@@ -253,7 +252,7 @@ fn parse_case(value: &Value) -> Case {
     assert!(!case.steps.is_empty(), "{} has no steps", case.name);
     let capacity = case.inbound_capacity.unwrap_or(0);
     assert!(
-        capacity <= INBOUND_STREAM_DEFAULT,
+        capacity <= ami_core::InboundConfig::default().default_capacity(),
         "{} asks for more than a stream holds",
         case.name
     );

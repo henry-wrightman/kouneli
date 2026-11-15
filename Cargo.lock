@@ -96,13 +96,9 @@ name = "ami-sim"
 version = "0.0.0"
 dependencies = [
  "ami-core",
- "ami-iface",
  "ami-node",
  "ami-types",
- "amid",
  "bytes",
- "tokio",
- "toml",
 ]
 
 [[package]]
@@ -132,8 +128,10 @@ dependencies = [
  "ami-core",
  "ami-iface",
  "ami-node",
+ "ami-sim",
  "bytes",
  "tokio",
+ "toml",
 ]
 
 [[package]]

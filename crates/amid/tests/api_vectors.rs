@@ -1,5 +1,7 @@
 //! The section 12 conformance vectors, shared with Kizuna, against both
 //! backends (invariant API-2): the simulator, and real `amid` nodes over TCP.
+//! They live here rather than in `ami-sim` because any crate may use the
+//! simulator in its tests, but the simulator may not depend on `amid`.
 
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]

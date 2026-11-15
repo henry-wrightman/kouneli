@@ -14,11 +14,6 @@ ami-node.workspace = true
 
 [dev-dependencies]
 bytes.workspace = true
-ami-iface.workspace = true
-amid = { path = "../amid" }
-tokio = { workspace = true, features = ["rt", "time"] }
-# Reads the spec vectors; approved for xtask and these tests only.
-toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
 
 [lints]
 workspace = true

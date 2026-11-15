@@ -5,7 +5,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ami_core::{Aspect, Destination, Inbound, InboundConfig, Network, Priority, SendError};
 use ami_sim::{LinkConfig, SimNet, SimNode};
-use ami_types::limits::{INBOUND_STREAM_DEFAULT, INBOUND_TOTAL_BYTES_MAX};
 use bytes::Bytes;
 
 use super::{Case, Harness};
@@ -20,12 +19,14 @@ pub struct SimHarness {
 impl SimHarness {
     pub fn new(case: &Case) -> Self {
         let mut net = SimNet::new(1);
-        let capacity = case.inbound_capacity.unwrap_or(INBOUND_STREAM_DEFAULT);
+        let capacity = case
+            .inbound_capacity
+            .unwrap_or_else(|| InboundConfig::default().default_capacity());
         let nodes: BTreeMap<String, SimNode> = case
             .nodes
             .iter()
             .map(|name| {
-                let inbound = InboundConfig::new(capacity, INBOUND_TOTAL_BYTES_MAX);
+                let inbound = InboundConfig::new(capacity, InboundConfig::default().total_bytes());
                 (name.clone(), net.add_node(inbound).unwrap())
             })
             .collect();

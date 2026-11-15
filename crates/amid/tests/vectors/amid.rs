@@ -8,7 +8,6 @@ use std::time::Duration;
 use ami_core::{Aspect, Destination, Inbound, InboundConfig, Network, Priority, SendError};
 use ami_iface::TcpConfig;
 use ami_node::IdentityKeys;
-use ami_types::limits::{INBOUND_STREAM_DEFAULT, INBOUND_TOTAL_BYTES_MAX};
 use amid::Node;
 use bytes::Bytes;
 use tokio::runtime::Runtime;
@@ -35,11 +34,13 @@ impl AmidHarness {
             .enable_all()
             .build()
             .unwrap();
-        let capacity = case.inbound_capacity.unwrap_or(INBOUND_STREAM_DEFAULT);
+        let capacity = case
+            .inbound_capacity
+            .unwrap_or_else(|| InboundConfig::default().default_capacity());
         let nodes: BTreeMap<String, Node> = runtime.block_on(async {
             let mut nodes = BTreeMap::new();
             for name in &case.nodes {
-                let inbound = InboundConfig::new(capacity, INBOUND_TOTAL_BYTES_MAX);
+                let inbound = InboundConfig::new(capacity, InboundConfig::default().total_bytes());
                 let node = Node::start(IdentityKeys::generate().unwrap(), inbound).unwrap();
                 nodes.insert(name.clone(), node);
             }
