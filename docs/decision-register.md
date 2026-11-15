@@ -593,6 +593,20 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **Not yet:** binary payloads on the command line (text only); delivery receipts; a JSON form for scripts.
 - **Revisit when:** several applications share one node (D11), or tooling needs machine-readable status.
 
+### D37. The simulator backend
+
+- **Choice:**
+  - **Real nodes, simulated wires.** `ami-sim`'s `SimNet` runs `ami-node` engines behind the real §12 `Ami`, over `ami-sim` links. The simulator therefore tests the same code `amid` runs; only time and the medium are simulated (D29).
+  - **One clock.** Every node reads the simulation's clock, which moves only when the simulation advances it.
+  - **Connections.** A connection between two nodes is a point-to-point interface on each, carried by two `ami-sim` links, one per direction. Each link has its own loss, delay, jitter, LoRa airtime and duty-cycle settings.
+  - **Running.**
+    - `settle` runs until no node has a frame waiting and no frame is in flight. On a lossless network that means every send has been delivered or dropped.
+    - `run_for` runs for a stretch of simulated time, for lossy networks where links send again.
+    - Each step hands out frames, delivers what is due, runs node timers that are due, then advances the clock to the next event.
+  - **Seeds.** Node identities and every loss and jitter draw come from the simulation's seed, so a seed and its inputs give the same schedule. Nonces and announce random hashes still come from the operating system (`ami-crypto` draws all randomness, D2). That changes bytes on the wire but not who receives what, or when.
+- **Not yet:** shared media such as several radios on one LoRa channel, and collisions (deferred in the table below); forwarding through a middle node, which waits for forwarding in the engine.
+- **Revisit when:** the engine forwards for others, or LoRa capacity planning needs shared-channel collisions.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

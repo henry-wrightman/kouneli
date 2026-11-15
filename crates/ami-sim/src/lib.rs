@@ -1,4 +1,5 @@
-//! Deterministic link simulator for tests. Dev-only (spec §15).
+//! Deterministic link simulator and simulator backend for tests. Dev-only
+//! (spec §15, decision register D37).
 //!
 //! Nothing here reads the wall clock or the operating system's randomness.
 //! Time is a [`SimClock`] that moves only when the simulation advances it, and
@@ -19,6 +20,7 @@ mod config;
 mod duty;
 mod link;
 mod lora;
+mod net;
 mod radio;
 mod rng;
 
@@ -31,5 +33,6 @@ pub use lora::{
     Bandwidth, CodingRate, HeaderMode, LoraError, LoraParams, LowDataRateOptimize,
     MAX_LORA_PAYLOAD, SpreadingFactor,
 };
+pub use net::{ConnectError, SimBackend, SimNet, SimNode};
 pub use radio::{Radio, RadioConfig, RadioStats};
 pub use rng::{Ppm, SimRng};

@@ -94,6 +94,12 @@ dependencies = [
 [[package]]
 name = "ami-sim"
 version = "0.0.0"
+dependencies = [
+ "ami-core",
+ "ami-node",
+ "ami-types",
+ "bytes",
+]
 
 [[package]]
 name = "ami-transfer"
