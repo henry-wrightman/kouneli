@@ -9,5 +9,5 @@ use crate::CryptoError;
 /// [`CryptoError::Random`] if the operating system can't supply them. Callers
 /// must not fall back to anything weaker.
 pub fn fill_random(buf: &mut [u8]) -> Result<(), CryptoError> {
-    getrandom::fill(buf).map_err(|_| CryptoError::Random)
+    getrandom::getrandom(buf).map_err(|_| CryptoError::Random)
 }

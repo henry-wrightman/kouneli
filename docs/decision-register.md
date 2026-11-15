@@ -536,6 +536,23 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - data directories whose path isn't UTF-8.
 - **Revisit when:** operators need a configuration file, or the control socket arrives.
 
+### D35. Crypto versions aligned with Kizuna
+
+- **Choice:** Ami's crypto crates move to the versions Kizuna uses, so a Kizuna node binary has one copy of each crate. Both repositories deny duplicate versions. Kizuna can't move up: its Ed25519 is `ed25519-zebra` 4, for ZIP 215 rules (Kizuna D-1), and that is built on `curve25519-dalek` 4.
+  - **Versions:**
+    - `ed25519-dalek` 2 and `x25519-dalek` 2, on `curve25519-dalek` 4;
+    - `sha2` 0.10, `hmac` 0.12 and `hkdf` 0.12, on `digest` 0.10;
+    - `aes` 0.8 and `cbc` 0.1, on `cipher` 0.4;
+    - `getrandom` 0.2;
+    - `rand_core` 0.6 where the curve crates need it.
+
+    These are the long-established lines. The ones they replace were recent major releases.
+  - **Features stay narrow:** no OS RNG and no `serde` in the curve crates, and no `getrandom` feature in `rand_core`. Ami draws randomness from `getrandom` itself, which matches Kizuna's graph.
+  - **Lost: the `zeroize` feature on `sha2` and `hmac`.** Their 0.10 and 0.12 lines don't have it. Their internal state isn't wiped on drop, but keys held by Ami still are.
+  - **Unchanged:** strict Ed25519 verification (D3) and the low-order X25519 check. The known-answer tests pass on both lines.
+  - **New in the graph:** `generic-array` (with `version_check` at build time), and `zeroize_derive` at build time. Kizuna's graph already has both.
+- **Revisit when:** Kizuna can move to `curve25519-dalek` 5, or an advisory hits the older lines.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

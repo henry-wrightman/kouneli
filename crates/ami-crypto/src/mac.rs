@@ -1,6 +1,6 @@
 //! HMAC-SHA256 and constant-time comparison (spec §9).
 
-use hmac::{Hmac, KeyInit, Mac};
+use hmac::{Hmac, Mac};
 use sha2::Sha256;
 use subtle::ConstantTimeEq;
 
