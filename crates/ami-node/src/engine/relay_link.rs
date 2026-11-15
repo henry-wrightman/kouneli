@@ -4,11 +4,11 @@
 //! destination's proof verifies, only that proof crosses, back toward the
 //! initiator.
 
-use ami_link::{CONTEXT_LINK_PROOF, LinkId, proves_link};
+use ami_link::{LinkId, proves_link};
 use ami_route::Millis;
 use ami_types::InterfaceId;
 use ami_types::limits::{MAX_HOPS, MTU};
-use ami_wire::{Packet, PacketType};
+use ami_wire::Packet;
 
 use super::Engine;
 use super::forward::FORWARDED_CLASS;
@@ -16,8 +16,9 @@ use crate::relay_links::Step;
 
 impl Engine {
     /// Passes on a packet for a link this node relays. The arrival
-    /// interface's budget is spent before the proof's signature is checked,
-    /// and only once the cheap checks pass.
+    /// interface's budget, and for a proof the node's signature budget, are
+    /// spent before the proof's signature is checked, and only once the
+    /// cheap checks pass.
     pub(super) fn relay_link_packet(
         &mut self,
         packet: &Packet<'_>,
@@ -31,27 +32,20 @@ impl Engine {
         let Some(hops) = packet.hops.checked_add(1).filter(|hops| *hops <= MAX_HOPS) else {
             return;
         };
-        let out = match step {
-            Step::To(out) => out,
-            Step::ProofTo(out, _) => {
-                let proof = packet.flags.packet_type == PacketType::Proof
-                    && packet.context == CONTEXT_LINK_PROOF;
-                if !proof {
-                    return;
-                }
-                out
-            }
-        };
+        let (Step::To(out) | Step::ProofTo(out, _)) = step;
         if !self.interfaces.contains(&out)
             || !self.outbound.has_room(FORWARDED_CLASS, out)
             || !self.budget.allow(arrival, now)
         {
             return;
         }
+        // Proofs draw on the node-wide signature budget announces use, so
+        // forged ones can't spend more CPU than forged announces (spec §8).
         if let Step::ProofTo(_, destination) = step {
-            let proven = self.router.identity(&destination).is_some_and(|identity| {
-                proves_link(LinkId::from_destination(link), &identity, packet)
-            });
+            let proven = self.router.admit_for_verification(arrival, now)
+                && self.router.identity(&destination).is_some_and(|identity| {
+                    proves_link(LinkId::from_destination(link), &identity, packet)
+                });
             if !proven {
                 return;
             }

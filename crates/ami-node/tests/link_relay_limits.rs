@@ -106,7 +106,11 @@ fn closing_an_interface_forgets_the_links_across_it() {
     line[1].receive(BACK, &request(to, 1), LATER);
     assert_eq!(line[1].relay_links(), 1);
     line[1].close_interface(ON);
-    assert_eq!(line[1].relay_links(), 0);
+    assert_eq!(line[1].relay_links(), 0, "the destination's side");
+    let (mut line, _, to) = three();
+    line[1].receive(BACK, &request(to, 1), LATER);
+    line[1].close_interface(BACK);
+    assert_eq!(line[1].relay_links(), 0, "the initiator's side");
 }
 
 #[test]

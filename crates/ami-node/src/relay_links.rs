@@ -14,9 +14,10 @@ use ami_types::{Destination, InterfaceId};
 /// Links a relay carries at once (*provisional*).
 pub const RELAY_LINKS_MAX: usize = 1_024;
 
-/// Links whose requests arrived on one interface (*provisional*), so one
-/// neighbour can't fill the table.
-pub const RELAY_LINKS_PER_INTERFACE: usize = 256;
+/// Links whose requests arrived on one interface (*provisional*). A TCP
+/// acceptor takes four connections from one address, each its own
+/// interface, so one host can hold at most a quarter of the table.
+pub const RELAY_LINKS_PER_INTERFACE: usize = 64;
 
 const UNPROVEN_FOR: Millis = Millis(HANDSHAKE_TIMEOUT_US / 1_000);
 const QUIET_FOR: Millis = Millis(STALE_US / 1_000);
@@ -120,5 +121,89 @@ impl RelayLinks {
 
     pub(crate) fn len(&self) -> usize {
         self.entries.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ami_route::Millis;
+    use ami_types::{Destination, InterfaceId};
+
+    use super::{RELAY_LINKS_MAX, RELAY_LINKS_PER_INTERFACE, RelayLinks, Step, UNPROVEN_FOR};
+
+    fn link(n: usize) -> Destination {
+        let mut bytes = [0_u8; 16];
+        bytes[..8].copy_from_slice(&n.to_le_bytes());
+        Destination::from_bytes(bytes)
+    }
+
+    const DEST: Destination = Destination::from_bytes([9; 16]);
+    const OUT: InterfaceId = InterfaceId::new(1_000);
+
+    #[test]
+    fn res_1_the_table_holds_at_most_its_total() {
+        let mut table = RelayLinks::default();
+        let interfaces = RELAY_LINKS_MAX / RELAY_LINKS_PER_INTERFACE;
+        for n in 0..RELAY_LINKS_MAX {
+            let from = InterfaceId::new(u32::try_from(n % interfaces).unwrap());
+            assert!(table.has_room(from, Millis(0)), "link {n}");
+            table.add(link(n), from, OUT, DEST, Millis(0));
+        }
+        let fresh = InterfaceId::new(u32::try_from(interfaces).unwrap());
+        assert!(
+            !table.has_room(fresh, Millis(0)),
+            "full, even for a new interface"
+        );
+        assert_eq!(table.len(), RELAY_LINKS_MAX);
+        assert!(table.has_room(fresh, UNPROVEN_FOR), "room once they expire");
+    }
+
+    #[test]
+    fn a_second_request_for_a_link_keeps_the_first() {
+        let mut table = RelayLinks::default();
+        let (a, b) = (InterfaceId::new(1), InterfaceId::new(2));
+        table.add(link(1), a, OUT, DEST, Millis(0));
+        table.add(link(1), b, OUT, Destination::from_bytes([3; 16]), Millis(0));
+        assert_eq!(
+            table.step(&link(1), OUT, Millis(0)),
+            Some(Step::ProofTo(a, DEST))
+        );
+        assert_eq!(table.step(&link(1), b, Millis(0)), None);
+    }
+
+    #[test]
+    fn steps_follow_the_two_sides_and_the_proof() {
+        let mut table = RelayLinks::default();
+        let back = InterfaceId::new(1);
+        table.add(link(1), back, OUT, DEST, Millis(0));
+        assert_eq!(
+            table.step(&link(1), back, Millis(0)),
+            None,
+            "not before the proof"
+        );
+        table.used(&link(1), Millis(5));
+        assert_eq!(table.step(&link(1), back, Millis(5)), Some(Step::To(OUT)));
+        assert_eq!(table.step(&link(1), OUT, Millis(5)), Some(Step::To(back)));
+        assert_eq!(table.step(&link(1), InterfaceId::new(7), Millis(5)), None);
+        assert_eq!(table.step(&link(2), back, Millis(5)), None);
+    }
+
+    #[test]
+    fn closing_either_side_forgets_the_link() {
+        let mut table = RelayLinks::default();
+        let back = InterfaceId::new(1);
+        table.add(link(1), back, OUT, DEST, Millis(0));
+        table.add(link(2), back, OUT, DEST, Millis(0));
+        table.add(
+            link(3),
+            InterfaceId::new(2),
+            InterfaceId::new(3),
+            DEST,
+            Millis(0),
+        );
+        table.close_interface(back);
+        assert_eq!(table.len(), 1);
+        table.close_interface(InterfaceId::new(3));
+        assert_eq!(table.len(), 0);
     }
 }
