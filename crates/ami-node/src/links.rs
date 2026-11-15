@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use ami_link::{LinkEvent, LinkId, LinkPacket, LinkTable, Output};
+use ami_link::{LinkError, LinkEvent, LinkId, LinkPacket, LinkTable, Output};
 use ami_transfer::{Frame, message};
 use ami_types::limits::LINK_TABLE_MAX;
 use ami_types::{Destination, IdentityHash, InterfaceId, LinkQuality, Priority};
@@ -19,6 +19,17 @@ struct Info {
     destination: Destination,
     /// The peer's identity, for a link this node opened.
     peer: Option<IdentityHash>,
+}
+
+/// What became of a message sent on a link.
+#[derive(Debug)]
+pub(crate) enum LinkSend {
+    /// The link took it: send this packet.
+    Sent(InterfaceId, LinkPacket),
+    /// The link's window is full; it stays open.
+    Busy,
+    /// The link can't take more and was closed, with its close packet.
+    Closed(Option<(InterfaceId, LinkPacket)>),
 }
 
 /// What the links produced: frames to send, and messages to deliver.
@@ -60,6 +71,19 @@ impl Links {
         self.opened.contains_key(to)
     }
 
+    /// The interface of the link this node started to `to`.
+    pub(crate) fn interface_to(&self, to: &Destination) -> Option<InterfaceId> {
+        let id = self.opened.get(to)?;
+        Some(self.info.get(&id.destination())?.interface)
+    }
+
+    /// Closes the link this node started to `to`, and returns its close
+    /// packet if it has one.
+    pub(crate) fn close_to(&mut self, to: &Destination) -> Option<(InterfaceId, LinkPacket)> {
+        let id = *self.opened.get(to)?;
+        self.close(id)
+    }
+
     /// The open link this node started to `to`, if there is one.
     pub(crate) fn established_to(&self, to: &Destination) -> Option<LinkId> {
         let id = *self.opened.get(to)?;
@@ -97,14 +121,31 @@ impl Links {
         class: Priority,
         payload: &[u8],
         now_us: u64,
-    ) -> Option<(InterfaceId, LinkPacket)> {
-        let interface = self.info.get(&id.destination())?.interface;
+    ) -> LinkSend {
+        let Some(interface) = self.info.get(&id.destination()).map(|info| info.interface) else {
+            return LinkSend::Busy;
+        };
         let mut body = Vec::with_capacity(payload.len().saturating_add(1));
         body.push(class.rank());
         body.extend_from_slice(payload);
-        let frame = message(&body).ok()?;
-        let packet = self.table.send(id, &frame, now_us).ok()?;
-        Some((interface, packet))
+        let Ok(frame) = message(&body) else {
+            return LinkSend::Busy;
+        };
+        match self.table.send(id, &frame, now_us) {
+            Ok(packet) => LinkSend::Sent(interface, packet),
+            Err(LinkError::WindowFull) => LinkSend::Busy,
+            // Sequence numbers used up, or the link failed: a new one is
+            // needed (D24).
+            Err(_) => LinkSend::Closed(self.close(id)),
+        }
+    }
+
+    /// Closes link `id` and forgets it.
+    fn close(&mut self, id: LinkId) -> Option<(InterfaceId, LinkPacket)> {
+        let interface = self.info.get(&id.destination()).map(|info| info.interface);
+        let packet = self.table.close(id).ok().flatten();
+        self.forget(id.destination());
+        interface.zip(packet)
     }
 
     /// Answers a request to `destination`, one of `keys`' destinations,

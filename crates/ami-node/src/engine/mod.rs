@@ -190,7 +190,9 @@ impl Engine {
     /// When [`Engine::tick`] next has something to do: the next periodic
     /// announce, or a link's next timer. Relayed announces wait on each
     /// interface's budget instead, so a transport node's driver also calls
-    /// [`Engine::next_frame`] whenever an interface can take a frame.
+    /// [`Engine::next_frame`] whenever an interface can take a frame. A send
+    /// or a received packet can bring it earlier, so read it again after
+    /// each.
     #[must_use]
     pub fn next_wake(&self) -> Millis {
         let links = self
