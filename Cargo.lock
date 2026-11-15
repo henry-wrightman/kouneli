@@ -128,8 +128,10 @@ dependencies = [
  "ami-core",
  "ami-iface",
  "ami-node",
+ "ami-sim",
  "bytes",
  "tokio",
+ "toml",
 ]
 
 [[package]]

@@ -610,6 +610,22 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **Not yet:** shared media such as several radios on one LoRa channel, and collisions (deferred in the table below); forwarding through a middle node, which waits for forwarding in the engine.
 - **Revisit when:** the engine forwards for others, or LoRa capacity planning needs shared-channel collisions.
 
+### D38. The vector runner
+
+- **Choice:**
+  - **Both backends, one interpreter.** `amid`'s `api_vectors` test reads every file under the shared vectors directory (Phase 0 item 13) and runs each case through one step interpreter against two harnesses (API-2):
+    - **Simulator:** the simulator backend (D37), every pair of nodes joined by a lossless link, waiting with `settle`;
+    - **Real nodes:** `amid` nodes on one Tokio runtime, every pair joined by a TCP connection on the loopback address.
+  - **Destinations exist before sends.** A vector names a destination by node and aspect, and its first send to it expects success. Before the first step that names it, the harness registers the destination and waits until every other node knows a path to it (`Engine::knows_path`, `Node::knows_path`). The simulator settles, then asserts each path; real nodes poll for them. Discovery is an announce's business, not the vector's. The vectors README is to say so, so that every runner, Kizuna's included, does the same. A vector therefore can't name a destination it expects to be unreachable.
+  - **Max means the sender's.** A payload of length `max` in an expectation is the length its matching send used, worked out from the sender's `max_payload`.
+  - **Settling on real nodes.** A real harness settles when no node has a frame queued or a link busy, and the frames handed to interfaces across all nodes equal the frames taken from them (`Node::traffic`), two checks in a row. Each pair shares one point-to-point connection, so the totals match exactly when nothing is in flight. The second check gives a frame just received the chance to cause a reply. It fails the test after 10 seconds.
+  - **Strict reading.** A key the README doesn't define, a case with no steps, or a stream capacity above the default fails the test. So a misspelling can't make a case skip what it meant to test.
+  - **Where it lives.** In `amid`'s tests, which may use `ami-sim` (§3 lets any crate use the simulator in tests). The simulator may not depend on `amid`, and a harness fixture deletes `amid` to check that a missing crate is reported.
+  - **Reading.** The files are read with `toml`, already approved for xtask and now for these tests too, by walking its values. No `serde` derive is needed.
+  - **A case that doesn't parse fails the test**, as does an empty vector directory. Each case's name is printed as it runs, so a failure inside a harness names its case.
+- **Not yet:** running the vectors from Kizuna's side, which Kizuna does with its own runner; vectors for link quality once a link is open, for receipts, and for errors other than `payload_too_large`.
+- **Revisit when:** a vector needs loss or timing, which only the simulator can give exactly.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

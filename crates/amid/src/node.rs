@@ -33,6 +33,8 @@ pub(crate) struct Shared {
     pub(crate) interfaces: AtomicUsize,
     pub(crate) interfaces_refused: AtomicU64,
     pub(crate) frames_dropped: AtomicU64,
+    pub(crate) frames_sent: AtomicU64,
+    pub(crate) frames_received: AtomicU64,
     next_id: AtomicU32,
     /// IDs of interfaces added and not yet closed or refused: at most the
     /// interfaces open plus those waiting to be added.
@@ -189,6 +191,13 @@ impl Node {
         self.network.backend().register(aspect)
     }
 
+    /// Whether the node has a path to `to` now, for tools and tests that
+    /// wait for an announce.
+    #[must_use]
+    pub fn knows_path(&self, to: &Destination) -> bool {
+        self.inspect(|engine| engine.knows_path(to, clock::now()))
+    }
+
     /// Runs `look` on the engine, for status and tests. The lock is held
     /// only while `look` runs, which can't await.
     pub fn inspect<R>(&self, look: impl FnOnce(&Engine) -> R) -> R {
@@ -240,6 +249,17 @@ impl Node {
         self.shared.interfaces_refused.load(Ordering::Relaxed)
     }
 
+    /// Frames handed to interfaces, and frames taken from them: on
+    /// point-to-point links, equal totals across connected nodes mean
+    /// nothing is in flight.
+    #[must_use]
+    pub fn traffic(&self) -> (u64, u64) {
+        (
+            self.shared.frames_sent.load(Ordering::Relaxed),
+            self.shared.frames_received.load(Ordering::Relaxed),
+        )
+    }
+
     /// Frames lost because their interface closed as they were handed over.
     #[must_use]
     pub fn frames_dropped(&self) -> u64 {
@@ -286,6 +306,9 @@ mod tests {
             Node::start(IdentityKeys::generate().unwrap(), InboundConfig::default()).unwrap();
         node.shared.interfaces_refused.store(2, Ordering::Relaxed);
         node.shared.frames_dropped.store(3, Ordering::Relaxed);
+        node.shared.frames_sent.store(4, Ordering::Relaxed);
+        node.shared.frames_received.store(5, Ordering::Relaxed);
+        assert_eq!(node.traffic(), (4, 5));
         assert_eq!((node.interfaces_refused(), node.frames_dropped()), (2, 3));
         let first = node.interface_id();
         assert_ne!(first, node.interface_id());

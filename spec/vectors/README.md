@@ -22,12 +22,19 @@ Every node in a case is reachable from every other node over one simulated
 link with no loss. `to = "b"` means node `b`'s destination for the step's
 `aspect` (spec §5).
 
+Before the first step that names a node's destination for an aspect, a runner
+registers that destination and waits until every other node knows a path to
+it. The vectors test the API, not discovery, so a vector can't name a
+destination it expects to be unreachable.
+
 ## Payloads
 
 A payload is a table:
 
 - `len`: an integer, or `"max"` / `"max+1"` relative to `max_payload` for the
-  step's destination as reported by the sending node.
+  step's destination as reported by the sending node. In `expect_inbound`, they
+  mean the length the matching send used: the same destination, aspect and
+  `byte`.
 - `byte`: the value every byte holds (0 to 255). Payloads in one case use
   different bytes so they can be told apart.
 

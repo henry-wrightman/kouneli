@@ -77,7 +77,9 @@ fn two_nodes_talk_over_tcp_both_ways() {
             b.network().subscribe(&aspect()),
         );
         assert_eq!(a.network().max_payload(&to_b), 382);
+        assert!(!a.knows_path(&ami_core::Destination::from_bytes([3; 16])));
         send_when_reachable(&a, &to_b, b"vote").await;
+        assert!(a.knows_path(&to_b));
         let got = timeout(Duration::from_secs(5), at_b.recv())
             .await
             .unwrap()
@@ -92,6 +94,17 @@ fn two_nodes_talk_over_tcp_both_ways() {
             .unwrap()
             .unwrap();
         assert_eq!(got.payload, Bytes::from_static(b"ack"));
+        // Over one point-to-point link, what one sends the other takes.
+        for _ in 0..500 {
+            let ((a_sent, a_got), (b_sent, b_got)) = (a.traffic(), b.traffic());
+            if a_sent == b_got && b_sent == a_got {
+                break;
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+        let ((a_sent, a_got), (b_sent, b_got)) = (a.traffic(), b.traffic());
+        assert!(a_sent > 0 && b_sent > 0);
+        assert_eq!((a_sent, b_sent), (b_got, a_got));
     });
 }
 
