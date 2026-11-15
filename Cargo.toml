@@ -31,14 +31,14 @@ bytes = "1"
 # are kept narrow: no OS RNG or serde inside the curve crates, since ami-crypto
 # draws randomness from getrandom itself.
 # Versions match Kizuna's, so one node binary has one copy of each (D35).
-x25519-dalek = { version = "2", default-features = false, features = ["precomputed-tables", "static_secrets", "zeroize"] }
-ed25519-dalek = { version = "2", default-features = false, features = ["fast", "zeroize"] }
+x25519-dalek = { version = "2.0.1", default-features = false, features = ["precomputed-tables", "static_secrets", "zeroize"] }
+ed25519-dalek = { version = "2.2", default-features = false, features = ["fast", "zeroize"] }
 aes = { version = "0.8", features = ["zeroize"] }
 cbc = { version = "0.1", default-features = false, features = ["block-padding", "zeroize"] }
 hmac = "0.12"
 hkdf = "0.12"
 sha2 = { version = "0.10", default-features = false }
-getrandom = "0.2"
+getrandom = "0.2.17"
 zeroize = { version = "1", default-features = false }
 subtle = { version = "2", default-features = false }
 
