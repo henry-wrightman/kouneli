@@ -9,7 +9,7 @@ use core::fmt;
 
 use aes::Aes256;
 use cbc::cipher::block_padding::Pkcs7;
-use cbc::cipher::{BlockModeDecrypt, BlockModeEncrypt, KeyIvInit};
+use cbc::cipher::{BlockDecryptMut, BlockEncryptMut, KeyIvInit};
 use zeroize::Zeroizing;
 
 use crate::{CryptoError, SHA256_LEN, fill_random, hmac_sha256, verify_hmac_sha256};
@@ -121,7 +121,7 @@ pub fn decrypt_token(key: &TokenKey, token: &[u8]) -> Result<Vec<u8>, CryptoErro
     verify_hmac_sha256(key.mac.as_slice(), body, tag).map_err(|_| CryptoError::Decrypt)?;
     let mut buf = ciphertext.to_vec();
     let plaintext_len = cbc::Decryptor::<Aes256>::new((&*key.cipher).into(), iv.into())
-        .decrypt_padded::<Pkcs7>(&mut buf)
+        .decrypt_padded_mut::<Pkcs7>(&mut buf)
         .map_err(|_| CryptoError::Decrypt)?
         .len();
     buf.truncate(plaintext_len);
@@ -162,7 +162,7 @@ fn cbc_encrypt(
         *dst = *src;
     }
     let ciphertext_len = cbc::Encryptor::<Aes256>::new(key.into(), iv.into())
-        .encrypt_padded::<Pkcs7>(&mut buf, plaintext.len())
+        .encrypt_padded_mut::<Pkcs7>(&mut buf, plaintext.len())
         .map_err(|_| CryptoError::InvalidLength)?
         .len();
     buf.truncate(ciphertext_len);

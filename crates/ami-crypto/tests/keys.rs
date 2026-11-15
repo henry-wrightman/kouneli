@@ -111,6 +111,47 @@ fn ed25519_refuses_a_small_order_public_key() {
 }
 
 #[test]
+fn ed25519_refuses_public_keys_of_order_eight() {
+    // Two of the curve's points of order 8: not the identity, still weak.
+    for point in [
+        "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+        "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+    ] {
+        assert_eq!(
+            Ed25519Public::from_bytes(hex_array(point)),
+            Err(CryptoError::InvalidKey),
+            "{point}"
+        );
+    }
+}
+
+#[test]
+fn ed25519_refuses_a_key_with_x_zero_and_the_sign_bit_set() {
+    // y = 1 has x = 0, so the sign bit can't be 1 in a canonical encoding.
+    let mut negative_zero = [0u8; 32];
+    negative_zero[0] = 1;
+    negative_zero[31] = 0x80;
+    assert_eq!(
+        Ed25519Public::from_bytes(negative_zero),
+        Err(CryptoError::InvalidKey)
+    );
+}
+
+#[test]
+fn ed25519_rejects_a_non_canonical_r() {
+    // R = p + 1, a non-canonical encoding of y = 1, with S = 0.
+    let public = Ed25519Secret::from_bytes(&hex_array(ED_SECRET)).public_key();
+    let mut forged = [0u8; 64];
+    forged[..32].copy_from_slice(&hex_array::<32>(
+        "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+    ));
+    assert_eq!(
+        public.verify(b"", &Signature::from_bytes(forged)),
+        Err(CryptoError::BadSignature)
+    );
+}
+
+#[test]
 fn ed25519_refuses_a_non_canonical_public_key() {
     // y = p + 3: decodes to a valid point, but isn't its canonical encoding.
     let non_canonical: [u8; 32] =

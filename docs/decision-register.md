@@ -18,10 +18,10 @@ Tokio, kept to the edges: its runtime runs only in `ami-iface` and `amid`, and `
 
 ### D2. Crypto libraries
 
-- **Choice:** RustCrypto and dalek crates, all from one release generation:
+- **Choice:** RustCrypto and dalek crates, all from one release generation (since D35, the generation Kizuna uses):
   - `x25519-dalek` and `ed25519-dalek`
   - `aes` with `cbc`, `hmac`, `hkdf` and `sha2`
-  - `rand_core` with `getrandom`, for the operating system's random number generator
+  - `getrandom`, for the operating system's random number generator. The curve crates use `rand_core` for traits only, without its `getrandom` feature.
   - `zeroize` for secrets
   - `subtle` for constant-time comparison
 - **Use:** only inside `ami-crypto` (spec §9).
@@ -535,6 +535,38 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - IPv6 zone IDs in addresses;
   - data directories whose path isn't UTF-8.
 - **Revisit when:** operators need a configuration file, or the control socket arrives.
+
+### D35. Crypto versions aligned with Kizuna
+
+- **Choice:** Ami's crypto crates move to the versions Kizuna uses, so a Kizuna node binary has one copy of each crate. Both repositories deny duplicate versions. Kizuna can't move up: its Ed25519 is `ed25519-zebra` 4, for ZIP 215 rules (Kizuna D-1), and that is built on `curve25519-dalek` 4.
+  - **Versions:**
+    - `ed25519-dalek` 2 and `x25519-dalek` 2, on `curve25519-dalek` 4;
+    - `sha2` 0.10, `hmac` 0.12 and `hkdf` 0.12, on `digest` 0.10;
+    - `aes` 0.8 and `cbc` 0.1, on `cipher` 0.4;
+    - `getrandom` 0.2;
+    - `rand_core` 0.6 where the curve crates need it.
+
+    These are the long-established lines. The ones they replace were recent major releases.
+  - **Features stay narrow:** no OS RNG and no `serde` in the curve crates, and no `getrandom` feature in `rand_core`. Ami draws randomness from `getrandom` itself, which matches Kizuna's graph.
+  - **Lost: wiping inside the hash crates.** `digest` 0.10, `block-buffer` 0.10, `sha2` 0.10, `hmac` 0.12 and `hkdf` 0.12 can't wipe their state. Copies equivalent to secrets are left in freed stack memory on every call:
+    - **Ed25519 signing:** the 32-byte seed in SHA-512's block buffer, and the hash prefix in the nonce hasher. With the prefix and one signature, the secret scalar follows.
+    - **HMAC:** the key XORed with the pads and the pad midstates, on every token MAC and check. Each is equivalent to the MAC key.
+    - **HKDF:** the X25519 shared secret and the pseudorandom key.
+
+    Exploiting any of these needs a memory disclosure: a core dump, swap, or a memory-safety bug in foreign code. Ami's own buffers (`Zeroizing` key types, token keys, shared keys) and the dalek and AES key types are still wiped.
+
+    **This departs from spec §9, "secrets use zeroizing types". The human accepted it on 2026-11-14** rather than force Kizuna to replace its consensus-critical verifier. Kizuna's `ed25519-zebra` uses the same `sha2` 0.10, so a Kizuna binary has this exposure either way. Someone who can read the leftovers can usually read the node's long-lived keys too. The one real loss is past link keys, through HKDF's leftovers. `docs/running-amid.md` tells operators to keep the node out of core dumps and swap, which covers both.
+  - **Unchanged:** strict Ed25519 verification (D3) and the low-order X25519 check. Tests now also pin:
+    - keys of order 8;
+    - a key with x = 0 and the sign bit set;
+    - a non-canonical R.
+  - **Guards, since these crates are shared with Kizuna's binary:**
+    - The allow list bans `ed25519-dalek`'s `legacy_compatibility` (which would accept S + L and break D3), `serde` in the curve crates, and `getrandom` in `rand_core`.
+    - It also bans `curve25519-dalek` below 4.1.3, for RUSTSEC-2024-0344.
+    - The workspace floors are `ed25519-dalek` 2.2, `x25519-dalek` 2.0.1 and `getrandom` 0.2.17.
+    - Kizuna should carry the same bans, since Cargo merges features across a binary.
+  - **New in the graph:** `generic-array` (with `version_check` at build time), and `zeroize_derive` at build time. Kizuna's graph already has both.
+- **Revisit when:** Kizuna can move to `curve25519-dalek` 5, or an advisory hits the older lines.
 
 ## Deferred past the MVP
 

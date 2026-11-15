@@ -1,0 +1,31 @@
+# Running amid
+
+`amid run` starts a node. Its settings are flags (decision register D34):
+
+```
+amid run --data DIR [--listen ADDR]... [--connect ADDR]... [--udp BIND,BROADCAST]... [--aspect NAME]...
+```
+
+## The data directory
+
+`DIR` holds the node's keys file, `keys`: its identity, created on the first start (D10).
+
+- The directory must belong to the user `amid` runs as, and nobody else may write to it. Otherwise `amid` refuses to start.
+- The keys file has mode 0600. `amid` refuses to start if anyone else can read or write it, or if it is a symlink.
+- Back the file up if the node's identity must survive the machine. There is no command that exports it.
+
+## Exposure
+
+- Nothing listens unless `--listen` is given, and only on the addresses given (D12). Anyone who can reach a listener can join. There are no access codes yet, so firewall listeners to the networks you mean.
+- A UDP interface binds every network interface on its port, so it can hear broadcasts (D28). Firewall that port too.
+
+## Keep secrets out of dumps and swap
+
+Some of Ami's crypto libraries leave copies of secret material in freed memory (D35). The node's keys also stay in memory while it runs. Keep both off disk:
+
+- Disable core dumps for the process, for example `LimitCORE=0` in a systemd unit, or `ulimit -c 0`.
+- Keep its memory out of swap, for example `MemorySwapMax=0` in a systemd unit, or run without swap or with encrypted swap.
+
+## Stopping
+
+`amid` keeps nothing that a stop would lose, so killing the process is safe.
