@@ -555,7 +555,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 
     Exploiting any of these needs a memory disclosure: a core dump, swap, or a memory-safety bug in foreign code. Ami's own buffers (`Zeroizing` key types, token keys, shared keys) and the dalek and AES key types are still wiped.
 
-    **This departs from spec §9, "secrets use zeroizing types", and needs the human's acceptance.** Kizuna's `ed25519-zebra` uses the same `sha2` 0.10, so a Kizuna binary has this exposure either way. Operators can disable core dumps and swap for the node. That belongs in the deployment notes.
+    **This departs from spec §9, "secrets use zeroizing types". The human accepted it on 2026-11-14** rather than force Kizuna to replace its consensus-critical verifier. Kizuna's `ed25519-zebra` uses the same `sha2` 0.10, so a Kizuna binary has this exposure either way. Someone who can read the leftovers can usually read the node's long-lived keys too. The one real loss is past link keys, through HKDF's leftovers. `docs/running-amid.md` tells operators to keep the node out of core dumps and swap, which covers both.
   - **Unchanged:** strict Ed25519 verification (D3) and the low-order X25519 check. Tests now also pin:
     - keys of order 8;
     - a key with x = 0 and the sign bit set;
