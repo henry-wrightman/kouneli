@@ -51,6 +51,8 @@ pub enum ArgsError {
     TooMany(&'static str),
     /// `run` without `--data`, or with it twice.
     Data,
+    /// An argument that isn't UTF-8.
+    NotUtf8,
 }
 
 impl fmt::Display for ArgsError {
@@ -62,6 +64,7 @@ impl fmt::Display for ArgsError {
             Self::Invalid(flag, value) => write!(f, "{flag}: can't use {value:?}"),
             Self::TooMany(flag) => write!(f, "{flag} given more than {REPEAT_MAX} times"),
             Self::Data => f.write_str("give --data once"),
+            Self::NotUtf8 => f.write_str("arguments must be UTF-8"),
         }
     }
 }
@@ -70,6 +73,20 @@ impl fmt::Display for ArgsError {
 pub const USAGE: &str = "usage: amid run --data DIR [--listen ADDR]... [--connect ADDR]...
                 [--udp BIND,BROADCAST]... [--aspect NAME]...
        amid help";
+
+/// Parses the arguments after the program's name, as the operating system
+/// gave them.
+///
+/// # Errors
+///
+/// An [`ArgsError`] naming the first problem.
+pub fn parse_os(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Command, ArgsError> {
+    let args: Vec<String> = args
+        .into_iter()
+        .map(|arg| arg.into_string().map_err(|_| ArgsError::NotUtf8))
+        .collect::<Result<_, _>>()?;
+    parse(args)
+}
 
 /// Parses the arguments after the program's name.
 ///
@@ -90,7 +107,10 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunConfig, ArgsEr
     let mut data = None;
     while let Some(flag) = args.next() {
         let name = flag_name(&flag)?;
-        let value = args.next().ok_or(ArgsError::Missing(name))?;
+        let value = args
+            .next()
+            .filter(|value| !value.starts_with("--"))
+            .ok_or(ArgsError::Missing(name))?;
         match name {
             "--data" if data.is_none() => data = Some(PathBuf::from(value)),
             "--data" => return Err(ArgsError::Data),
@@ -191,6 +211,7 @@ mod tests {
             ("run", ArgsError::Data),
             ("run --data a --data b", ArgsError::Data),
             ("run --data", ArgsError::Missing("--data")),
+            ("run --data --aspect", ArgsError::Missing("--data")),
             ("run --data d --port 1", ArgsError::Unknown("--port".into())),
             (
                 "run --data d --listen nowhere",
@@ -229,6 +250,16 @@ mod tests {
             line.push_str(&format!(" --connect 127.0.0.1:{}", 1000 + port));
         }
         assert_eq!(parse(args(&line)), Err(ArgsError::TooMany("--connect")));
+    }
+
+    #[test]
+    fn arguments_that_are_not_utf8_are_refused_not_a_panic() {
+        use std::os::unix::ffi::OsStringExt;
+        let args = ["run", "--data"].map(std::ffi::OsString::from);
+        let bad = std::ffi::OsString::from_vec(vec![0xff]);
+        let parsed = super::parse_os(args.into_iter().chain([bad]));
+        assert_eq!(parsed, Err(ArgsError::NotUtf8));
+        assert_eq!(super::parse_os(["help".into()]), Ok(Command::Help));
     }
 
     #[test]

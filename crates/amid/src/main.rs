@@ -2,10 +2,10 @@
 
 use std::process::ExitCode;
 
-use amid::cli::{Command, USAGE, parse};
+use amid::cli::{Command, USAGE, parse_os};
 
 fn main() -> ExitCode {
-    match parse(std::env::args().skip(1)) {
+    match parse_os(std::env::args_os().skip(1)) {
         Ok(Command::Help) => {
             println!("{USAGE}");
             ExitCode::SUCCESS

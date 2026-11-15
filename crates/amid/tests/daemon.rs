@@ -112,3 +112,26 @@ fn a_daemon_with_an_exposed_data_directory_refuses_to_start() {
         fs::set_permissions(&data.0, fs::Permissions::from_mode(0o700)).unwrap();
     });
 }
+
+#[test]
+fn many_interfaces_at_start_all_open() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let data = Data::new("many");
+        let mut line = format!("run --data {}", data.arg());
+        for _ in 0..20 {
+            line.push_str(" --udp 127.0.0.1:0,127.0.0.1:9");
+        }
+        let node = start(&config(&line)).await.unwrap();
+        for _ in 0..500 {
+            if node.interfaces() == 20 {
+                break;
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!((node.interfaces(), node.interfaces_refused()), (20, 0));
+    });
+}

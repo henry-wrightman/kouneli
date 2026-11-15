@@ -116,3 +116,33 @@ fn a_missing_directory_is_an_error() {
     let missing = dir.0.join("nowhere");
     assert!(matches!(load_or_create(&missing), Err(KeysError::Io(_))));
 }
+
+#[test]
+fn a_pending_file_left_by_a_crash_is_replaced() {
+    let dir = Dir::new();
+    fs::write(dir.0.join("keys.new"), b"half").unwrap();
+    let created = load_or_create(&dir.0).unwrap();
+    assert!(!dir.0.join("keys.new").exists());
+    assert_eq!(load_or_create(&dir.0).unwrap().public(), created.public());
+}
+
+#[test]
+fn a_fifo_in_place_of_the_keys_is_refused_without_waiting() {
+    let dir = Dir::new();
+    let made = std::process::Command::new("mkfifo")
+        .arg(dir.keys())
+        .status()
+        .unwrap();
+    assert!(made.success());
+    assert_eq!(load_or_create(&dir.0).err(), Some(KeysError::NotAFile));
+}
+
+#[test]
+fn keys_load_from_a_read_only_directory() {
+    let dir = Dir::new();
+    let created = load_or_create(&dir.0).unwrap();
+    fs::set_permissions(&dir.0, fs::Permissions::from_mode(0o500)).unwrap();
+    let loaded = load_or_create(&dir.0);
+    fs::set_permissions(&dir.0, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(loaded.unwrap().public(), created.public());
+}

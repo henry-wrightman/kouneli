@@ -301,6 +301,49 @@ fn a_listening_node_accepts_and_a_dialling_node_reconnects() {
     });
 }
 
+#[test]
+fn a_shut_down_node_stops_dialling_and_listening() {
+    run(async {
+        let a = node();
+        let raw = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        a.dial(raw.local_addr().unwrap(), TcpConfig::default());
+        let (first, _) = timeout(Duration::from_secs(5), raw.accept())
+            .await
+            .unwrap()
+            .unwrap();
+        let bound = a
+            .listen("127.0.0.1:0".parse().unwrap(), TcpConfig::default())
+            .await
+            .unwrap();
+        assert_eq!(a.listening(), [bound]);
+        a.shutdown();
+        drop(first);
+        assert!(
+            timeout(Duration::from_millis(1_500), raw.accept())
+                .await
+                .is_err(),
+            "no redial"
+        );
+        for _ in 0..500 {
+            if a.listening().is_empty() {
+                break;
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+        assert!(a.listening().is_empty());
+        assert!(
+            connect_tcp(a.interface_id(), bound, TcpConfig::default())
+                .await
+                .is_err()
+        );
+        assert!(
+            a.listen("127.0.0.1:0".parse().unwrap(), TcpConfig::default())
+                .await
+                .is_err()
+        );
+    });
+}
+
 /// A loopback address with a UDP port free a moment ago.
 fn free_udp_port() -> SocketAddr {
     std::net::UdpSocket::bind("127.0.0.1:0")

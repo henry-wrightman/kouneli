@@ -24,6 +24,8 @@ pub enum RunError {
     Node(NodeError),
     /// An interface couldn't be opened at this address.
     Interface(SocketAddr, io::Error),
+    /// The node stopped before the interface at this address was added.
+    Stopped(SocketAddr),
 }
 
 impl fmt::Display for RunError {
@@ -32,6 +34,7 @@ impl fmt::Display for RunError {
             Self::Keys(error) => write!(f, "keys file: {error:?}"),
             Self::Node(error) => write!(f, "node: {error:?}"),
             Self::Interface(addr, error) => write!(f, "{addr}: {error}"),
+            Self::Stopped(addr) => write!(f, "{addr}: the node stopped"),
         }
     }
 }
@@ -75,11 +78,25 @@ pub async fn start(config: &RunConfig) -> Result<Node, RunError> {
         let interface = open_udp(node.interface_id(), *bind, *broadcast)
             .await
             .map_err(|error| RunError::Interface(*bind, error))?;
-        let refused = || RunError::Interface(*bind, io::ErrorKind::Other.into());
-        node.add_interface(interface).map_err(|_| refused())?;
+        add(&node, interface)
+            .await
+            .map_err(|()| RunError::Stopped(*bind))?;
         log(&format!("UDP on {bind} to {broadcast}"));
     }
     Ok(node)
+}
+
+/// Adds `interface`, letting the driver make room when too many are
+/// waiting. Fails only if the node has stopped.
+async fn add(node: &Node, mut interface: ami_iface::Interface) -> Result<(), ()> {
+    loop {
+        match node.add_interface(interface) {
+            Ok(()) => return Ok(()),
+            Err(_) if node.is_stopped() => return Err(()),
+            Err(back) => interface = back,
+        }
+        tokio::task::yield_now().await;
+    }
 }
 
 /// One line to standard error, until `tracing` is approved (D34).

@@ -6,6 +6,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::pin::pin;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::task::Poll;
 use std::time::Duration;
 
@@ -35,11 +36,23 @@ struct Tasks {
 }
 
 impl Tasks {
-    /// Hands `interface` to the node. False once the node has gone.
+    /// Hands `interface` to the node. False once the node has gone. When
+    /// too many interfaces are waiting to be added, this one is closed and
+    /// counted, and the task carries on.
     fn add(&self, interface: Interface) -> bool {
-        self.adding
-            .upgrade()
-            .is_some_and(|adding| self.shared.add(&adding, interface).is_ok())
+        let Some(adding) = self.adding.upgrade() else {
+            return false;
+        };
+        if self.shared.add(&adding, interface).is_ok() {
+            return true;
+        }
+        if self.shared.is_stopped() || adding.is_closed() {
+            return false;
+        }
+        self.shared
+            .interfaces_refused
+            .fetch_add(1, Ordering::Relaxed);
+        true
     }
 
     /// Runs `future` unless the node stops first.
@@ -69,11 +82,18 @@ impl Node {
     ///
     /// Whatever binding returns.
     pub async fn listen(&self, addr: SocketAddr, config: TcpConfig) -> io::Result<SocketAddr> {
+        let (shared, adding) = self.parts();
+        if shared.is_stopped() {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
         let acceptor = listen_tcp(addr, config).await?;
         let bound = acceptor.local_addr()?;
-        let (shared, adding) = self.parts();
         shared.listening_on(bound);
-        tokio::spawn(accept(acceptor, Tasks { shared, adding }));
+        tokio::spawn(async move {
+            let tasks = Tasks { shared, adding };
+            accept(acceptor, &tasks).await;
+            tasks.shared.not_listening_on(bound);
+        });
         Ok(bound)
     }
 
@@ -85,7 +105,7 @@ impl Node {
     }
 }
 
-async fn accept(acceptor: TcpAcceptor, tasks: Tasks) {
+async fn accept(acceptor: TcpAcceptor, tasks: &Tasks) {
     loop {
         let id = tasks.shared.next_id();
         match tasks.unless_stopped(acceptor.accept(id)).await {
@@ -95,6 +115,8 @@ async fn accept(acceptor: TcpAcceptor, tasks: Tasks) {
                     return;
                 }
             }
+            // One connection's failure: accept the next at once.
+            Some(Err(error)) if one_connection(error.kind()) => {}
             Some(Err(_)) => {
                 if tasks.unless_stopped(sleep(ACCEPT_RETRY)).await.is_none() {
                     return;
@@ -136,4 +158,52 @@ async fn held(tasks: &Tasks, id: ami_iface::InterfaceId) -> bool {
         }
     }
     true
+}
+
+/// Whether an accept error concerns only the connection being accepted,
+/// such as a client that reset before it was accepted.
+fn one_connection(kind: io::ErrorKind) -> bool {
+    matches!(
+        kind,
+        io::ErrorKind::ConnectionAborted | io::ErrorKind::ConnectionReset
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::Ordering;
+
+    use ami_iface::{InterfaceId, open_udp};
+    use tokio::sync::mpsc;
+
+    use super::Tasks;
+    use crate::node::Shared;
+
+    #[test]
+    fn a_full_queue_closes_one_interface_but_a_gone_node_ends_the_task() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let any = "127.0.0.1:0".parse().unwrap();
+            let udp = |id| open_udp(InterfaceId::new(id), any, any);
+            let shared = Arc::new(Shared::default());
+            let (adding, mut added) = mpsc::channel(1);
+            let tasks = Tasks {
+                shared: Arc::clone(&shared),
+                adding: adding.downgrade(),
+            };
+            assert!(tasks.add(udp(1).await.unwrap()));
+            assert!(tasks.add(udp(2).await.unwrap()), "full: carry on");
+            assert_eq!(shared.interfaces_refused.load(Ordering::Relaxed), 1);
+            assert!(!shared.is_live(InterfaceId::new(2)));
+            assert!(added.recv().await.is_some());
+            added.close();
+            assert!(!tasks.add(udp(3).await.unwrap()), "gone: stop");
+            drop(adding);
+            assert!(!tasks.add(udp(4).await.unwrap()));
+        });
+    }
 }

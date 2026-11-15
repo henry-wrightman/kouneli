@@ -510,16 +510,30 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 
     A configuration file needs `toml` and `serde`, which are approved for `xtask` only. Flags are enough for relays and testing until there is a reason to ask for them. Region settings arrive with RNode.
   - **Keys file (D10).** `keys` holds the 64 secret bytes: the X25519 key, then the Ed25519 key. The daemon, or an application that links `amid` in-process, passes the data directory.
-    - The file is created with `create_new` and mode 0600 in one step.
-    - Loading refuses each of these: a symlink; a file the current user doesn't own; a file anyone else can read or write; a directory anyone else can write; a size other than 64 bytes.
-    - The current user is the owner of a probe file the node creates and removes in the directory, so no `libc` dependency is needed.
+    - **Creating.** New keys go to `keys.new`, created with `create_new` and mode 0600 in one step, then synced. That file is hard-linked into place, which fails if `keys` appeared meanwhile; then the other process's keys are loaded. Finally the directory is synced. A crash never leaves a short `keys` file, and a leftover `keys.new` is replaced.
+    - **Loading refuses:**
+      - a data directory that another user owns, or that anyone else can write;
+      - a symlink, or anything that isn't a regular file, checked before opening so a FIFO can't block the start;
+      - a file the current user doesn't own, or that anyone else can read or write;
+      - a file that changed between the check and the open (by device and inode);
+      - a size other than 64 bytes.
+
+      A read-only data directory with valid keys loads.
+    - **The current user** is the owner of `/proc/self` where there is one, as on Linux. Elsewhere it is the owner of a probe file created and removed in the temporary directory. No `libc` dependency is needed.
   - **Listening and dialling in the library.** `Node::listen` and `Node::dial` run on the caller's runtime, so Kizuna can use them too.
-    - `listen` binds only the address given and accepts in a loop. After an accept error it waits a second (D28).
+    - `listen` binds only the address given and accepts in a loop. After an accept error it waits a second (D28), unless the error concerns only that connection, such as a client resetting before the accept.
     - `dial` connects, and connects again whenever the connection closes, waiting 1 s at first and doubling to at most 60 s. A connection that stays up for 60 s resets the wait.
-    - Both stop when the node does.
+    - Both stop when the node does, or when it is dropped. They hold only a weak handle to it.
+    - When too many interfaces are waiting to be added, the new one is closed and counted, and the task carries on. A burst can't stop a listener. The daemon itself waits for room when it opens its own interfaces.
   - **No signal handling.** The node keeps nothing that a kill would lose; the keys file is written once. Handling signals needs Tokio's `signal` feature and its extra crate.
   - **Logs** go to standard error as plain lines, until `tracing` is approved.
-- **Not yet:** the control socket and the `status`, `send` and `subscribe` commands (D11), which come in their own change; a configuration file; region settings.
+- **Not yet:**
+  - the control socket and the `status`, `send` and `subscribe` commands (D11), which come in their own change;
+  - a configuration file;
+  - region settings;
+  - jitter on redialling;
+  - IPv6 zone IDs in addresses;
+  - data directories whose path isn't UTF-8.
 - **Revisit when:** operators need a configuration file, or the control socket arrives.
 
 ## Deferred past the MVP

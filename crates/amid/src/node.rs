@@ -76,6 +76,13 @@ impl Shared {
             .push(addr);
     }
 
+    pub(crate) fn not_listening_on(&self, addr: std::net::SocketAddr) {
+        self.listening
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|bound| *bound != addr);
+    }
+
     pub(crate) fn forget_all(&self) {
         self.live().clear();
     }
@@ -183,7 +190,7 @@ impl Node {
         self.shared.add(&self.adding, interface)
     }
 
-    /// The addresses the node listens on, as bound.
+    /// The addresses the node is listening on, as bound.
     #[must_use]
     pub fn listening(&self) -> Vec<std::net::SocketAddr> {
         self.shared
@@ -191,6 +198,13 @@ impl Node {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    /// Whether the node has stopped, by shutdown or because its driver
+    /// ended.
+    #[must_use]
+    pub fn is_stopped(&self) -> bool {
+        self.shared.is_stopped()
     }
 
     /// Interfaces open.
