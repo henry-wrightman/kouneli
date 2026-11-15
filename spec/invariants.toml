@@ -136,8 +136,8 @@ tests = [
 id = "API-2"
 text = "The real backends and the simulator pass the same API conformance vectors."
 tests = [
-    "amid::api_vectors::api_2_the_simulator_passes_every_vector",
-    "amid::api_vectors::api_2_real_nodes_over_tcp_pass_every_vector",
+    "ami-runner::api_vectors::api_2_the_simulator_passes_every_vector",
+    "ami-runner::api_vectors::api_2_real_nodes_over_tcp_pass_every_vector",
 ]
 
 [[invariant]]
