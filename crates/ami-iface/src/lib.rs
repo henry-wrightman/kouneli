@@ -12,6 +12,7 @@ mod kind;
 mod tcp;
 mod udp;
 
+pub use ami_types::InterfaceId;
 pub use driver::{Interface, InterfaceStats, QUEUE_LEN};
 pub use framing::{FrameDecoder, encode_frame};
 pub use kind::{IfaceError, InterfaceKind, datagram};

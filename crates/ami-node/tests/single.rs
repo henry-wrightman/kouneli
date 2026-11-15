@@ -10,7 +10,7 @@ use ami_link::seal_single;
 use ami_node::{ANNOUNCE_INTERVAL, Engine, NodeBackend, SINGLE_PAYLOAD_MAX};
 use ami_route::{Millis, RouterConfig};
 use ami_types::limits::OUTBOUND_QUEUE_PER_CLASS;
-use ami_types::{Priority, SendError};
+use ami_types::{InterfaceId, Priority, SendError};
 use ami_wire::{DestinationType, Flags, Packet, PacketType, Propagation};
 use bytes::Bytes;
 
@@ -232,4 +232,70 @@ fn the_interval_and_the_backend_are_what_they_say() {
     let engine = Engine::new(keys(1), RouterConfig::default(), inboxes).unwrap();
     let backend = NodeBackend::new(engine, || NOW);
     assert_eq!(format!("{backend:?}"), "NodeBackend");
+}
+
+#[test]
+fn frames_for_an_interface_not_ready_wait_while_others_go() {
+    let (mut a, _) = engine(1);
+    let other = InterfaceId::new(2);
+    assert!(a.open_interface(other, 10_000_000, false, NOW));
+    a.register(&aspect(), NOW);
+    let first = a.next_frame_where(NOW, |interface| interface == other);
+    assert_eq!(first.map(|(interface, _)| interface), Some(other));
+    assert_eq!(
+        a.next_frame_where(NOW, |interface| interface == other),
+        None
+    );
+    assert_eq!(a.queued(), 1);
+    assert_eq!(
+        a.next_frame(NOW).map(|(interface, _)| interface),
+        Some(LINK)
+    );
+    assert_eq!(a.queued(), 0);
+}
+
+#[test]
+fn the_backend_says_when_it_queued_something() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&calls);
+    let (b, _) = engine(10);
+    let backend = NodeBackend::new(b, || NOW).with_notify(move || {
+        counter.fetch_add(1, Ordering::Relaxed);
+    });
+    let to = backend.register(&aspect());
+    assert_eq!(calls.load(Ordering::Relaxed), 1);
+    assert_eq!(
+        backend.send(&to, Priority::Bulk, Bytes::from_static(b"m")),
+        Err(SendError::NoPath)
+    );
+    assert_eq!(calls.load(Ordering::Relaxed), 1, "nothing was queued");
+    let (mut a, _) = engine(1);
+    pump(&mut backend.engine(), &mut a);
+    let to_a = a.register(&aspect(), NOW);
+    pump(&mut a, &mut backend.engine());
+    backend
+        .send(&to_a, Priority::Bulk, Bytes::from_static(b"m"))
+        .unwrap();
+    assert_eq!(calls.load(Ordering::Relaxed), 2);
+}
+
+#[test]
+fn opening_an_interface_never_puts_off_the_periodic_announce() {
+    let (mut b, _) = engine(10);
+    b.register(&aspect(), NOW);
+    while b.next_frame(NOW).is_some() {}
+    let later = Millis(NOW.0 + 1_000);
+    assert!(b.open_interface(InterfaceId::new(2), 10_000_000, false, later));
+    assert_eq!(std::iter::from_fn(|| b.next_frame(later)).count(), 1);
+    assert_eq!(b.next_wake(), NOW.saturating_add(ANNOUNCE_INTERVAL));
+    b.tick(NOW.saturating_add(ANNOUNCE_INTERVAL));
+    assert_eq!(std::iter::from_fn(|| b.next_frame(NOW)).count(), 2);
+}
+
+#[test]
+fn with_nothing_registered_no_announce_is_due() {
+    let (a, _) = engine(1);
+    assert_eq!(a.next_wake(), Millis(u64::MAX));
 }

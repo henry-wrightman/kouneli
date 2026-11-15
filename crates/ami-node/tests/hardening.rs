@@ -233,3 +233,42 @@ fn own_announces_past_the_queue_are_counted() {
     assert_eq!(a.announces_dropped(), 300 - 256);
     assert_eq!(a.queued(), 256);
 }
+
+#[test]
+fn res_1_a_slow_interface_fills_at_most_three_quarters_of_a_class_queue() {
+    use ami_types::limits::OUTBOUND_QUEUE_PER_CLASS;
+    let (mut a, _) = engine(1);
+    a.set_open_links(false);
+    let other = InterfaceId::new(2);
+    assert!(a.open_interface(other, 10_000_000, false, NOW));
+    let (mut b, _) = engine(10);
+    let (mut c, _) = engine(20);
+    let to_b = b.register(&aspect(), NOW);
+    let to_c = c.register(&aspect(), NOW);
+    pump(&mut b, &mut a);
+    for (_, bytes) in std::iter::from_fn(|| c.next_frame(NOW)) {
+        a.receive(other, &bytes, NOW);
+    }
+    while a.next_frame(NOW).is_some() {}
+    let mut taken = 0;
+    while a.send(&to_b, Priority::Sync, b"m", NOW).is_ok() {
+        taken += 1;
+    }
+    assert_eq!(
+        taken,
+        OUTBOUND_QUEUE_PER_CLASS - OUTBOUND_QUEUE_PER_CLASS / 4
+    );
+    assert!(a.send(&to_c, Priority::Sync, b"m", NOW).is_ok());
+    let third = InterfaceId::new(3);
+    assert!(a.open_interface(third, 10_000_000, false, NOW));
+    a.close_interface(third);
+    assert!(
+        a.send(&to_b, Priority::Sync, b"m", NOW).is_err(),
+        "two still share"
+    );
+    a.close_interface(other);
+    assert!(
+        a.send(&to_b, Priority::Sync, b"m", NOW).is_ok(),
+        "alone, it may use the rest"
+    );
+}

@@ -9,6 +9,13 @@ publish.workspace = true
 
 [dependencies]
 ami-core.workspace = true
+ami-iface.workspace = true
+ami-node.workspace = true
+bytes.workspace = true
+tokio = { workspace = true, features = ["rt", "time", "sync"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "time", "sync"] }
 
 [lints]
 workspace = true

@@ -43,7 +43,7 @@ impl Engine {
             return Err(SendError::NoPath);
         }
         // Checked first, so a message the link takes is never refused after.
-        if !self.outbound.has_room(class) {
+        if !self.outbound.has_room(class, interface) {
             return Err(SendError::QueueFull { class });
         }
         let neighbour = next_hop.is_none();

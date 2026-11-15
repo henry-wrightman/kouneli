@@ -120,6 +120,10 @@ name = "amid"
 version = "0.0.0"
 dependencies = [
  "ami-core",
+ "ami-iface",
+ "ami-node",
+ "bytes",
+ "tokio",
 ]
 
 [[package]]
