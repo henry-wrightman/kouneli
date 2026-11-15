@@ -254,6 +254,26 @@ mod tests {
                 "--data d --port 1",
                 ArgsError::Unknown("--port".into()),
             ),
+            (
+                "status",
+                "--data d --to x",
+                ArgsError::Unknown("--to".into()),
+            ),
+            (
+                "status",
+                "--data d --aspect a",
+                ArgsError::Unknown("--aspect".into()),
+            ),
+            (
+                "subscribe",
+                "--data d --class bulk",
+                ArgsError::Unknown("--class".into()),
+            ),
+            (
+                "send",
+                "--data d --aspect a",
+                ArgsError::Unknown("--aspect".into()),
+            ),
             ("send", "--data d hi", ArgsError::Missing("--to")),
             ("send", "--data d --to --class", ArgsError::Missing("--to")),
             ("subscribe", "--data d", ArgsError::Missing("--aspect")),

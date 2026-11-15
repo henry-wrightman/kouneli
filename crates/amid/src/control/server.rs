@@ -86,15 +86,13 @@ pub(crate) fn serve(dir: &Path, node: &Node) -> io::Result<()> {
 /// daemons share a directory (D36).
 fn claim(socket: &Path) -> io::Result<File> {
     let parent = socket.parent().ok_or(io::ErrorKind::InvalidInput)?;
-    match DirBuilder::new().mode(0o700).create(parent) {
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-            if !fs::symlink_metadata(parent)?.is_dir() {
-                return Err(io::ErrorKind::AlreadyExists.into());
-            }
-            fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
-        }
-        other => other?,
+    // It may exist already. Whatever stopped its creation stops the check
+    // below, which refuses anything but a directory, a symlink included.
+    let _ = DirBuilder::new().mode(0o700).create(parent);
+    if !fs::symlink_metadata(parent)?.is_dir() {
+        return Err(io::ErrorKind::AlreadyExists.into());
     }
+    fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
     let lock = OpenOptions::new()
         .write(true)
         .create(true)

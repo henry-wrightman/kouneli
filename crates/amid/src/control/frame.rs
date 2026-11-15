@@ -301,4 +301,29 @@ mod tests {
             ));
         });
     }
+
+    /// A stream that fails at once with a reset.
+    struct Reset;
+
+    impl tokio::io::AsyncRead for Reset {
+        fn poll_read(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+            _: &mut tokio::io::ReadBuf<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Err(std::io::ErrorKind::ConnectionReset.into()))
+        }
+    }
+
+    #[test]
+    fn a_failing_stream_is_an_error_not_an_end() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let read = runtime.block_on(read(&mut Reset));
+        assert_eq!(
+            read,
+            Err(ControlError::Io(std::io::ErrorKind::ConnectionReset))
+        );
+    }
 }

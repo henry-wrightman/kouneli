@@ -103,10 +103,18 @@ fn send_and_subscribe_carry_a_message_between_daemons() {
             sleep(Duration::from_millis(10)).await;
         }
         sent.unwrap();
-        let got = timeout(Duration::from_secs(5), subscription.next())
+        control::send(&data_a.0, &to, Priority::Bulk, b"again")
             .await
             .unwrap();
-        assert_eq!(got, Some((Priority::Payment, b"hello".to_vec())));
+        for expected in [
+            (Priority::Payment, b"hello".to_vec()),
+            (Priority::Bulk, b"again".to_vec()),
+        ] {
+            let got = timeout(Duration::from_secs(5), subscription.next())
+                .await
+                .unwrap();
+            assert_eq!(got, Some(expected));
+        }
     });
 }
 
@@ -242,5 +250,76 @@ fn res_1_a_client_that_says_nothing_is_closed_after_ten_seconds() {
         assert!(early.is_err(), "still open after nine seconds");
         let closed = timeout(Duration::from_secs(2), silent.read(&mut buf)).await;
         assert!(matches!(closed, Ok(Ok(0) | Err(_))), "{closed:?}");
+    });
+}
+
+#[test]
+fn the_size_limits_hold_at_their_edges() {
+    run(async {
+        let data = Data::new("edges");
+        let _node = daemon(&data, "").await;
+        let nowhere = ami_core::Destination::from_bytes([7; 16]);
+        let fits = vec![0; control::FRAME_MAX - 18];
+        let refused = control::send(&data.0, &nowhere, Priority::Bulk, &fits).await;
+        assert_eq!(
+            refused,
+            Err(ControlError::Refused("PayloadTooLarge { max: 382 }".into())),
+            "the largest frame reaches the node"
+        );
+        let over = vec![0; control::FRAME_MAX - 17];
+        let refused = control::send(&data.0, &nowhere, Priority::Bulk, &over).await;
+        assert_eq!(refused, Err(ControlError::TooLarge));
+    });
+}
+
+/// A data directory whose socket path is exactly `len` bytes.
+fn data_with_socket_path(len: usize) -> Data {
+    let base = Data::new("x");
+    let prefix = base
+        .0
+        .as_os_str()
+        .len()
+        .checked_add("/control/socket".len())
+        .unwrap();
+    drop(base);
+    Data::new(&format!(
+        "x{}",
+        "p".repeat(len.checked_sub(prefix).unwrap())
+    ))
+}
+
+#[test]
+fn a_socket_path_of_103_bytes_works_and_104_does_not() {
+    run(async {
+        let longest = data_with_socket_path(103);
+        assert_eq!(socket(&longest.0).as_os_str().len(), 103);
+        let line = format!("run --data {}", longest.0.display());
+        let Ok(Command::Run(config)) = parse(line.split_whitespace().map(str::to_owned)) else {
+            panic!("bad flags");
+        };
+        assert!(start(&config).await.is_ok());
+        let over = data_with_socket_path(104);
+        let line = format!("run --data {}", over.0.display());
+        let Ok(Command::Run(config)) = parse(line.split_whitespace().map(str::to_owned)) else {
+            panic!("bad flags");
+        };
+        assert!(matches!(start(&config).await, Err(RunError::Control(_))));
+    });
+}
+
+#[test]
+fn a_control_path_that_is_not_a_directory_stops_the_start() {
+    run(async {
+        let data = Data::new("notdir");
+        fs::write(data.0.join("control"), b"").unwrap();
+        let line = format!("run --data {}", data.0.display());
+        let Ok(Command::Run(config)) = parse(line.split_whitespace().map(str::to_owned)) else {
+            panic!("bad flags");
+        };
+        let started = start(&config).await;
+        assert!(
+            matches!(&started, Err(RunError::Control(e)) if e.kind() == std::io::ErrorKind::AlreadyExists),
+            "{started:?}"
+        );
     });
 }
