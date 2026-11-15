@@ -1,0 +1,122 @@
+//! The `amid` program itself (decision register D34): its exit codes, what
+//! it prints, and a daemon that starts and says so.
+
+// Marks this file as test code, so Clippy lets it unwrap and index.
+#![cfg(test)]
+
+use std::fs;
+use std::io::{BufRead, BufReader};
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::mpsc::sync_channel;
+use std::time::Duration;
+
+const AMID: &str = env!("CARGO_BIN_EXE_amid");
+
+/// A fresh data directory with `mode`, removed when dropped.
+struct Data(PathBuf);
+
+impl Data {
+    fn new(name: &str, mode: u32) -> Self {
+        let path = std::env::temp_dir().join(format!("amid-bin-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir(&path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for Data {
+    fn drop(&mut self) {
+        let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o700));
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn help_prints_the_usage_and_succeeds() {
+    let out = Command::new(AMID).arg("help").output().unwrap();
+    assert!(out.status.success());
+    assert!(
+        String::from_utf8(out.stdout)
+            .unwrap()
+            .starts_with("usage: amid run --data DIR")
+    );
+}
+
+#[test]
+fn a_bad_command_line_says_why_and_exits_2() {
+    let out = Command::new(AMID).output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        stderr.starts_with("amid: expected `run` or `help`\nusage:"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn a_daemon_that_cant_start_says_why_and_exits_1() {
+    let data = Data::new("exposed", 0o777);
+    let out = Command::new(AMID)
+        .args(["run", "--data"])
+        .arg(&data.0)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        "amid: keys file: DirectoryExposed\n"
+    );
+}
+
+#[test]
+fn a_daemon_reports_what_it_set_up_and_runs_until_stopped() {
+    let data = Data::new("running", 0o700);
+    let mut child = Command::new(AMID)
+        .args([
+            "run",
+            "--listen",
+            "127.0.0.1:0",
+            "--aspect",
+            "kizuna.zone",
+            "--data",
+        ])
+        .arg(&data.0)
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stderr = child.stderr.take().unwrap();
+    let (lines, received) = sync_channel(16);
+    std::thread::spawn(move || {
+        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+            if lines.send(line).is_err() {
+                return;
+            }
+        }
+    });
+    let mut seen = Vec::new();
+    while let Ok(line) = received.recv_timeout(Duration::from_secs(10)) {
+        let done = line.starts_with("amid: running as");
+        seen.push(line);
+        if done {
+            break;
+        }
+    }
+    assert!(child.try_wait().unwrap().is_none(), "still running");
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(
+        seen[0].starts_with("amid: kizuna.zone is Destination("),
+        "{seen:?}"
+    );
+    assert!(
+        seen[1].starts_with("amid: listening on 127.0.0.1:"),
+        "{seen:?}"
+    );
+    assert!(
+        seen[2].starts_with("amid: running as IdentityHash("),
+        "{seen:?}"
+    );
+}

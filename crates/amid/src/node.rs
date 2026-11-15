@@ -83,10 +83,6 @@ impl Shared {
             .retain(|bound| *bound != addr);
     }
 
-    pub(crate) fn forget_all(&self) {
-        self.live().clear();
-    }
-
     fn live(&self) -> MutexGuard<'_, BTreeSet<InterfaceId>> {
         self.live.lock().unwrap_or_else(PoisonError::into_inner)
     }

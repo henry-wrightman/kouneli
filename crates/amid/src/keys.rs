@@ -66,8 +66,10 @@ pub fn load_or_create(dir: &Path) -> Result<IdentityKeys, KeysError> {
     let path = dir.join(KEYS_FILE);
     match fs::symlink_metadata(&path) {
         Ok(meta) => load(&path, &meta, user),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => create(dir),
-        Err(error) => Err(error.into()),
+        // Whatever stopped the lookup, such as no file yet or no permission,
+        // either lets creation go ahead or stops it with its own error. An
+        // existing file is never replaced: the link into place fails.
+        Err(_) => create(dir, user),
     }
 }
 
@@ -90,30 +92,36 @@ fn load(path: &Path, meta: &fs::Metadata, user: u32) -> Result<IdentityKeys, Key
     if (opened.dev(), opened.ino()) != (meta.dev(), meta.ino()) {
         return Err(KeysError::NotAFile);
     }
-    let mut bytes = Zeroizing::new([0_u8; SECRET_KEY_LEN]);
-    match file.read_exact(bytes.as_mut()) {
-        Ok(()) => {}
-        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {
-            return Err(KeysError::Malformed);
+    // One byte more than the keys, to tell a long file from a whole one.
+    let mut buf = Zeroizing::new([0_u8; SECRET_KEY_LEN + 1]);
+    let read = read_up_to(&mut file, buf.as_mut())?;
+    let bytes = buf.first_chunk::<SECRET_KEY_LEN>();
+    match bytes {
+        Some(bytes) if read == SECRET_KEY_LEN => Ok(IdentityKeys::from_secret_bytes(bytes)),
+        _ => Err(KeysError::Malformed),
+    }
+}
+
+/// Reads until `buf` is full or the file ends, and returns how much it read.
+fn read_up_to(file: &mut File, buf: &mut [u8]) -> io::Result<usize> {
+    let mut filled = 0_usize;
+    while let Some(rest) = buf.get_mut(filled..).filter(|rest| !rest.is_empty()) {
+        match file.read(rest)? {
+            0 => break,
+            n => filled = filled.saturating_add(n),
         }
-        Err(error) => return Err(error.into()),
     }
-    if file.read(&mut [0_u8; 1])? != 0 {
-        return Err(KeysError::Malformed);
-    }
-    Ok(IdentityKeys::from_secret_bytes(&bytes))
+    Ok(filled)
 }
 
 /// Writes new keys to a pending file, then links it into place, so a crash
 /// never leaves a short keys file. Another process that got there first
 /// wins, and its keys are loaded.
-fn create(dir: &Path) -> Result<IdentityKeys, KeysError> {
+fn create(dir: &Path, user: u32) -> Result<IdentityKeys, KeysError> {
     let keys = IdentityKeys::generate().map_err(|_| KeysError::Io(io::ErrorKind::Other))?;
     let pending = dir.join(PENDING_FILE);
-    match fs::remove_file(&pending) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
-        _ => {}
-    }
+    // A leftover from a crash. If it can't be removed, creating it fails.
+    let _ = fs::remove_file(&pending);
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -126,7 +134,10 @@ fn create(dir: &Path) -> Result<IdentityKeys, KeysError> {
     File::open(dir)?.sync_all()?;
     match linked {
         Ok(()) => Ok(keys),
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => load_or_create(dir),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            let path = dir.join(KEYS_FILE);
+            load(&path, &fs::symlink_metadata(&path)?, user)
+        }
         Err(error) => Err(error.into()),
     }
 }
@@ -157,4 +168,25 @@ fn current_user() -> Result<u32, KeysError> {
         }
     }
     Err(KeysError::Io(io::ErrorKind::AlreadyExists))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::{create, current_user, load_or_create};
+
+    #[test]
+    fn keys_that_appear_while_creating_are_loaded_not_replaced() {
+        let dir = std::env::temp_dir().join(format!("amid-keys-race-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir(&dir).unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        let first = load_or_create(&dir).unwrap();
+        // As if another process linked its keys in just before this one.
+        let raced = create(&dir, current_user().unwrap());
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(raced.unwrap().public(), first.public());
+    }
 }

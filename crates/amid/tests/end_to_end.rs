@@ -344,6 +344,29 @@ fn a_shut_down_node_stops_dialling_and_listening() {
     });
 }
 
+#[test]
+fn a_listener_keeps_accepting_and_a_live_connection_is_not_dialled_again() {
+    run(async {
+        let (a, b, c) = (node(), node(), node());
+        let addr = b
+            .listen("127.0.0.1:0".parse().unwrap(), TcpConfig::default())
+            .await
+            .unwrap();
+        a.dial(addr, TcpConfig::default());
+        c.dial(addr, TcpConfig::default());
+        for _ in 0..500 {
+            if b.interfaces() == 2 {
+                break;
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(b.interfaces(), 2, "both dialled in");
+        // Past the first redial wait: neither dialler connects again.
+        sleep(Duration::from_millis(1_500)).await;
+        assert_eq!((a.interfaces(), b.interfaces(), c.interfaces()), (1, 2, 1));
+    });
+}
+
 /// A loopback address with a UDP port free a moment ago.
 fn free_udp_port() -> SocketAddr {
     std::net::UdpSocket::bind("127.0.0.1:0")

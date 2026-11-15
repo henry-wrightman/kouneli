@@ -41,7 +41,6 @@ impl Drop for StopOnExit<'_> {
         self.0.close();
         self.1.stop();
         self.1.interfaces.store(0, Ordering::Release);
-        self.1.forget_all();
     }
 }
 
