@@ -6,6 +6,8 @@
 
 mod clock;
 mod drive;
+mod handle;
 mod node;
 
+pub use handle::NetworkHandle;
 pub use node::{Backend, Node};

@@ -105,8 +105,8 @@ impl Engine {
     }
 
     /// Opens an interface of `bitrate_bps`, `shared` for broadcast media,
-    /// and announces every destination on it. Returns false if routing has
-    /// no room for another interface.
+    /// and announces every destination on it at once. Returns false if
+    /// routing has no room for another interface.
     pub fn open_interface(
         &mut self,
         interface: InterfaceId,
@@ -126,17 +126,21 @@ impl Engine {
             return false;
         }
         self.interfaces.insert(interface);
+        self.outbound.set_shared(self.interfaces.len() > 1);
+        // The periodic announce keeps its time: opening an interface, which
+        // a peer can make happen by connecting, mustn't put it off for the
+        // others (D33).
         let names: Vec<NameHash> = self.destinations.values().copied().collect();
         for name in names {
             self.announce(name, interface);
         }
-        self.next_announce = now.saturating_add(ANNOUNCE_INTERVAL);
         true
     }
 
     /// Forgets an interface that has closed, and anything queued for it.
     pub fn close_interface(&mut self, interface: InterfaceId) {
         self.interfaces.remove(&interface);
+        self.outbound.set_shared(self.interfaces.len() > 1);
         self.router.remove_interface(interface);
         self.outbound.forget(interface);
         self.budget.forget(interface);
@@ -199,7 +203,13 @@ impl Engine {
             .links
             .next_deadline_us()
             .map_or(u64::MAX, |us| us.div_ceil(1_000));
-        Millis(self.next_announce.0.min(links))
+        // With nothing registered there is nothing to announce.
+        let announce = if self.destinations.is_empty() {
+            u64::MAX
+        } else {
+            self.next_announce.0
+        };
+        Millis(announce.min(links))
     }
 
     /// The next frame to send: the node's announces, then relayed announces

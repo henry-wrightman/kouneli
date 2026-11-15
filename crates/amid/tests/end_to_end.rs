@@ -131,6 +131,8 @@ fn later_messages_go_over_the_link_the_first_one_opened() {
             got,
             [Bytes::from_static(b"one"), Bytes::from_static(b"two")]
         );
+        let singles = b.inspect(|engine| engine.seen());
+        assert_eq!(singles, 1, "only the first went as a single packet");
     });
 }
 
@@ -164,12 +166,12 @@ fn a_closed_connection_is_forgotten_with_its_links() {
         let to_b = b.register(&aspect());
         send_when_reachable(&a, &to_b, b"m").await;
         for _ in 0..500 {
-            if b.interfaces() == 1 && b.network().backend().engine().links() == 1 {
+            if b.interfaces() == 1 && b.inspect(|engine| engine.links()) == 1 {
                 break;
             }
             sleep(Duration::from_millis(10)).await;
         }
-        assert_eq!(b.network().backend().engine().links(), 1);
+        assert_eq!(b.inspect(|engine| engine.links()), 1);
         a.shutdown();
         for _ in 0..500 {
             if b.interfaces() == 0 {
@@ -178,7 +180,7 @@ fn a_closed_connection_is_forgotten_with_its_links() {
             sleep(Duration::from_millis(10)).await;
         }
         assert_eq!(b.interfaces(), 0);
-        assert_eq!(b.network().backend().engine().links(), 0);
+        assert_eq!(b.inspect(|engine| engine.links()), 0);
     });
 }
 
@@ -196,6 +198,33 @@ fn a_shut_down_node_refuses_sends_and_interfaces() {
                 .await,
             Err(SendError::Closed)
         );
+    });
+}
+
+#[test]
+fn an_interface_whose_id_is_in_use_is_refused() {
+    run(async {
+        let (a, b) = (node(), node());
+        let (first, _keep) = tcp(&a, &b).await;
+        let id = first.id();
+        a.add_interface(first).unwrap();
+        let acceptor = listen_tcp("127.0.0.1:0".parse().unwrap(), TcpConfig::default())
+            .await
+            .unwrap();
+        let addr = acceptor.local_addr().unwrap();
+        let accepting =
+            tokio::spawn(async move { acceptor.accept(ami_iface::InterfaceId::new(9)).await });
+        let again = connect_tcp(id, addr, TcpConfig::default()).await.unwrap();
+        let _accepted = accepting.await.unwrap().unwrap();
+        a.add_interface(again).unwrap();
+        for _ in 0..500 {
+            if a.interfaces_refused() == 1 {
+                break;
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!((a.interfaces(), a.interfaces_refused()), (1, 1));
+        assert_eq!(a.frames_dropped(), 0);
     });
 }
 

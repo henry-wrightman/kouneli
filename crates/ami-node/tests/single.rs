@@ -280,3 +280,22 @@ fn the_backend_says_when_it_queued_something() {
         .unwrap();
     assert_eq!(calls.load(Ordering::Relaxed), 2);
 }
+
+#[test]
+fn opening_an_interface_never_puts_off_the_periodic_announce() {
+    let (mut b, _) = engine(10);
+    b.register(&aspect(), NOW);
+    while b.next_frame(NOW).is_some() {}
+    let later = Millis(NOW.0 + 1_000);
+    assert!(b.open_interface(InterfaceId::new(2), 10_000_000, false, later));
+    assert_eq!(std::iter::from_fn(|| b.next_frame(later)).count(), 1);
+    assert_eq!(b.next_wake(), NOW.saturating_add(ANNOUNCE_INTERVAL));
+    b.tick(NOW.saturating_add(ANNOUNCE_INTERVAL));
+    assert_eq!(std::iter::from_fn(|| b.next_frame(NOW)).count(), 2);
+}
+
+#[test]
+fn with_nothing_registered_no_announce_is_due() {
+    let (a, _) = engine(1);
+    assert_eq!(a.next_wake(), Millis(u64::MAX));
+}

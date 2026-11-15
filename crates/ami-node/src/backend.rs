@@ -28,8 +28,9 @@ impl<C: Fn() -> Millis + Send + Sync> NodeBackend<C> {
         }
     }
 
-    /// Calls `queued` after each send or registration that may have queued
-    /// frames, so the driver knows to take them.
+    /// Calls `queued` after each send or registration that queued frames,
+    /// so the driver knows to take them. The engine's lock is released
+    /// first.
     #[must_use]
     pub fn with_notify(mut self, queued: impl Fn() + Send + Sync + 'static) -> Self {
         self.queued = Some(Box::new(queued));
@@ -77,8 +78,14 @@ impl<C: Fn() -> Millis + Send + Sync> Backend for NodeBackend<C> {
         payload: Bytes,
     ) -> Result<SendReceipt, SendError> {
         let now = (self.clock)();
-        let sent = self.engine().send(to, class, &payload, now);
-        if sent.is_ok() {
+        let mut engine = self.engine();
+        let before = engine.queued();
+        let sent = engine.send(to, class, &payload, now);
+        // A refused send may still have queued something, such as a link's
+        // close.
+        let queued = sent.is_ok() || engine.queued() != before;
+        drop(engine);
+        if queued {
             self.notify();
         }
         sent

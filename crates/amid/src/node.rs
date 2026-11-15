@@ -10,7 +10,7 @@ use ami_iface::{Interface, InterfaceId};
 use ami_node::{Engine, IdentityKeys, Millis, NodeBackend, NodeError, RouterConfig};
 use tokio::sync::{Notify, mpsc};
 
-use crate::{clock, drive};
+use crate::{NetworkHandle, clock, drive};
 
 /// The backend a [`Node`] runs: the engine with the process clock.
 pub type Backend = NodeBackend<fn() -> Millis>;
@@ -24,6 +24,7 @@ pub(crate) struct Shared {
     pub(crate) stopped: AtomicBool,
     pub(crate) wake: Notify,
     pub(crate) interfaces: AtomicUsize,
+    pub(crate) interfaces_refused: AtomicU64,
     pub(crate) frames_dropped: AtomicU64,
     next_id: AtomicU32,
 }
@@ -70,8 +71,8 @@ impl Node {
 
     /// The section 12 API.
     #[must_use]
-    pub const fn network(&self) -> &Arc<Ami<Backend>> {
-        &self.network
+    pub fn network(&self) -> NetworkHandle {
+        NetworkHandle(Arc::clone(&self.network))
     }
 
     /// The node's destination for `aspect`, which it starts accepting and
@@ -80,13 +81,26 @@ impl Node {
         self.network.backend().register(aspect)
     }
 
-    /// A fresh ID for an interface about to be opened. IDs are never reused.
+    /// Runs `look` on the engine, for status and tests. The lock is held
+    /// only while `look` runs, which can't await.
+    pub fn inspect<R>(&self, look: impl FnOnce(&Engine) -> R) -> R {
+        look(&self.network.backend().engine())
+    }
+
+    /// A fresh ID for an interface about to be opened. IDs are never reused:
+    /// once all 2^32 are taken, every further one is the last, and the node
+    /// refuses interfaces that repeat an ID.
     pub fn interface_id(&self) -> InterfaceId {
-        let id = self.shared.next_id.fetch_add(1, Ordering::Relaxed);
-        InterfaceId::new(id.saturating_add(1))
+        let taken = self
+            .shared
+            .next_id
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1));
+        InterfaceId::new(taken.map_or(u32::MAX, |id| id.saturating_add(1)))
     }
 
     /// Hands `interface` to the node, which opens it and announces on it.
+    /// An interface routing has no room for, or whose ID is in use, is
+    /// closed and counted in [`Node::interfaces_refused`].
     ///
     /// # Errors
     ///
@@ -109,7 +123,14 @@ impl Node {
         self.shared.interfaces.load(Ordering::Acquire)
     }
 
-    /// Frames the engine produced that no open interface could take.
+    /// Interfaces closed at once because routing had no room or their ID
+    /// was in use.
+    #[must_use]
+    pub fn interfaces_refused(&self) -> u64 {
+        self.shared.interfaces_refused.load(Ordering::Relaxed)
+    }
+
+    /// Frames lost because their interface closed as they were handed over.
     #[must_use]
     pub fn frames_dropped(&self) -> u64 {
         self.shared.frames_dropped.load(Ordering::Relaxed)

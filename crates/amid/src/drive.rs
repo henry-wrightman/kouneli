@@ -29,12 +29,25 @@ struct Events {
     added: Vec<Interface>,
 }
 
+/// Stops the node when the driver ends for any reason, a panic included, so
+/// sends are refused rather than queued with nothing to take them.
+struct StopOnExit<'a>(&'a Ami<Backend>, &'a Shared);
+
+impl Drop for StopOnExit<'_> {
+    fn drop(&mut self) {
+        self.1.stopped.store(true, Ordering::Release);
+        self.0.close();
+        self.1.interfaces.store(0, Ordering::Release);
+    }
+}
+
 /// Runs until the node shuts down, then drops its interfaces.
 pub(crate) async fn drive(
     network: Arc<Ami<Backend>>,
     shared: Arc<Shared>,
     mut adding: mpsc::Receiver<Interface>,
 ) {
+    let _stop = StopOnExit(&network, &shared);
     let mut interfaces: Vec<Interface> = Vec::new();
     while !shared.stopped.load(Ordering::Acquire) {
         let wake_at = {
@@ -43,7 +56,7 @@ pub(crate) async fn drive(
             if now >= engine.next_wake() {
                 engine.tick(now);
             }
-            flush(&mut engine, &interfaces, now);
+            flush(&mut engine, &interfaces, &shared, now);
             let mut at = Instant::from_std(clock::instant(engine.next_wake()));
             if engine.queued() > 0 {
                 let now = Instant::now();
@@ -57,15 +70,18 @@ pub(crate) async fn drive(
 }
 
 /// Hands the engine's frames to interfaces with room. Frames for a full
-/// interface wait in the engine; frames for one that has gone are dropped
-/// by the engine when it hears so.
-fn flush(engine: &mut Engine, interfaces: &[Interface], now: Millis) {
+/// interface wait in the engine, within its share of the queues.
+fn flush(engine: &mut Engine, interfaces: &[Interface], shared: &Shared, now: Millis) {
     let ready = |id: InterfaceId| interfaces.iter().any(|i| i.id() == id && i.has_room());
     while let Some((id, frame)) = engine.next_frame_where(now, ready) {
-        if let Some(interface) = interfaces.iter().find(|i| i.id() == id) {
-            // Room was checked, and only this task sends, so this fails only
-            // if the interface closed meanwhile; its close follows.
-            let _ = interface.send(frame);
+        // Room was checked, and only this task sends, so this fails only if
+        // the interface closed meanwhile; its close follows.
+        let sent = interfaces
+            .iter()
+            .find(|i| i.id() == id)
+            .is_some_and(|interface| interface.send(frame).is_ok());
+        if !sent {
+            shared.frames_dropped.fetch_add(1, Ordering::Relaxed);
         }
     }
 }
@@ -123,6 +139,8 @@ fn apply(network: &Ami<Backend>, shared: &Shared, interfaces: &mut Vec<Interface
         let fresh = !interfaces.iter().any(|i| i.id() == id);
         if fresh && engine.open_interface(id, kind.default_bitrate_bps(), kind.is_shared(), now) {
             interfaces.push(interface);
+        } else {
+            shared.interfaces_refused.fetch_add(1, Ordering::Relaxed);
         }
     }
     shared.interfaces.store(interfaces.len(), Ordering::Release);

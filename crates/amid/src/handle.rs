@@ -1,0 +1,54 @@
+//! What an application holds (decision register D33): the section 12 API
+//! and nothing else, so it can't take the engine's lock and hold it across
+//! an await.
+
+use std::future::Future;
+use std::sync::Arc;
+
+use ami_core::{
+    Ami, Aspect, Destination, GroupId, GroupReceipt, IdentityHash, Inbound, LinkQuality, Network,
+    Priority, SendError, SendReceipt,
+};
+use bytes::Bytes;
+
+use crate::Backend;
+
+/// The section 12 API of a running [`crate::Node`]. Cheap to clone.
+#[derive(Clone, Debug)]
+pub struct NetworkHandle(pub(crate) Arc<Ami<Backend>>);
+
+impl Network for NetworkHandle {
+    fn local_identity(&self) -> IdentityHash {
+        self.0.local_identity()
+    }
+
+    fn max_payload(&self, to: &Destination) -> usize {
+        self.0.max_payload(to)
+    }
+
+    fn send(
+        &self,
+        to: &Destination,
+        class: Priority,
+        payload: Bytes,
+    ) -> impl Future<Output = Result<SendReceipt, SendError>> + Send {
+        self.0.send(to, class, payload)
+    }
+
+    fn send_group(
+        &self,
+        group: &GroupId,
+        class: Priority,
+        payload: Bytes,
+    ) -> impl Future<Output = Result<GroupReceipt, SendError>> + Send {
+        self.0.send_group(group, class, payload)
+    }
+
+    fn subscribe(&self, aspect: &Aspect) -> Inbound {
+        self.0.subscribe(aspect)
+    }
+
+    fn link_quality(&self, peer: &IdentityHash) -> Option<LinkQuality> {
+        self.0.link_quality(peer)
+    }
+}
