@@ -77,7 +77,8 @@ fn prepare(
     }
     flush(&mut engine, interfaces, shared, now);
     let at = Instant::from_std(clock::instant(engine.next_wake()));
-    if engine.queued() == 0 {
+    // A relay held for a full interface isn't in `next_wake` (D40).
+    if engine.queued() == 0 && !engine.relays_held() {
         return at;
     }
     let soon = Instant::now();
@@ -246,6 +247,43 @@ mod tests {
         assert!(at <= Instant::now() + RETRY);
         assert_eq!(network.backend().engine().queued(), 1, "the frame waits");
         assert_eq!(shared.frames_dropped.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn a_relay_held_for_a_full_interface_brings_the_next_look_close() {
+        run(async {
+            let inboxes = Inboxes::new(InboundConfig::default());
+            let keys = IdentityKeys::generate().unwrap();
+            let config = RouterConfig {
+                transport: Some(*keys.public().hash().as_bytes()),
+                ..RouterConfig::default()
+            };
+            let engine = Engine::new(keys, config, inboxes.clone()).unwrap();
+            let now: fn() -> Millis = clock::now;
+            let relay = Ami::new(NodeBackend::new(engine, now), inboxes);
+            let shared = Shared::default();
+            let any: std::net::SocketAddr = "127.0.0.1:0".parse().unwrap();
+            let full = open_udp(InterfaceId::new(1), any, any).await.unwrap();
+            for _ in 0..QUEUE_LEN {
+                full.send(vec![0; 20]).unwrap();
+            }
+            open(&relay, full.id(), Millis(0));
+            open(&relay, InterfaceId::new(2), Millis(0));
+            // Another node's announce arrives on the second interface.
+            let peer = network();
+            open(&peer, InterfaceId::new(1), Millis(0));
+            register(&peer, Millis(0));
+            let (_, announce) = peer.backend().engine().next_frame(Millis(0)).unwrap();
+            // A minute on, the relay budget covers the announce at once.
+            let now = Millis(60_000);
+            relay
+                .backend()
+                .engine()
+                .receive(InterfaceId::new(2), &announce, now);
+            let at = prepare(&relay, &[full], &shared, now);
+            assert!(relay.backend().engine().relays_held());
+            assert!(at <= Instant::now() + RETRY);
+        });
     }
 
     #[test]

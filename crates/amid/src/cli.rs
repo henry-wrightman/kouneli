@@ -35,6 +35,8 @@ pub struct RunConfig {
     pub udp: Vec<(SocketAddr, SocketAddr)>,
     /// Destinations to register.
     pub aspects: Vec<Aspect>,
+    /// Relay and forward for other nodes (D40).
+    pub transport: bool,
 }
 
 /// Why the command line was refused.
@@ -76,7 +78,7 @@ impl fmt::Display for ArgsError {
 
 /// The usage text.
 pub const USAGE: &str = "usage: amid run --data DIR [--listen ADDR]... [--connect ADDR]...
-                [--udp BIND,BROADCAST]... [--aspect NAME]...
+                [--udp BIND,BROADCAST]... [--aspect NAME]... [--transport]
        amid status --data DIR
        amid send --data DIR --to DESTINATION [--class CLASS] TEXT
        amid subscribe --data DIR --aspect NAME
@@ -117,6 +119,11 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunConfig, ArgsEr
     let mut config = RunConfig::default();
     let mut data = None;
     while let Some(flag) = args.next() {
+        // The one flag without a value.
+        if flag == "--transport" {
+            config.transport = true;
+            continue;
+        }
         let name = flag_name(&flag)?;
         let value = args
             .next()
@@ -194,6 +201,26 @@ mod tests {
             )]
         );
         assert_eq!(config.aspects[0].to_string(), "kizuna.zone");
+        assert!(!config.transport, "an end node unless asked");
+    }
+
+    #[test]
+    fn transport_takes_no_value_and_goes_anywhere() {
+        for line in [
+            "run --transport --data d",
+            "run --data d --transport",
+            "run --data d --transport --transport",
+        ] {
+            let Ok(Command::Run(config)) = parse(args(line)) else {
+                panic!("{line} should parse");
+            };
+            assert!(config.transport, "{line}");
+            assert_eq!(config.data.to_str(), Some("d"));
+        }
+        assert_eq!(
+            parse(args("run --data d --transport yes")),
+            Err(ArgsError::Unknown("yes".into()))
+        );
     }
 
     #[test]

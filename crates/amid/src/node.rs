@@ -22,6 +22,15 @@ pub type Backend = NodeBackend<fn() -> Millis>;
 /// Interfaces waiting to be added: at most this many.
 const ADDING_MAX: usize = 16;
 
+/// How a [`Node`] runs, beyond its keys and streams.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NodeOptions {
+    /// Relay announces and forward single packets for other nodes, with the
+    /// node's identity hash as its transport ID (D39, D40). Off by default:
+    /// a relay spends its own bandwidth on others' traffic.
+    pub transport: bool,
+}
+
 /// What the node, its driver, and its listening and dialling tasks share.
 #[derive(Debug, Default)]
 pub(crate) struct Shared {
@@ -159,8 +168,29 @@ impl Node {
     ///
     /// Outside a Tokio runtime, as Tokio does.
     pub fn start(keys: IdentityKeys, inbound: InboundConfig) -> Result<Self, NodeError> {
+        Self::start_with(keys, inbound, NodeOptions::default())
+    }
+
+    /// As [`Node::start`], with `options`.
+    ///
+    /// # Errors
+    ///
+    /// [`NodeError::Config`] if the routing settings are out of range.
+    ///
+    /// # Panics
+    ///
+    /// Outside a Tokio runtime, as Tokio does.
+    pub fn start_with(
+        keys: IdentityKeys,
+        inbound: InboundConfig,
+        options: NodeOptions,
+    ) -> Result<Self, NodeError> {
         let inboxes = Inboxes::new(inbound);
-        let engine = Engine::new(keys, RouterConfig::default(), inboxes.clone())?;
+        let router = RouterConfig {
+            transport: options.transport.then(|| *keys.public().hash().as_bytes()),
+            ..RouterConfig::default()
+        };
+        let engine = Engine::new(keys, router, inboxes.clone())?;
         let shared = Arc::new(Shared::default());
         let waker = Arc::clone(&shared);
         let now: fn() -> Millis = clock::now;
@@ -189,6 +219,12 @@ impl Node {
     /// announcing. Subscribe to the aspect first so nothing is missed.
     pub fn register(&self, aspect: &Aspect) -> Destination {
         self.network.backend().register(aspect)
+    }
+
+    /// Whether the node relays and forwards for others.
+    #[must_use]
+    pub fn is_transport(&self) -> bool {
+        self.inspect(Engine::is_transport)
     }
 
     /// Whether the node has a path to `to` now, for tools and tests that

@@ -635,16 +635,24 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Once per packet.** The hashes of the last 16,384 packets forwarded are kept apart from the node's own duplicate cache (D30), so packets the node can't verify can never flush the cache that guards its own streams. The hash leaves out hops and the transport ID, so a copy that took another route is still a duplicate. About 160 seconds at one interface's full budget. A replay after that is forwarded again; the destination's own duplicate cache still drops it.
   - **Budget.** Each forwarded packet spends one of the arrival interface's 100 packets a second (D30), once the cheap checks pass and only if it will be queued, so one neighbour can't push unlimited traffic through the node. The budget is the same one that guards decryption, so a neighbour that forwards at the full rate leaves none for packets it sends to this node, and on a shared medium one peer can use up everyone's share. A separate forwarding budget comes with field data (*provisional*).
   - **Class.** The class byte is sealed, so a relay can't read it. Forwarded packets queue in `bulk`, behind every class of the relay's own traffic, and share `bulk` with it in arrival order. So a flood through a relay can never delay or refuse that node's own consensus or payments. The costs: a relay's own higher classes go ahead of traffic it carries for others, and forwarded packets can fill an interface's share of `bulk` (D33), so the relay's own `bulk` sends to that interface get `QueueFull` while it drains. A forwarded packet that finds no room is dropped and not remembered, so a later copy can still go.
-  - **Waking for relays.** `Engine::next_wake` now includes the time a relayed announce's interface budget will cover it, measured from when frames were last taken, or the time it goes stale and is dropped if that is sooner. A relay that was already covered but whose interface had no room is left to the driver, which takes frames again when the interface has room. This avoids a wake time in the past that would spin a driver. `amid` isn't a transport node yet; when `--transport` arrives, its driver must also retry soon while a covered relay waits for room, or the relay could wait for an unrelated event and go stale.
+  - **Waking for relays.** `Engine::next_wake` now includes the time a relayed announce's interface budget will cover it, measured from when frames were last taken, or the time it goes stale and is dropped if that is sooner. A relay that was already covered but whose interface had no room is left to the driver, which takes frames again when the interface has room. This avoids a wake time in the past that would spin a driver. `amid`'s driver retries soon while a relay is held like that (D40).
   - **Simulator.** `SimNet::add_transport_node` adds a transport node. `settle` also waits for relayed announces, so after it settles every node has heard every announce the relays will pass on (D37).
 - **Not yet:**
   - **Forwarding links:** a link table on transport nodes, so links and their proofs cross relays and D31's neighbours-only rule can go.
   - **Proofs:** a reverse table, so delivery proofs (D22) find their way back.
   - **Path requests:** a sender with no path has to wait for the next announce, at most 10 minutes (D30).
-  - **`amid run --transport`,** which follows as its own change.
   - **Forwarding in a packet's own class,** which needs the class outside the sealed payload (Ami mode, spec §11) or reserved capacity per class (D9).
   - **Same-interface bounces:** on a point-to-point interface, a path that leads back out the arrival interface bounces once, until the duplicate cache stops it.
 - **Revisit when:** the interop rig shows the reference's forwarding (hop counting, the transport identity, stripping the transport ID on the last hop), or field data shows relayed traffic starving.
+
+### D40. Relaying from `amid`
+
+- **Choice:**
+  - **A flag, off by default.** `amid run --transport` makes the node a transport node (D39), with its identity hash as its transport ID. In-process users, such as Kizuna, ask for it with `Node::start_with` and `NodeOptions { transport: true }`. A relay spends its bandwidth on others, so the operator chooses it. Kizuna's validator boxes and fixed relays will usually turn it on; phones won't.
+  - **Held relays.** `Engine::relays_held` says when a relayed announce was ready the last time frames were taken but its interface had no room. `amid`'s driver then looks again after its 5 ms retry, as it does for any frame it holds. Otherwise the relay would wait for an unrelated event, possibly the 10-minute announce, and could go stale.
+  - **Status.** `amid status` reports `transport on|off`, `forwarded` (the forwarded packets remembered) and `relays_waiting`.
+- **Not yet:** a config file, so turning relaying on or off still means a restart (D34); separate inbound budgets for forwarding (D39).
+- **Revisit when:** links cross relays, or operators need relaying limited to some interfaces.
 
 ## Deferred past the MVP
 

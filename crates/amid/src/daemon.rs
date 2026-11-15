@@ -10,9 +10,9 @@ use ami_core::{InboundConfig, Network};
 use ami_iface::{TcpConfig, open_udp};
 use ami_node::NodeError;
 
-use crate::Node;
 use crate::cli::RunConfig;
 use crate::keys::{KeysError, load_or_create};
+use crate::{Node, NodeOptions};
 
 /// Why the daemon stopped.
 #[derive(Debug)]
@@ -62,7 +62,13 @@ pub async fn run(config: RunConfig) -> Result<Infallible, RunError> {
 /// As [`run`].
 pub async fn start(config: &RunConfig) -> Result<Node, RunError> {
     let keys = load_or_create(&config.data).map_err(RunError::Keys)?;
-    let node = Node::start(keys, InboundConfig::default()).map_err(RunError::Node)?;
+    let options = NodeOptions {
+        transport: config.transport,
+    };
+    let node = Node::start_with(keys, InboundConfig::default(), options).map_err(RunError::Node)?;
+    if config.transport {
+        log("relaying and forwarding for other nodes");
+    }
     crate::control::serve(&config.data, &node).map_err(RunError::Control)?;
     for aspect in &config.aspects {
         let destination = node.register(aspect);

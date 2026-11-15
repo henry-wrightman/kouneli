@@ -81,6 +81,20 @@ impl Engine {
         self.forwarded.len()
     }
 
+    /// Whether this node relays and forwards for others (D21, D39).
+    #[must_use]
+    pub const fn is_transport(&self) -> bool {
+        self.router.transport().is_some()
+    }
+
+    /// Whether a relayed announce was ready when frames were last taken but
+    /// its interface had no room (D40). [`Engine::next_wake`] leaves it out,
+    /// so the driver must try again soon, as for any frame it holds.
+    #[must_use]
+    pub fn relays_held(&self) -> bool {
+        self.router.relay_covered(self.flushed_at)
+    }
+
     /// Relayed announces waiting on the open interfaces.
     #[must_use]
     pub fn relays_waiting(&self) -> usize {
