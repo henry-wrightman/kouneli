@@ -240,15 +240,16 @@ impl SimNet {
         self.wires.iter().map(|wire| wire.link.stats()).collect()
     }
 
-    /// No frame waiting or in flight, and no link opening or waiting for an
-    /// acknowledgement.
+    /// No frame in flight, and no link opening or waiting for an
+    /// acknowledgement. After a step a node holds frames only for a full
+    /// link, which has frames in flight, so in-flight covers waiting too.
     fn is_quiet(&self) -> bool {
         let in_flight = self.wires.iter().any(|wire| wire.link.in_flight() > 0);
-        let waiting = self.nodes.iter().any(|node| {
-            let engine = node.network.backend().engine();
-            engine.queued() > 0 || engine.links_busy()
-        });
-        !in_flight && !waiting
+        let busy = self
+            .nodes
+            .iter()
+            .any(|node| node.network.backend().engine().links_busy());
+        !in_flight && !busy
     }
 
     /// Runs for `duration` of simulated time: deliveries, retries and every
