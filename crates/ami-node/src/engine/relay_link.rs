@@ -33,10 +33,9 @@ impl Engine {
             return;
         };
         let (Step::To(out) | Step::ProofTo(out, _)) = step;
-        if !self.interfaces.contains(&out)
-            || !self.outbound.has_room(FORWARDED_CLASS, out)
-            || !self.budget.allow(arrival, now)
-        {
+        // Closing an interface forgets the links across it, so `out` is open;
+        // a full queue refuses the packet at the push below.
+        if !self.budget.allow(arrival, now) {
             return;
         }
         // Proofs draw on the node-wide signature budget announces use, so

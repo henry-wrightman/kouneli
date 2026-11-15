@@ -189,6 +189,16 @@ mod tests {
     }
 
     #[test]
+    fn a_link_is_gone_the_moment_it_expires() {
+        let mut table = RelayLinks::default();
+        let back = InterfaceId::new(1);
+        table.add(link(1), back, OUT, DEST, Millis(0));
+        let last = Millis(UNPROVEN_FOR.0.checked_sub(1).unwrap());
+        assert!(table.step(&link(1), OUT, last).is_some());
+        assert_eq!(table.step(&link(1), OUT, UNPROVEN_FOR), None);
+    }
+
+    #[test]
     fn closing_either_side_forgets_the_link() {
         let mut table = RelayLinks::default();
         let back = InterfaceId::new(1);
