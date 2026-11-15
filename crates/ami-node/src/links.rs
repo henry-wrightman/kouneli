@@ -238,13 +238,18 @@ impl Links {
         self.table.next_deadline().into_iter().chain(idle).min()
     }
 
-    /// When each link this node opened goes idle. A message waiting for its
-    /// acknowledgement runs out of tries before then, so idle close never
-    /// drops one.
+    /// When each link this node opened goes idle. A link with a message
+    /// waiting for its acknowledgement isn't idle, even if the node woke
+    /// late, so idle close never drops one; the retry's own timer wakes the
+    /// node meanwhile.
     fn idle_deadlines(&self) -> impl Iterator<Item = (LinkId, u64)> + '_ {
         self.opened.values().filter_map(|id| {
             let info = self.info.get(&id.destination())?;
-            Some((*id, info.last_used_us.saturating_add(LINK_IDLE_US)))
+            let waiting = self
+                .table
+                .link(*id)
+                .is_some_and(|link| link.outstanding() > 0);
+            (!waiting).then(|| (*id, info.last_used_us.saturating_add(LINK_IDLE_US)))
         })
     }
 

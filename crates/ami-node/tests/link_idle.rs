@@ -7,7 +7,7 @@
 
 mod common;
 
-use ami_link::{CONTEXT_LINK_CLOSE, CONTEXT_LINK_PROOF};
+use ami_link::{CONTEXT_CHANNEL, CONTEXT_LINK_CLOSE, CONTEXT_LINK_PROOF};
 use ami_node::{Engine, LINK_IDLE_US};
 use ami_route::Millis;
 use ami_types::limits::MTU;
@@ -127,7 +127,31 @@ fn a_message_never_acknowledged_ends_its_link_before_it_could_go_idle() {
         while a.next_frame(last).is_some() {}
     }
     assert!(
-        last >= at(slow, 240_000_000),
+        last >= at(slow, 300_000_000),
         "retries waited their longest"
     );
+}
+
+#[test]
+fn a_node_that_wakes_late_still_retries_a_waiting_message() {
+    let (mut a, mut b, to) = opened();
+    a.send(&to, Priority::Bulk, b"lost", NOW).unwrap();
+    while a.next_frame(NOW).is_some() {}
+    let first_retry = a.next_wake();
+    a.tick(first_retry);
+    while a.next_frame(first_retry).is_some() {}
+    // Asleep past the idle time, but not so long that the link is stale.
+    let late = at(first_retry, 400_000_000);
+    a.tick(late);
+    assert_eq!(a.links(), 1);
+    let sent = pump_at(&mut a, &mut b, late);
+    assert!(
+        sent.contains(&(PacketType::Data, CONTEXT_CHANNEL)),
+        "{sent:?}"
+    );
+    // The acknowledgement leaves the link idle, and the next tick closes it.
+    pump_at(&mut b, &mut a, late);
+    assert!(a.next_wake() <= late);
+    a.tick(late);
+    assert_eq!(a.links(), 0);
 }
