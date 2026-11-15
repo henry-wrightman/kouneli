@@ -1,4 +1,4 @@
-//! The vectors over real nodes (decision register D33): `amid` nodes on one
+//! The vectors over real nodes (decision register D33): runner nodes on one
 //! Tokio runtime, every pair joined by a TCP connection on the loopback
 //! address.
 
@@ -21,14 +21,14 @@ const WAIT_MAX: Duration = Duration::from_secs(10);
 /// cause a reply.
 const QUIET_CHECKS: usize = 2;
 
-pub struct AmidHarness {
+pub struct NodeHarness {
     runtime: Runtime,
     nodes: BTreeMap<String, Node>,
     streams: BTreeMap<(String, String), Inbound>,
     registered: BTreeSet<(String, String)>,
 }
 
-impl AmidHarness {
+impl NodeHarness {
     pub fn new(case: &Case) -> Self {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -83,7 +83,7 @@ impl AmidHarness {
     }
 }
 
-impl Harness for AmidHarness {
+impl Harness for NodeHarness {
     fn subscribe(&mut self, node: &str, aspect: &Aspect) {
         let stream = self.node(node).network().subscribe(aspect);
         self.streams
