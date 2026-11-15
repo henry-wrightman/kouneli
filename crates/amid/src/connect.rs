@@ -115,10 +115,9 @@ async fn accept(acceptor: TcpAcceptor, tasks: &Tasks) {
                     return;
                 }
             }
-            // One connection's failure: accept the next at once.
-            Some(Err(error)) if one_connection(error.kind()) => {}
-            Some(Err(_)) => {
-                if tasks.unless_stopped(sleep(ACCEPT_RETRY)).await.is_none() {
+            Some(Err(error)) => {
+                let wait = accept_retry(error.kind());
+                if tasks.unless_stopped(sleep(wait)).await.is_none() {
                     return;
                 }
             }
@@ -134,19 +133,20 @@ async fn redial(addr: SocketAddr, config: TcpConfig, tasks: Tasks) {
             None => return,
             Some(Ok(interface)) => {
                 let since = Instant::now();
-                if !tasks.add(interface) || !held(&tasks, id).await {
+                if !tasks.add(interface) {
                     return;
                 }
-                if since.elapsed() >= STABLE {
-                    wait = REDIAL_MIN;
+                if !held(&tasks, id).await {
+                    return;
                 }
+                wait = after_close(wait, since.elapsed());
             }
             Some(Err(_)) => {}
         }
         if tasks.unless_stopped(sleep(wait)).await.is_none() {
             return;
         }
-        wait = wait.saturating_mul(2).min(REDIAL_MAX);
+        wait = backoff(wait);
     }
 }
 
@@ -160,13 +160,25 @@ async fn held(tasks: &Tasks, id: ami_iface::InterfaceId) -> bool {
     true
 }
 
-/// Whether an accept error concerns only the connection being accepted,
-/// such as a client that reset before it was accepted.
-fn one_connection(kind: io::ErrorKind) -> bool {
-    matches!(
-        kind,
-        io::ErrorKind::ConnectionAborted | io::ErrorKind::ConnectionReset
-    )
+/// How long to wait after an accept error: not at all when it concerns only
+/// the connection being accepted, such as a client that reset first, and a
+/// second otherwise, such as when file descriptors run out (D28).
+fn accept_retry(kind: io::ErrorKind) -> Duration {
+    match kind {
+        io::ErrorKind::ConnectionAborted | io::ErrorKind::ConnectionReset => Duration::ZERO,
+        _ => ACCEPT_RETRY,
+    }
+}
+
+/// The wait before dialling again after a connection that was up for
+/// `held_for` closed: back to the shortest if it had held steady.
+fn after_close(wait: Duration, held_for: Duration) -> Duration {
+    if held_for >= STABLE { REDIAL_MIN } else { wait }
+}
+
+/// The next wait after an attempt that didn't hold: double, up to a minute.
+fn backoff(wait: Duration) -> Duration {
+    wait.saturating_mul(2).min(REDIAL_MAX)
 }
 
 #[cfg(test)]
@@ -179,6 +191,27 @@ mod tests {
 
     use super::Tasks;
     use crate::node::Shared;
+
+    #[test]
+    fn waits_between_attempts() {
+        use std::io::ErrorKind;
+        use std::time::Duration;
+
+        use super::{
+            ACCEPT_RETRY, REDIAL_MAX, REDIAL_MIN, STABLE, accept_retry, after_close, backoff,
+        };
+
+        assert_eq!(accept_retry(ErrorKind::ConnectionAborted), Duration::ZERO);
+        assert_eq!(accept_retry(ErrorKind::ConnectionReset), Duration::ZERO);
+        assert_eq!(accept_retry(ErrorKind::OutOfMemory), ACCEPT_RETRY);
+        assert_eq!(accept_retry(ErrorKind::Other), ACCEPT_RETRY);
+        let long = Duration::from_secs(32);
+        assert_eq!(after_close(long, STABLE), REDIAL_MIN);
+        assert_eq!(after_close(long, STABLE - Duration::from_millis(1)), long);
+        assert_eq!(backoff(REDIAL_MIN), REDIAL_MIN * 2);
+        assert_eq!(backoff(Duration::from_secs(40)), REDIAL_MAX);
+        assert_eq!(backoff(Duration::MAX), REDIAL_MAX);
+    }
 
     #[test]
     fn a_full_queue_closes_one_interface_but_a_gone_node_ends_the_task() {

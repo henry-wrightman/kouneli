@@ -103,3 +103,54 @@ async fn add(node: &Node, mut interface: ami_iface::Interface) -> Result<(), ()>
 fn log(line: &str) {
     eprintln!("amid: {line}");
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use ami_core::InboundConfig;
+    use ami_iface::open_udp;
+    use ami_node::IdentityKeys;
+
+    use super::{RunError, add};
+    use crate::Node;
+    use crate::keys::KeysError;
+
+    #[test]
+    fn adding_to_a_stopped_node_gives_up() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let node =
+                Node::start(IdentityKeys::generate().unwrap(), InboundConfig::default()).unwrap();
+            node.shutdown();
+            assert!(node.is_stopped());
+            let any = "127.0.0.1:0".parse().unwrap();
+            let udp = open_udp(node.interface_id(), any, any).await.unwrap();
+            let added = tokio::time::timeout(Duration::from_secs(1), add(&node, udp)).await;
+            assert_eq!(added, Ok(Err(())));
+        });
+    }
+
+    #[test]
+    fn errors_name_what_failed() {
+        let addr = "127.0.0.1:1".parse().unwrap();
+        let cases = [
+            (
+                RunError::Keys(KeysError::DirectoryExposed),
+                "keys file: DirectoryExposed",
+            ),
+            (RunError::Node(ami_node::NodeError::Config), "node: Config"),
+            (
+                RunError::Interface(addr, std::io::ErrorKind::AddrInUse.into()),
+                "127.0.0.1:1: address in use",
+            ),
+            (RunError::Stopped(addr), "127.0.0.1:1: the node stopped"),
+        ];
+        for (error, text) in cases {
+            assert_eq!(error.to_string(), text);
+        }
+    }
+}
