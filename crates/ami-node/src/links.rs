@@ -4,11 +4,17 @@
 
 use std::collections::BTreeMap;
 
-use ami_link::{LinkError, LinkEvent, LinkId, LinkPacket, LinkTable, Output};
+use ami_link::{KEEPALIVE_US, LinkError, LinkEvent, LinkId, LinkPacket, LinkTable, Output};
 use ami_transfer::{Frame, message};
 use ami_types::limits::LINK_TABLE_MAX;
 use ami_types::{Destination, IdentityHash, InterfaceId, LinkQuality, Priority};
 use ami_wire::{IdentityKeys, IdentityPublic, Packet, TransportId};
+
+/// How long a link this node opened may carry no message before the node
+/// closes it (D43, *provisional*): as long as it may stay quiet before its
+/// first keepalive, so an idle link closes rather than spend airtime on
+/// keepalives, and frees its relays' slots.
+pub const LINK_IDLE_US: u64 = KEEPALIVE_US;
 
 /// One link's place in the node.
 #[derive(Debug)]
@@ -22,6 +28,8 @@ struct Info {
     destination: Destination,
     /// The peer's identity, for a link this node opened.
     peer: Option<IdentityHash>,
+    /// When this node started the link or last sent a message on it.
+    last_used_us: u64,
 }
 
 /// What became of a message sent on a link.
@@ -120,6 +128,7 @@ impl Links {
             next_hop,
             destination: to,
             peer: Some(identity.hash()),
+            last_used_us: now_us,
         };
         self.info.insert(id.destination(), info);
         self.opened.insert(to, id);
@@ -145,7 +154,12 @@ impl Links {
             return LinkSend::Busy;
         };
         match self.table.send(id, &frame, now_us) {
-            Ok(packet) => LinkSend::Sent(interface, packet),
+            Ok(packet) => {
+                if let Some(info) = self.info.get_mut(&id.destination()) {
+                    info.last_used_us = info.last_used_us.max(now_us);
+                }
+                LinkSend::Sent(interface, packet)
+            }
             Err(LinkError::WindowFull) => LinkSend::Busy,
             // Sequence numbers used up, or the link failed: a new one is
             // needed (D24).
@@ -186,6 +200,7 @@ impl Links {
             next_hop: None,
             destination,
             peer: None,
+            last_used_us: now_us,
         });
         self.process(output)
     }
@@ -198,14 +213,44 @@ impl Links {
         }
     }
 
-    /// Runs the links' timers.
+    /// Runs the links' timers, after closing the links this node opened
+    /// that have gone idle (D43). An idle link closes before its first
+    /// keepalive would go out.
     pub(crate) fn poll(&mut self, now_us: u64) -> Produced {
+        let idle: Vec<LinkId> = self
+            .idle_deadlines()
+            .filter(|(_, deadline)| now_us >= *deadline)
+            .map(|(id, _)| id)
+            .collect();
+        let mut closes = Vec::new();
+        for id in idle {
+            closes.extend(self.close(id));
+        }
         let output = self.table.poll(now_us);
-        self.process(output)
+        let mut produced = self.process(output);
+        closes.append(&mut produced.frames);
+        produced.frames = closes;
+        produced
     }
 
     pub(crate) fn next_deadline_us(&self) -> Option<u64> {
-        self.table.next_deadline()
+        let idle = self.idle_deadlines().map(|(_, deadline)| deadline).min();
+        self.table.next_deadline().into_iter().chain(idle).min()
+    }
+
+    /// When each link this node opened goes idle. A link with a message
+    /// waiting for its acknowledgement isn't idle, even if the node woke
+    /// late, so idle close never drops one; the retry's own timer wakes the
+    /// node meanwhile.
+    fn idle_deadlines(&self) -> impl Iterator<Item = (LinkId, u64)> + '_ {
+        self.opened.values().filter_map(|id| {
+            let info = self.info.get(&id.destination())?;
+            let waiting = self
+                .table
+                .link(*id)
+                .is_some_and(|link| link.outstanding() > 0);
+            (!waiting).then(|| (*id, info.last_used_us.saturating_add(LINK_IDLE_US)))
+        })
     }
 
     /// Closes every link on `interface`, which has closed. Their close
