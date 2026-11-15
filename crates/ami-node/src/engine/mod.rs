@@ -254,6 +254,10 @@ impl Engine {
         now: Millis,
         ready: impl Fn(InterfaceId) -> bool,
     ) -> Option<(InterfaceId, Vec<u8>)> {
+        // A driver takes frames many times at one `now`; prune once.
+        if self.flushed_at != now {
+            self.router.drop_stale_relays(now);
+        }
         self.flushed_at = now;
         if let Some(frame) = self.outbound.pop_where(&ready) {
             return Some(frame);

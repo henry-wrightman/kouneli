@@ -62,9 +62,7 @@ pub async fn run(config: RunConfig) -> Result<Infallible, RunError> {
 /// As [`run`].
 pub async fn start(config: &RunConfig) -> Result<Node, RunError> {
     let keys = load_or_create(&config.data).map_err(RunError::Keys)?;
-    let options = NodeOptions {
-        transport: config.transport,
-    };
+    let options = NodeOptions::default().transport(config.transport);
     let node = Node::start_with(keys, InboundConfig::default(), options).map_err(RunError::Node)?;
     if config.transport {
         log("relaying and forwarding for other nodes");

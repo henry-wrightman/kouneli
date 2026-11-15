@@ -258,7 +258,7 @@ fn status(context: &Context) -> String {
     lines.push(format!("links {links}"));
     lines.push(format!("queued {queued}"));
     lines.push(format!("transport {transport}"));
-    lines.push(format!("forwarded {forwarded}"));
+    lines.push(format!("forwarded_remembered {forwarded}"));
     lines.push(format!("relays_waiting {relays}"));
     lines.push(format!(
         "interfaces_refused {}",

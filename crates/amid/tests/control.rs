@@ -82,7 +82,7 @@ fn status_names_the_node_and_its_interfaces() {
         assert!(status.contains("listening 127.0.0.1:"), "{status}");
         assert!(status.contains("interfaces 0"), "{status}");
         assert!(status.contains("transport off"), "{status}");
-        assert!(status.contains("forwarded 0"), "{status}");
+        assert!(status.contains("forwarded_remembered 0"), "{status}");
         assert!(status.contains("relays_waiting 0"), "{status}");
     });
 }

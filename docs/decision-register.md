@@ -648,10 +648,13 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 ### D40. Relaying from `amid`
 
 - **Choice:**
-  - **A flag, off by default.** `amid run --transport` makes the node a transport node (D39), with its identity hash as its transport ID. In-process users, such as Kizuna, ask for it with `Node::start_with` and `NodeOptions { transport: true }`. A relay spends its bandwidth on others, so the operator chooses it. Kizuna's validator boxes and fixed relays will usually turn it on; phones won't.
-  - **Held relays.** `Engine::relays_held` says when a relayed announce was ready the last time frames were taken but its interface had no room. `amid`'s driver then looks again after its 5 ms retry, as it does for any frame it holds. Otherwise the relay would wait for an unrelated event, possibly the 10-minute announce, and could go stale.
-  - **Status.** `amid status` reports `transport on|off`, `forwarded` (the forwarded packets remembered) and `relays_waiting`.
-- **Not yet:** a config file, so turning relaying on or off still means a restart (D34); separate inbound budgets for forwarding (D39).
+  - **A flag, off by default.** `amid run --transport` makes the node a transport node (D39), with its identity hash as its transport ID. In-process users, such as Kizuna, ask for it with `Node::start_with` and `NodeOptions::default().transport(true)`. `NodeOptions` is non-exhaustive, so options can be added without breaking callers. A relay spends its bandwidth on others, so the operator chooses it. Kizuna's validator boxes and fixed relays will usually turn it on; phones won't.
+  - **Held relays.** `Engine::relays_held` says when a relayed announce was ready the last time frames were taken but its interface had no room. `amid`'s driver then looks again after its 5 ms retry, as it does for any frame it holds. Otherwise the relay would wait for an unrelated event, possibly the 10-minute announce, and could go stale. Stale relays are dropped on every interface whenever frames are taken at a new time, so one held for an interface that never has room stops the polling once it is 10 minutes old. A slow interface on a busy relay may still keep the driver polling every 5 ms, as held frames already do (D33).
+  - **Status.** `amid status` reports `transport on|off`, `forwarded_remembered` (the size of the forwarded cache, not a running total) and `relays_waiting`.
+- **Not yet:**
+  - A config file, so turning relaying on or off still means a restart (D34).
+  - Separate inbound budgets for forwarding (D39).
+  - `ami-iface` signalling when an interface has room again, so neither frames nor relays need polling.
 - **Revisit when:** links cross relays, or operators need relaying limited to some interfaces.
 
 ## Deferred past the MVP

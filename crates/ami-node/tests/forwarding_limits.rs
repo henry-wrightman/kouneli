@@ -6,7 +6,7 @@
 #![cfg(test)]
 
 use ami_node::{FORWARDED_MAX, INBOUND_PACKETS_PER_SECOND};
-use ami_route::Millis;
+use ami_route::{DEFAULT_RELAY_MAX_AGE, Millis};
 use ami_types::Priority;
 use ami_types::limits::OUTBOUND_QUEUE_PER_CLASS;
 use ami_wire::PacketType;
@@ -132,5 +132,21 @@ fn a_relay_waiting_only_for_room_is_left_to_the_driver() {
     assert!(line[1].next_wake() > LATER, "no wake in the past");
     flood(&mut line, LATER);
     assert!(line[0].knows_path(&to_c, LATER));
+    assert!(!line[1].relays_held());
+}
+
+#[test]
+fn a_relay_held_past_its_age_is_dropped() {
+    let (mut line, _, _) = three();
+    let (mut c, _) = node(5, false);
+    c.register(&aspect(), NOW);
+    line[1].receive(ON, &take(&mut c, BACK, NOW).remove(0), LATER);
+    let full = |interface| interface != BACK;
+    assert!(line[1].next_frame_where(LATER, full).is_none());
+    assert!(line[1].relays_held());
+    // Its interface never had room, but it can't keep the driver polling.
+    let stale = Millis(LATER.0.checked_add(DEFAULT_RELAY_MAX_AGE.0).unwrap());
+    assert!(line[1].next_frame_where(stale, full).is_none());
+    assert_eq!(line[1].relays_waiting(), 0);
     assert!(!line[1].relays_held());
 }

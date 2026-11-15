@@ -23,7 +23,10 @@ amid run --data DIR [--listen ADDR]... [--connect ADDR]... [--udp BIND,BROADCAST
 - **Bandwidth:** a relay spends its own bandwidth on others' traffic. Relayed announces get 2% of each interface's bitrate. Forwarded packets queue in `bulk`, behind the node's own traffic of every other class. They can fill the node's own `bulk` queue towards a busy interface.
 - **Budget:** each neighbour may push at most 100 packets a second through the relay. That budget also covers packets sent to the node itself.
 - **Not across relays yet:** links, delivery proofs and path requests. A sender learns a path through a relay only from announces, which repeat every 10 minutes.
-- **In `status`:** `transport on`, `forwarded`, the forwarded packets it remembers (at most 16,384), and `relays_waiting`, the relayed announces queued.
+- **In `status`:**
+  - `transport on`;
+  - `forwarded_remembered`: the forwarded packets it remembers, at most 16,384. This is not a running total;
+  - `relays_waiting`: the relayed announces queued.
 
 ## Talking to a running daemon
 

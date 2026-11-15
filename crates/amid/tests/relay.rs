@@ -22,7 +22,7 @@ fn run<F: std::future::Future>(future: F) -> F::Output {
 }
 
 fn node(transport: bool) -> Node {
-    let options = NodeOptions { transport };
+    let options = NodeOptions::default().transport(transport);
     Node::start_with(
         IdentityKeys::generate().unwrap(),
         InboundConfig::default(),

@@ -22,13 +22,24 @@ pub type Backend = NodeBackend<fn() -> Millis>;
 /// Interfaces waiting to be added: at most this many.
 const ADDING_MAX: usize = 16;
 
-/// How a [`Node`] runs, beyond its keys and streams.
+/// How a [`Node`] runs, beyond its keys and streams. Start from
+/// [`NodeOptions::default`]; more options may come.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct NodeOptions {
     /// Relay announces and forward single packets for other nodes, with the
     /// node's identity hash as its transport ID (D39, D40). Off by default:
     /// a relay spends its own bandwidth on others' traffic.
     pub transport: bool,
+}
+
+impl NodeOptions {
+    /// These options, relaying for others if `on`.
+    #[must_use]
+    pub const fn transport(mut self, on: bool) -> Self {
+        self.transport = on;
+        self
+    }
 }
 
 /// What the node, its driver, and its listening and dialling tasks share.

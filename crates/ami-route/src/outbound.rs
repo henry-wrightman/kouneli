@@ -177,6 +177,17 @@ impl Relays {
             .min()
     }
 
+    /// Drops every relay that has gone stale by `now`, on every interface,
+    /// including those with no room to send.
+    pub(crate) fn drop_stale(&mut self, now: Millis) {
+        let max_age = self.max_age;
+        for outbound in self.interfaces.values_mut() {
+            outbound
+                .queue
+                .retain(|queued| queued.enqueued.saturating_add(max_age) > now);
+        }
+    }
+
     /// Whether an interface's oldest queued relay was already covered by its
     /// budget at `at`.
     pub(crate) fn any_covered(&self, at: Millis) -> bool {
