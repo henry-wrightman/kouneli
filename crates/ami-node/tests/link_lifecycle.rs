@@ -141,3 +141,23 @@ fn res_1_a_send_refused_for_a_full_queue_never_arrives_later() {
     pump(&mut a, &mut b);
     assert!(stream.is_empty());
 }
+
+#[test]
+fn a_node_is_busy_while_its_link_opens_or_awaits_an_acknowledgement() {
+    let (mut a, _) = engine(1);
+    let (mut b, _) = engine(10);
+    let to = b.register(&aspect(), NOW);
+    pump(&mut b, &mut a);
+    assert!(!a.links_busy());
+    a.send(&to, Priority::Bulk, b"m", NOW).unwrap();
+    assert!(a.links_busy(), "the link is opening");
+    pump(&mut a, &mut b);
+    pump(&mut b, &mut a);
+    pump(&mut a, &mut b);
+    assert!(!a.links_busy(), "open and quiet");
+    a.send(&to, Priority::Bulk, b"m", NOW).unwrap();
+    assert!(a.links_busy(), "the message waits for its acknowledgement");
+    pump(&mut a, &mut b);
+    pump(&mut b, &mut a);
+    assert!(!a.links_busy());
+}

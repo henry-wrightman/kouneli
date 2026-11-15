@@ -13,7 +13,11 @@ use ami_node::{
 };
 use ami_types::InterfaceId;
 
-use crate::{ConfigError, Link, LinkConfig, SimClock, SimInstant, SimRng};
+mod run;
+
+use ami_types::limits::MTU;
+
+use crate::{ConfigError, Link, LinkConfig, LinkStats, SimClock, SimInstant, SimRng};
 
 /// The backend each simulated node runs: the real engine, reading the
 /// simulation's clock.
@@ -21,8 +25,6 @@ pub type SimBackend = NodeBackend<Box<dyn Fn() -> Millis + Send + Sync>>;
 
 /// The bitrate a simulated interface tells routing, for its announce budget.
 const BITRATE_BPS: u64 = 10_000_000;
-/// The bitrate a simulated LoRa interface tells routing (*provisional*).
-const LORA_BITRATE_BPS: u64 = 5_000;
 /// How long [`SimNet::settle`] may run before it gives up.
 const SETTLE_MAX: Duration = Duration::from_secs(600);
 
@@ -55,6 +57,12 @@ pub enum ConnectError {
     Config(ConfigError),
     /// A node's routing has no room for another interface.
     NoRoom,
+    /// The link carries frames of at most `max` bytes, less than a packet
+    /// (MTU). LoRa needs RNode's split frames, which come with RNode (D37).
+    FrameLimit {
+        /// The largest frame the link carries.
+        max: usize,
+    },
     /// A node belongs to another simulation, or is the same node twice.
     Nodes,
 }
@@ -64,6 +72,9 @@ impl fmt::Display for ConnectError {
         match self {
             Self::Config(error) => write!(f, "link settings: {error}"),
             Self::NoRoom => f.write_str("a node has no room for another interface"),
+            Self::FrameLimit { max } => {
+                write!(f, "frames of at most {max} bytes can't carry a packet")
+            }
             Self::Nodes => f.write_str("those nodes can't be connected"),
         }
     }
@@ -77,6 +88,16 @@ struct Wire {
     to: usize,
     to_interface: InterfaceId,
     link: Link,
+    /// Frames the link holds at most; frames wait in the engine beyond it.
+    capacity: usize,
+}
+
+/// The largest frame `config` carries: its limit, and a LoRa radio's.
+fn carried(config: &LinkConfig) -> usize {
+    match config.lora {
+        Some(_) => config.max_frame_bytes.min(crate::MAX_LORA_PAYLOAD),
+        None => config.max_frame_bytes,
+    }
 }
 
 /// Nodes, the links between them, and the clock they share.
@@ -150,21 +171,28 @@ impl SimNet {
         if a.index == b.index || !self.owns(a) || !self.owns(b) {
             return Err(ConnectError::Nodes);
         }
+        let max = carried(&config);
+        if max < MTU {
+            return Err(ConnectError::FrameLimit { max });
+        }
         let there = Link::new(config, self.rng.fork()).map_err(ConnectError::Config)?;
         let back = Link::new(config, self.rng.fork()).map_err(ConnectError::Config)?;
-        let bitrate = if config.lora.is_some() {
-            LORA_BITRATE_BPS
-        } else {
-            BITRATE_BPS
+        let on_a = self.open(a)?;
+        let on_b = match self.open(b) {
+            Ok(interface) => interface,
+            Err(error) => {
+                a.network.backend().engine().close_interface(on_a);
+                return Err(error);
+            }
         };
-        let on_a = self.open(a, bitrate)?;
-        let on_b = self.open(b, bitrate)?;
+        let capacity = config.capacity;
         self.wires.push(Wire {
             from: a.index,
             from_interface: on_a,
             to: b.index,
             to_interface: on_b,
             link: there,
+            capacity,
         });
         self.wires.push(Wire {
             from: b.index,
@@ -172,6 +200,7 @@ impl SimNet {
             to: a.index,
             to_interface: on_a,
             link: back,
+            capacity,
         });
         Ok(())
     }
@@ -189,26 +218,41 @@ impl SimNet {
         self.dropped
     }
 
-    /// Runs until no node has a frame waiting and no frame is in flight, or
-    /// ten simulated minutes pass. On a lossless network every send has then
-    /// been delivered or dropped.
-    pub fn settle(&mut self) {
+    /// Runs until no frame is waiting or in flight and no link is opening or
+    /// waiting for an acknowledgement, following deliveries and every node's
+    /// timers. Returns false if that took more than ten simulated minutes.
+    /// Once settled, every send has been delivered, or dropped where a link
+    /// gave up.
+    pub fn settle(&mut self) -> bool {
         let deadline = self.clock.now().checked_add(SETTLE_MAX);
         loop {
             while self.step() {}
-            let in_flight = self.wires.iter().any(|wire| wire.link.in_flight() > 0);
-            let next = self
-                .wires
-                .iter()
-                .filter_map(|wire| wire.link.next_delivery_at())
-                .min();
-            match next {
-                Some(at) if in_flight && deadline.is_none_or(|end| at <= end) => {
-                    self.advance_to(at)
-                }
-                _ => return,
+            if self.is_quiet() {
+                return true;
+            }
+            match self.next_event() {
+                Some(at) if deadline.is_none_or(|end| at <= end) => self.advance_to(at),
+                _ => return false,
             }
         }
+    }
+
+    /// Frames each link carried, lost and refused, in the order the
+    /// connections were made, each connection's two directions in turn.
+    #[must_use]
+    pub fn link_stats(&self) -> Vec<LinkStats> {
+        self.wires.iter().map(|wire| wire.link.stats()).collect()
+    }
+
+    /// No frame waiting or in flight, and no link opening or waiting for an
+    /// acknowledgement.
+    fn is_quiet(&self) -> bool {
+        let in_flight = self.wires.iter().any(|wire| wire.link.in_flight() > 0);
+        let waiting = self.nodes.iter().any(|node| {
+            let engine = node.network.backend().engine();
+            engine.queued() > 0 || engine.links_busy()
+        });
+        !in_flight && !waiting
     }
 
     /// Runs for `duration` of simulated time: deliveries, retries and every
@@ -237,7 +281,7 @@ impl SimNet {
     }
 
     /// Opens a fresh interface on `node`.
-    fn open(&mut self, node: &SimNode, bitrate: u64) -> Result<InterfaceId, ConnectError> {
+    fn open(&mut self, node: &SimNode) -> Result<InterfaceId, ConnectError> {
         let count = self
             .interfaces
             .get_mut(node.index)
@@ -245,11 +289,11 @@ impl SimNet {
         *count = count.saturating_add(1);
         let interface = InterfaceId::new(*count);
         let now = self.engine_now();
-        let opened = node
-            .network
-            .backend()
-            .engine()
-            .open_interface(interface, bitrate, false, now);
+        let opened =
+            node.network
+                .backend()
+                .engine()
+                .open_interface(interface, BITRATE_BPS, false, now);
         if opened {
             Ok(interface)
         } else {
@@ -266,70 +310,5 @@ impl SimNet {
             let ms = u64::try_from(self.clock.now().since_start().as_millis()).unwrap_or(u64::MAX);
             self.millis.store(ms, Ordering::Release);
         }
-    }
-
-    /// The next delivery or node timer.
-    fn next_event(&self) -> Option<SimInstant> {
-        let deliveries = self
-            .wires
-            .iter()
-            .filter_map(|wire| wire.link.next_delivery_at());
-        let timers = self.nodes.iter().filter_map(|node| {
-            let wake = node.network.backend().engine().next_wake();
-            SimInstant::from_start(Duration::ZERO).checked_add(Duration::from_millis(wake.0))
-        });
-        deliveries
-            .chain(timers)
-            .filter(|at| *at >= self.clock.now())
-            .min()
-    }
-
-    /// Does everything due now: timers, frames out, deliveries in. True if
-    /// anything moved.
-    fn step(&mut self) -> bool {
-        let now = self.engine_now();
-        for node in &self.nodes {
-            let mut engine = node.network.backend().engine();
-            if now >= engine.next_wake() {
-                engine.tick(now);
-            }
-        }
-        let sent = self.send_frames(now);
-        let delivered = self.deliver(now);
-        sent || delivered
-    }
-
-    fn send_frames(&mut self, now: Millis) -> bool {
-        let at = self.clock.now();
-        let mut moved = false;
-        for node in &self.nodes {
-            let mut engine = node.network.backend().engine();
-            while let Some((interface, frame)) = engine.next_frame(now) {
-                moved = true;
-                let wire = self
-                    .wires
-                    .iter_mut()
-                    .find(|wire| wire.from == node.index && wire.from_interface == interface);
-                if !wire.is_some_and(|wire| wire.link.send(at, frame).is_ok()) {
-                    self.dropped = self.dropped.saturating_add(1);
-                }
-            }
-        }
-        moved
-    }
-
-    fn deliver(&mut self, now: Millis) -> bool {
-        let at = self.clock.now();
-        let mut moved = false;
-        for wire in &mut self.wires {
-            while let Ok(Some(delivery)) = wire.link.poll(at) {
-                moved = true;
-                if let Some(node) = self.nodes.get(wire.to) {
-                    let mut engine = node.network.backend().engine();
-                    engine.receive(wire.to_interface, &delivery.frame, now);
-                }
-            }
-        }
-        moved
     }
 }

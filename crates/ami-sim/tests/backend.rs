@@ -6,8 +6,11 @@
 
 use std::time::Duration;
 
-use ami_core::{Aspect, InboundConfig, Network, Priority, SendError};
-use ami_sim::{Bandwidth, CodingRate, LinkConfig, LoraParams, Ppm, SimNet, SpreadingFactor};
+use ami_core::{Aspect, Destination, InboundConfig, Network, Priority, SendError};
+use ami_sim::{
+    Bandwidth, CodingRate, ConnectError, LinkConfig, LoraParams, Ppm, SimNet, SimNode,
+    SpreadingFactor,
+};
 use bytes::Bytes;
 
 fn aspect() -> Aspect {
@@ -36,12 +39,12 @@ fn two_nodes_talk_through_the_section_12_api() {
     net.connect(&a, &b, lossless()).unwrap();
     let inbound = b.network().subscribe(&aspect());
     let to = b.register(&aspect());
-    net.settle();
+    assert!(net.settle());
     now(a
         .network()
         .send(&to, Priority::Consensus, Bytes::from_static(b"vote")))
     .unwrap();
-    net.settle();
+    assert!(net.settle());
     let got = inbound.try_recv().unwrap();
     assert_eq!(
         (got.class, got.payload),
@@ -65,15 +68,32 @@ fn nodes_that_share_no_link_have_no_path() {
     net.connect(&a, &b, lossless()).unwrap();
     net.connect(&b, &c, lossless()).unwrap();
     let to_c = c.register(&aspect());
-    net.settle();
+    assert!(net.settle());
     let sent = now(a
         .network()
         .send(&to_c, Priority::Bulk, Bytes::from_static(b"m")));
     assert_eq!(sent, Err(SendError::NoPath), "no forwarding through b yet");
 }
 
+/// Runs until `from` has an open link to `to`'s node, sending once to start
+/// it and trying again after each periodic announce if one was lost.
+fn open_link(net: &mut SimNet, from: &SimNode, to: &SimNode, destination: &Destination) {
+    let peer = to.network().local_identity();
+    for _ in 0..4 {
+        let _ = now(from
+            .network()
+            .send(destination, Priority::Bulk, Bytes::from_static(b"open")));
+        net.run_for(Duration::from_secs(5));
+        if from.network().link_quality(&peer).is_some() {
+            return;
+        }
+        net.run_for(Duration::from_secs(600));
+    }
+    panic!("no link after four announce periods");
+}
+
 #[test]
-fn a_lossy_link_still_delivers_link_messages_in_time() {
+fn every_link_message_arrives_over_a_lossy_link() {
     let mut net = SimNet::new(3);
     let a = net.add_node(InboundConfig::default()).unwrap();
     let b = net.add_node(InboundConfig::default()).unwrap();
@@ -84,23 +104,22 @@ fn a_lossy_link_still_delivers_link_messages_in_time() {
     let inbound = b.network().subscribe(&aspect());
     let to = b.register(&aspect());
     net.run_for(Duration::from_secs(5));
-    let mut delivered = 0;
+    open_link(&mut net, &a, &b, &to);
+    while inbound.try_recv().is_some() {}
     for byte in 0..20_u8 {
-        if now(a
+        now(a
             .network()
             .send(&to, Priority::Sync, Bytes::from(vec![byte; 8])))
-        .is_ok()
-        {
-            delivered += 1;
-        }
-        net.run_for(Duration::from_secs(2));
+        .unwrap();
+        assert!(net.settle(), "settled once acknowledged");
     }
-    net.run_for(Duration::from_secs(60));
-    assert_eq!(delivered, 20, "every send was accepted");
-    assert!(
-        inbound.len() >= 15,
-        "most arrive despite 20% loss: {}",
-        inbound.len()
+    let got: Vec<u8> = std::iter::from_fn(|| inbound.try_recv())
+        .map(|m| m.payload[0])
+        .collect();
+    assert_eq!(
+        got,
+        (0..20).collect::<Vec<u8>>(),
+        "each sent again until it arrived"
     );
 }
 
@@ -124,30 +143,69 @@ fn the_same_seed_gives_the_same_run() {
                 .network()
                 .send(&to, Priority::Bulk, Bytes::from(vec![byte; 4])));
             accepted.push(sent.is_ok());
-            net.run_for(Duration::from_secs(1));
+            net.run_for(Duration::from_millis(700));
         }
         net.run_for(Duration::from_secs(30));
-        (identity, accepted, inbound.len(), net.now())
+        let got: Vec<Bytes> = std::iter::from_fn(|| inbound.try_recv())
+            .map(|m| m.payload)
+            .collect();
+        (identity, accepted, got, net.link_stats(), net.dropped())
     };
-    assert_eq!(run(7), run(7));
-    assert_ne!(run(7).0, run(8).0, "the seed picks the identities");
+    let first = run(7);
+    assert_eq!(first, run(7));
+    assert_ne!(first.0, run(8).0, "the seed picks the identities");
+    assert!(
+        first.3.iter().any(|stats| stats.lost > 0),
+        "the run exercised loss"
+    );
 }
 
 #[test]
-fn a_lora_link_takes_airtime() {
+fn res_1_frames_wait_in_the_node_while_the_link_is_full() {
+    let mut net = SimNet::new(5);
+    let a = net.add_node(InboundConfig::default()).unwrap();
+    let b = net.add_node(InboundConfig::default()).unwrap();
+    let mut config = LinkConfig::new(2, 500);
+    config.base_delay = Duration::from_millis(100);
+    net.connect(&a, &b, config).unwrap();
+    a.network().backend().engine().set_open_links(false);
+    let inbound = b.network().subscribe(&aspect());
+    let to = b.register(&aspect());
+    assert!(net.settle());
+    for byte in 0..11_u8 {
+        now(a
+            .network()
+            .send(&to, Priority::Bulk, Bytes::from(vec![byte; 8])))
+        .unwrap();
+    }
+    assert!(net.settle());
+    assert_eq!((inbound.len(), net.dropped()), (11, 0));
+}
+
+#[test]
+fn a_link_too_small_for_a_packet_is_refused() {
     let mut net = SimNet::new(4);
     let a = net.add_node(InboundConfig::default()).unwrap();
     let b = net.add_node(InboundConfig::default()).unwrap();
-    let mut config = LinkConfig::new(64, 255);
-    config.lora = Some(LoraParams::new(
+    let mut lora = LinkConfig::new(64, 500);
+    lora.lora = Some(LoraParams::new(
         SpreadingFactor::new(9).unwrap(),
         Bandwidth::Khz125,
         CodingRate::Cr4_5,
     ));
-    net.connect(&a, &b, config).unwrap();
-    let to = b.register(&aspect());
-    let before = net.now();
-    net.settle();
-    assert!(net.now() > before, "the announce took time on air");
-    assert!(a.network().max_payload(&to) > 0);
+    assert_eq!(
+        net.connect(&a, &b, lora),
+        Err(ConnectError::FrameLimit { max: 255 })
+    );
+    assert_eq!(
+        net.connect(&a, &b, LinkConfig::new(64, 499)),
+        Err(ConnectError::FrameLimit { max: 499 })
+    );
+    assert_eq!(net.connect(&a, &a, lossless()), Err(ConnectError::Nodes));
+    let other = SimNet::new(4).add_node(InboundConfig::default()).unwrap();
+    assert_eq!(
+        net.connect(&a, &other, lossless()),
+        Err(ConnectError::Nodes)
+    );
+    assert!(net.connect(&a, &b, lossless()).is_ok());
 }

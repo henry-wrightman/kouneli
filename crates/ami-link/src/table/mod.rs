@@ -114,6 +114,17 @@ impl LinkTable {
         self.entries.is_empty()
     }
 
+    /// Whether any link is still opening, or has sent a message not yet
+    /// acknowledged: whether the table's timers may still send something a
+    /// peer is waiting for.
+    #[must_use]
+    pub fn is_busy(&self) -> bool {
+        self.entries.values().any(|entry| match entry {
+            Entry::Pending { .. } => true,
+            Entry::Open(open) => open.link.outstanding() > 0,
+        })
+    }
+
     /// The link with this ID, once it is past its request.
     #[must_use]
     pub fn link(&self, id: LinkId) -> Option<&Link> {

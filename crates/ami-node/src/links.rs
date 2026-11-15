@@ -57,6 +57,12 @@ impl Links {
         }
     }
 
+    /// Whether a link is opening or has a message waiting for its
+    /// acknowledgement.
+    pub(crate) fn is_busy(&self) -> bool {
+        self.table.is_busy()
+    }
+
     pub(crate) fn len(&self) -> usize {
         self.table.len()
     }
