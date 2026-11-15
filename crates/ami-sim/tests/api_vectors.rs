@@ -14,6 +14,7 @@ fn api_2_the_simulator_passes_every_vector() {
     let cases = vectors::cases();
     assert!(cases.len() >= 10, "found {} cases", cases.len());
     for case in &cases {
+        eprintln!("simulator: {}", case.name);
         vectors::run(case, &mut SimHarness::new(case));
     }
 }
@@ -21,6 +22,7 @@ fn api_2_the_simulator_passes_every_vector() {
 #[test]
 fn api_2_real_nodes_over_tcp_pass_every_vector() {
     for case in &vectors::cases() {
+        eprintln!("real nodes: {}", case.name);
         vectors::run(case, &mut AmidHarness::new(case));
     }
 }

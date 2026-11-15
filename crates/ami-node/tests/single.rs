@@ -299,3 +299,18 @@ fn with_nothing_registered_no_announce_is_due() {
     let (a, _) = engine(1);
     assert_eq!(a.next_wake(), Millis(u64::MAX));
 }
+
+#[test]
+fn a_path_is_known_once_announced_and_while_its_interface_is_open() {
+    let (mut a, _) = engine(1);
+    let (mut b, _) = engine(10);
+    let to = b.register(&aspect(), NOW);
+    assert!(!a.knows_path(&to, NOW));
+    pump(&mut b, &mut a);
+    assert!(a.knows_path(&to, NOW));
+    a.close_interface(LINK);
+    assert!(
+        !a.knows_path(&to, NOW),
+        "routing keeps it, but its interface closed"
+    );
+}

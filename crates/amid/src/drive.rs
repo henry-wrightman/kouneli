@@ -95,9 +95,12 @@ fn flush(engine: &mut Engine, interfaces: &[Interface], shared: &Shared, now: Mi
             .iter()
             .find(|i| i.id() == id)
             .is_some_and(|interface| interface.send(frame).is_ok());
-        if !sent {
-            shared.frames_dropped.fetch_add(1, Ordering::Relaxed);
-        }
+        let count = if sent {
+            &shared.frames_sent
+        } else {
+            &shared.frames_dropped
+        };
+        count.fetch_add(1, Ordering::Relaxed);
     }
 }
 
@@ -153,6 +156,10 @@ fn apply(network: &Ami<Backend>, shared: &Shared, interfaces: &mut Vec<Interface
     for (id, packet) in &events.packets {
         engine.receive(*id, packet, now);
     }
+    let received = u64::try_from(events.packets.len()).unwrap_or(u64::MAX);
+    shared
+        .frames_received
+        .fetch_add(received, Ordering::Relaxed);
     for id in &events.closed {
         engine.close_interface(*id);
         shared.forget(*id);
@@ -272,6 +279,11 @@ mod tests {
             flush(&mut engine, &[full, free], &shared, now);
             assert_eq!(engine.queued(), 1, "the full interface's announce waits");
             assert_eq!(shared.frames_dropped.load(Ordering::Relaxed), 0);
+            assert_eq!(
+                shared.frames_sent.load(Ordering::Relaxed),
+                1,
+                "the free one's"
+            );
         });
     }
 
@@ -299,6 +311,7 @@ mod tests {
             register(&network, now);
             flush(&mut network.backend().engine(), &[ours], &shared, now);
             assert_eq!(shared.frames_dropped.load(Ordering::Relaxed), 1);
+            assert_eq!(shared.frames_sent.load(Ordering::Relaxed), 0);
         });
     }
 }

@@ -18,8 +18,9 @@ use super::{Case, Harness};
 /// How often waits look again, and how long they may take in all.
 const POLL: Duration = Duration::from_millis(10);
 const WAIT_MAX: Duration = Duration::from_secs(10);
-/// Quiet checks in a row that count as settled.
-const QUIET_CHECKS: usize = 5;
+/// Quiet checks in a row that count as settled: a frame received may yet
+/// cause a reply.
+const QUIET_CHECKS: usize = 2;
 
 pub struct AmidHarness {
     runtime: Runtime,
@@ -124,16 +125,23 @@ impl Harness for AmidHarness {
         sent.map(|_| ())
     }
 
-    /// Waits until no node has a frame queued or a link busy, several checks
-    /// in a row: on the loopback address, what has left a node arrives
-    /// within that time.
+    /// Waits until no node has a frame queued or a link busy, and every
+    /// frame handed to an interface has been taken by its peer: each pair
+    /// shares one point-to-point connection, so the totals match exactly
+    /// when nothing is in flight.
     fn settle(&mut self) {
         let mut quiet = 0_usize;
         self.wait_until(|nodes| {
-            let now_quiet = nodes
+            let idle = nodes
                 .values()
                 .all(|node| node.inspect(|engine| engine.queued() == 0 && !engine.links_busy()));
-            quiet = if now_quiet {
+            let (sent, received) = nodes
+                .values()
+                .map(Node::traffic)
+                .fold((0_u64, 0_u64), |(s, r), (a, b)| {
+                    (s.checked_add(a).unwrap(), r.checked_add(b).unwrap())
+                });
+            quiet = if idle && sent == received {
                 quiet.checked_add(1).unwrap()
             } else {
                 0

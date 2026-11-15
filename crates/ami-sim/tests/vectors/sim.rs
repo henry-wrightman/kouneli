@@ -64,6 +64,15 @@ impl Harness for SimHarness {
             .insert((node.to_owned(), aspect.to_string()))
         {
             assert!(self.net.settle(), "the announce reached every node");
+            let now = ami_node::Millis(u64::try_from(self.net.now().as_millis()).unwrap());
+            for (name, other) in &self.nodes {
+                let knows = other
+                    .network()
+                    .backend()
+                    .engine()
+                    .knows_path(&destination, now);
+                assert!(name == node || knows, "{name} has no path to {node}");
+            }
         }
         destination
     }

@@ -4,9 +4,11 @@
 pub mod amid;
 pub mod sim;
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use ami_core::{Aspect, Destination, Priority, SendError};
+use ami_types::limits::INBOUND_STREAM_DEFAULT;
 use toml::{Table, Value};
 
 /// A payload as a vector states it.
@@ -24,6 +26,21 @@ enum Len {
 }
 
 impl Payload {
+    /// The bytes an expectation names: an exact length, or the length the
+    /// matching send worked out.
+    fn expected(&self, to: &str, aspect: &Aspect, sent: &Sent, at: &str) -> Vec<u8> {
+        let len = match self.len {
+            Len::Exact(len) => len,
+            Len::Max | Len::MaxPlusOne => {
+                let key = (to.to_owned(), aspect.to_string(), self.byte);
+                *sent
+                    .get(&key)
+                    .unwrap_or_else(|| panic!("{at}: expects a payload never sent"))
+            }
+        };
+        vec![self.byte; len]
+    }
+
     /// The bytes, given the sender's `max_payload` for the destination.
     pub fn bytes(&self, max: usize) -> Vec<u8> {
         let len = match self.len {
@@ -98,28 +115,19 @@ pub trait Harness {
     fn link_quality(&self, node: &str, peer: &str) -> bool;
 }
 
+/// Lengths each send used, by destination node, aspect and byte, so an
+/// expectation of `max` means what the sender's `max_payload` gave.
+type Sent = BTreeMap<(String, String, u8), usize>;
+
 /// Runs `case` against `harness`, panicking with the case and step on the
 /// first mismatch.
 pub fn run(case: &Case, harness: &mut impl Harness) {
+    let mut sent = Sent::new();
     for (index, step) in case.steps.iter().enumerate() {
         let at = format!("{} step {index}", case.name);
         match step {
             Step::Subscribe { node, aspect } => harness.subscribe(node, aspect),
-            Step::Send {
-                from,
-                to,
-                aspect,
-                class,
-                payload,
-                expect,
-            } => {
-                let destination = harness.destination(to, aspect);
-                let bytes = payload.bytes(harness.max_payload(from, &destination));
-                let sent = harness
-                    .send(from, &destination, *class, bytes)
-                    .map_err(|error| kind(&error));
-                assert_eq!(&sent, expect, "{at}");
-            }
+            Step::Send { .. } => send(step, harness, &mut sent, &at),
             Step::Settle => harness.settle(),
             Step::ExpectInbound {
                 node,
@@ -127,9 +135,10 @@ pub fn run(case: &Case, harness: &mut impl Harness) {
                 payloads,
                 dropped,
             } => {
-                let destination = harness.destination(node, aspect);
-                let max = harness.max_payload(node, &destination);
-                let expected: Vec<Vec<u8>> = payloads.iter().map(|p| p.bytes(max)).collect();
+                let expected: Vec<Vec<u8>> = payloads
+                    .iter()
+                    .map(|p| p.expected(node, aspect, &sent, &at))
+                    .collect();
                 assert_eq!(harness.drain(node, aspect), (expected, *dropped), "{at}");
             }
             Step::ExpectLinkQuality {
@@ -141,6 +150,27 @@ pub fn run(case: &Case, harness: &mut impl Harness) {
             }
         }
     }
+}
+
+fn send(step: &Step, harness: &mut impl Harness, sent: &mut Sent, at: &str) {
+    let Step::Send {
+        from,
+        to,
+        aspect,
+        class,
+        payload,
+        expect,
+    } = step
+    else {
+        return;
+    };
+    let destination = harness.destination(to, aspect);
+    let bytes = payload.bytes(harness.max_payload(from, &destination));
+    sent.insert((to.clone(), aspect.to_string(), payload.byte), bytes.len());
+    let result = harness
+        .send(from, &destination, *class, bytes)
+        .map_err(|error| kind(&error));
+    assert_eq!(&result, expect, "{at}");
 }
 
 /// A send error in the vectors' snake case (`spec/vectors/README.md`).
@@ -173,8 +203,20 @@ pub fn cases() -> Vec<Case> {
         .collect()
 }
 
+/// Fails on any key the README doesn't define, so a misspelt one can't make
+/// a case skip what it meant to test.
+fn only(value: &Value, allowed: &[&str]) {
+    for key in value.as_table().unwrap().keys() {
+        assert!(allowed.contains(&key.as_str()), "unknown key {key:?}");
+    }
+}
+
 fn parse_file(text: &str) -> Vec<Case> {
     let table: Table = text.parse().unwrap();
+    only(
+        &Value::Table(table.clone()),
+        &["format", "spec", "invariants", "description", "case"],
+    );
     assert_eq!(table["format"].as_integer(), Some(1), "vector format");
     table["case"]
         .as_array()
@@ -185,7 +227,11 @@ fn parse_file(text: &str) -> Vec<Case> {
 }
 
 fn parse_case(value: &Value) -> Case {
-    Case {
+    only(
+        value,
+        &["name", "description", "nodes", "inbound_capacity", "step"],
+    );
+    let case = Case {
         name: string(&value["name"]),
         nodes: value["nodes"]
             .as_array()
@@ -203,10 +249,27 @@ fn parse_case(value: &Value) -> Case {
             .flatten()
             .map(parse_step)
             .collect(),
-    }
+    };
+    assert!(!case.steps.is_empty(), "{} has no steps", case.name);
+    let capacity = case.inbound_capacity.unwrap_or(0);
+    assert!(
+        capacity <= INBOUND_STREAM_DEFAULT,
+        "{} asks for more than a stream holds",
+        case.name
+    );
+    case
 }
 
 fn parse_step(step: &Value) -> Step {
+    let op = string(&step["op"]);
+    let fields: &[&str] = match op.as_str() {
+        "subscribe" => &["op", "node", "aspect"],
+        "send" => &["op", "from", "to", "aspect", "class", "payload", "expect"],
+        "settle" => &["op"],
+        "expect_inbound" => &["op", "node", "aspect", "payloads", "dropped"],
+        _ => &["op", "node", "peer", "present"],
+    };
+    only(step, fields);
     let field = |name: &str| string(&step[name]);
     let aspect = || Aspect::new(&field("aspect")).unwrap();
     match field("op").as_str() {
@@ -247,6 +310,7 @@ fn parse_step(step: &Value) -> Step {
 }
 
 fn payload(value: &Value) -> Payload {
+    only(value, &["len", "byte"]);
     let len = match &value["len"] {
         Value::Integer(n) => Len::Exact(usize::try_from(*n).unwrap()),
         Value::String(s) if s == "max" => Len::Max,
