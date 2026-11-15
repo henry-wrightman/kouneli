@@ -1,0 +1,114 @@
+//! `amid run` end to end (decision register D34): two daemons set up from
+//! command lines, one listening and one dialling, with keys kept on disk.
+
+// Marks this file as test code, so Clippy lets it unwrap and index.
+#![cfg(test)]
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use ami_core::{Aspect, Network, Priority, SendError};
+use amid::cli::{Command, parse};
+use amid::daemon::{RunError, start};
+use amid::keys::KeysError;
+use bytes::Bytes;
+use tokio::time::{sleep, timeout};
+
+/// A fresh, private data directory, removed when dropped.
+struct Data(PathBuf);
+
+impl Data {
+    fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("amid-daemon-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir(&path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        Self(path)
+    }
+
+    fn arg(&self) -> String {
+        self.0.display().to_string()
+    }
+}
+
+impl Drop for Data {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn config(line: &str) -> amid::cli::RunConfig {
+    match parse(line.split_whitespace().map(str::to_owned)) {
+        Ok(Command::Run(config)) => config,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn two_daemons_talk_and_keep_their_identities() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let (data_a, data_b) = (Data::new("a"), Data::new("b"));
+        let b = start(&config(&format!(
+            "run --data {} --listen 127.0.0.1:0 --aspect kizuna.zone",
+            data_b.arg()
+        )))
+        .await
+        .unwrap();
+        let port = b.listening()[0];
+        let a = start(&config(&format!(
+            "run --data {} --connect {port}",
+            data_a.arg()
+        )))
+        .await
+        .unwrap();
+        let aspect = Aspect::new("kizuna.zone").unwrap();
+        let (to_b, at_b) = (b.register(&aspect), b.network().subscribe(&aspect));
+        let mut sent = Err(SendError::NoPath);
+        for _ in 0..1_000 {
+            sent = a
+                .network()
+                .send(&to_b, Priority::Bulk, Bytes::from_static(b"hello"))
+                .await;
+            if sent != Err(SendError::NoPath) {
+                break;
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+        sent.unwrap();
+        let got = timeout(Duration::from_secs(5), at_b.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(got.payload, Bytes::from_static(b"hello"));
+        let identity = a.network().local_identity();
+        drop(a);
+        let again = start(&config(&format!("run --data {}", data_a.arg())))
+            .await
+            .unwrap();
+        assert_eq!(again.network().local_identity(), identity);
+    });
+}
+
+#[test]
+fn a_daemon_with_an_exposed_data_directory_refuses_to_start() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let data = Data::new("exposed");
+        fs::set_permissions(&data.0, fs::Permissions::from_mode(0o777)).unwrap();
+        let started = start(&config(&format!("run --data {}", data.arg()))).await;
+        assert!(matches!(
+            started,
+            Err(RunError::Keys(KeysError::DirectoryExposed))
+        ));
+        fs::set_permissions(&data.0, fs::Permissions::from_mode(0o700)).unwrap();
+    });
+}
