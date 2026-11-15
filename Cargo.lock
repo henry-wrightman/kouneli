@@ -98,8 +98,10 @@ dependencies = [
  "ami-core",
  "ami-iface",
  "ami-node",
+ "ami-sim",
  "bytes",
  "tokio",
+ "toml",
 ]
 
 [[package]]
@@ -140,10 +142,8 @@ dependencies = [
  "ami-iface",
  "ami-node",
  "ami-runner",
- "ami-sim",
  "bytes",
  "tokio",
- "toml",
 ]
 
 [[package]]

@@ -664,7 +664,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **`amid` stays the daemon.** It keeps the command line (D34), `run`, and the control socket and its commands (D36).
   - **`NodeWatch`.** The control socket used to reach into the runner's private state. It now holds a `NodeWatch` from `Node::watch`: the section 12 API, registration, the engine for status, the counters, and `unless_stopped`. Like the listening and dialling tasks, a watch doesn't keep the node running.
   - **The keys file goes with the runner.** An application that links Ami in-process needs the node's identity as much as the daemon does (D10). `keys::current_user`, the user check the control socket also uses, is public for that reason.
-  - **The vector runner (D38) follows in a second change.** It runs real nodes, so it belongs in `ami-runner`'s tests, and API-2 will name it there. The harness counts a moved line twice, as a deletion and an addition, so moving everything at once would exceed the 5,000-line limit on a change. Until then it stays in `amid`'s tests, using `ami_runner::Node`.
+  - **The vector runner (D38) moved in a second change.** It runs real nodes, so it lives in `ami-runner`'s tests, and API-2 names it there. The harness counts a moved line twice, as a deletion and an addition, so moving everything at once would have exceeded the 5,000-line limit on a change.
   - **Budgets.** `ami-runner` gets 4,000 lines and `amid` drops from 5,000 to 3,500. After this change they use about 2,100 and 3,000; once the vector runner moves, about 2,800 and 2,300.
 - **Why:**
   - **Kizuna compiles only what it uses.** No command-line parser, control socket or daemon code.

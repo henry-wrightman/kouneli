@@ -1,7 +1,7 @@
 //! The section 12 conformance vectors in `spec/vectors/api` (invariant
 //! API-2): read from TOML, then run step by step against a [`Harness`].
 
-pub mod amid;
+pub mod nodes;
 pub mod sim;
 
 use std::collections::BTreeMap;
