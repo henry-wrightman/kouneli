@@ -3,6 +3,7 @@
 //! priority, with no I/O. The caller hands it packets with the interface and time they
 //! arrived, and takes frames to send.
 
+mod forward;
 mod receive;
 mod send;
 
@@ -19,6 +20,8 @@ use crate::budget::InboundBudget;
 use crate::links::Links;
 use crate::outbound::Outbound;
 use crate::seen::SeenPackets;
+
+pub use forward::FORWARDED_MAX;
 
 /// How often the node announces each destination again (*provisional*).
 pub const ANNOUNCE_INTERVAL: Millis = Millis(10 * 60 * 1000);
@@ -51,6 +54,9 @@ pub struct Engine {
     announces_dropped: u64,
     links: Links,
     open_links: bool,
+    forwarded: SeenPackets,
+    /// When a driver last asked for frames (D39).
+    flushed_at: Millis,
 }
 
 impl Engine {
@@ -80,6 +86,8 @@ impl Engine {
             announces_dropped: 0,
             links: Links::new(),
             open_links: true,
+            forwarded: SeenPackets::new(FORWARDED_MAX),
+            flushed_at: Millis(0),
         })
     }
 
@@ -207,12 +215,13 @@ impl Engine {
         }
     }
 
-    /// When [`Engine::tick`] next has something to do: the next periodic
-    /// announce, or a link's next timer. Relayed announces wait on each
-    /// interface's budget instead, so a transport node's driver also calls
-    /// [`Engine::next_frame`] whenever an interface can take a frame. A send
-    /// or a received packet can bring it earlier, so read it again after
-    /// each.
+    /// When the engine next has something to do: the next periodic announce,
+    /// a link's next timer, or a relayed announce whose interface's budget
+    /// will cover it (D39). Call [`Engine::tick`] and then take frames. A
+    /// relay already due but whose interface had no room when frames were
+    /// last taken is left to the driver, which takes frames again once the
+    /// interface has room. A send or a received packet can bring this
+    /// earlier, so read it again after each and after taking frames.
     #[must_use]
     pub fn next_wake(&self) -> Millis {
         let links = self
@@ -225,7 +234,11 @@ impl Engine {
         } else {
             self.next_announce.0
         };
-        Millis(announce.min(links))
+        let relays = self
+            .router
+            .next_relay_due(self.flushed_at)
+            .map_or(u64::MAX, |due| due.0);
+        Millis(announce.min(links).min(relays))
     }
 
     /// The next frame to send: the node's announces, then relayed announces
@@ -241,6 +254,7 @@ impl Engine {
         now: Millis,
         ready: impl Fn(InterfaceId) -> bool,
     ) -> Option<(InterfaceId, Vec<u8>)> {
+        self.flushed_at = now;
         if let Some(frame) = self.outbound.pop_where(&ready) {
             return Some(frame);
         }

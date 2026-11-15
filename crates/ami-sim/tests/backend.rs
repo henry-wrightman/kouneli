@@ -72,7 +72,7 @@ fn nodes_that_share_no_link_have_no_path() {
     let sent = now(a
         .network()
         .send(&to_c, Priority::Bulk, Bytes::from_static(b"m")));
-    assert_eq!(sent, Err(SendError::NoPath), "no forwarding through b yet");
+    assert_eq!(sent, Err(SendError::NoPath), "b is an end node");
 }
 
 /// Runs until `from` has an open link to `to`'s node, sending once to start

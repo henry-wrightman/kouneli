@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use ami_types::limits::{MAX_HOPS, MTU};
 use ami_types::{Destination, InterfaceId};
-use ami_wire::{IdentityPublic, RANDOM_HASH_LEN, VerifiedAnnounce};
+use ami_wire::{IdentityPublic, RANDOM_HASH_LEN, TransportId, VerifiedAnnounce};
 
 use crate::admission::Admission;
 use crate::lru::LruMap;
@@ -230,6 +230,21 @@ impl Router {
     /// Oldest first. Best effort: a relay the radio then refuses is lost.
     pub fn next_announce(&mut self, interface: InterfaceId, now: Millis) -> Option<Vec<u8>> {
         self.relays.next(interface, now)
+    }
+
+    /// The earliest time after `after` at which a relayed announce's
+    /// interface budget covers it (D39). A driver that last asked for frames
+    /// at `after` sleeps until then; a relay already covered waits only for
+    /// its interface to have room.
+    #[must_use]
+    pub fn next_relay_due(&self, after: Millis) -> Option<Millis> {
+        self.relays.next_due(after)
+    }
+
+    /// This node's transport ID, if it is a transport node.
+    #[must_use]
+    pub const fn transport(&self) -> Option<TransportId> {
+        self.config.transport
     }
 
     /// Relayed announces waiting on `interface`.

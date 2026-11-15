@@ -77,6 +77,28 @@ impl TokenBucket {
         true
     }
 
+    /// The earliest time at which `n` tokens are available, worked out from
+    /// the bucket's state without changing it. `None` if `n` is more than the
+    /// bucket holds.
+    pub(crate) fn ready_at(&self, rate: &Rate, n: u64) -> Option<Millis> {
+        let needed = n.saturating_mul(MILLI);
+        if needed > cap(rate) {
+            return None;
+        }
+        let Some(deficit) = needed.checked_sub(self.milli_tokens).filter(|d| *d > 0) else {
+            return Some(self.last);
+        };
+        // After `e` ms the bucket has earned floor((e * count * MILLI +
+        // remainder) / per), so it needs the smallest `e` with
+        // e * count * MILLI >= deficit * per - remainder.
+        let per_period = u128::from(rate.count).saturating_mul(u128::from(MILLI));
+        let owed = u128::from(deficit)
+            .saturating_mul(u128::from(rate.per.0))
+            .saturating_sub(u128::from(self.remainder));
+        let elapsed = u64::try_from(owed.div_ceil(per_period.max(1))).unwrap_or(u64::MAX);
+        Some(self.last.saturating_add(Millis(elapsed)))
+    }
+
     /// Whole tokens available at `now`.
     pub(crate) fn tokens(&mut self, rate: &Rate, now: Millis) -> u32 {
         self.refill(rate, now);
