@@ -42,6 +42,13 @@ pub fn destination_hash(name: &NameHash, identity: &IdentityHash) -> Destination
     Destination::from_bytes(first::<TRUNCATED_HASH_LEN>(&full))
 }
 
+/// The destination for a name with no identity, such as the one path
+/// requests go to: the truncated hash of the name hash alone (*observe*).
+#[must_use]
+pub fn plain_destination_hash(name: &NameHash) -> Destination {
+    Destination::from_bytes(first::<TRUNCATED_HASH_LEN>(&sha256(name.as_bytes())))
+}
+
 /// The first `N` bytes of a SHA-256 hash.
 fn first<const N: usize>(full: &[u8; SHA256_LEN]) -> [u8; N] {
     let mut out = [0u8; N];

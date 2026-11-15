@@ -25,8 +25,24 @@ impl Engine {
     ///
     /// [`SendError::NoPath`] until `to` has announced on an open interface,
     /// [`SendError::PayloadTooLarge`], [`SendError::QueueFull`], or
-    /// [`SendError::NotPermitted`] if sealing failed.
+    /// [`SendError::NotPermitted`] if sealing failed. A send refused for
+    /// want of a path asks for one (D44), so a later send can succeed
+    /// without waiting for `to`'s next announce.
     pub fn send(
+        &mut self,
+        to: &Destination,
+        class: Priority,
+        payload: &[u8],
+        now: Millis,
+    ) -> Result<SendReceipt, SendError> {
+        let sent = self.send_routed(to, class, payload, now);
+        if sent == Err(SendError::NoPath) {
+            self.request_path(to, now);
+        }
+        sent
+    }
+
+    fn send_routed(
         &mut self,
         to: &Destination,
         class: Priority,

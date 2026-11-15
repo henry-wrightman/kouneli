@@ -29,7 +29,8 @@ fn a_single_packet_arrives_with_its_class() {
         a.send(&to, Priority::Payment, b"spend", NOW),
         Err(SendError::NoPath)
     );
-    assert_eq!(pump(&mut b, &mut a), 1);
+    assert_eq!(pump(&mut a, &mut b), 1, "a path request (D44)");
+    assert_eq!(pump(&mut b, &mut a), 2, "the announce and the answer");
     a.send(&to, Priority::Payment, b"spend", NOW).unwrap();
     assert_eq!(pump(&mut a, &mut b), 1);
     let got = stream.try_recv().unwrap();
@@ -270,6 +271,7 @@ fn the_backend_says_when_it_queued_something() {
         backend.send(&to, Priority::Bulk, Bytes::from_static(b"m")),
         Err(SendError::NoPath)
     );
+    // Its own destination: no path, and no path request either (D44).
     assert_eq!(calls.load(Ordering::Relaxed), 1, "nothing was queued");
     let (mut a, _) = engine(1);
     pump(&mut backend.engine(), &mut a);

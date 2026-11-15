@@ -30,6 +30,9 @@ impl Engine {
                     self.relay_link_packet(&packet, interface, now);
                 }
             }
+            PacketType::Data if packet.flags.destination_type == DestinationType::Plain => {
+                self.take_path_request(&packet, interface, now);
+            }
             PacketType::Data if self.destinations.contains_key(&packet.destination) => {
                 self.take_data(&packet, interface, now);
             }

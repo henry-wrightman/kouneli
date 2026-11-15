@@ -36,3 +36,10 @@ path = "fuzz_targets/announce.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "path_request"
+path = "fuzz_targets/path_request.rs"
+test = false
+doc = false
+bench = false
