@@ -77,7 +77,9 @@ fn two_nodes_talk_over_tcp_both_ways() {
             b.network().subscribe(&aspect()),
         );
         assert_eq!(a.network().max_payload(&to_b), 382);
+        assert!(!a.knows_path(&ami_core::Destination::from_bytes([3; 16])));
         send_when_reachable(&a, &to_b, b"vote").await;
+        assert!(a.knows_path(&to_b));
         let got = timeout(Duration::from_secs(5), at_b.recv())
             .await
             .unwrap()
