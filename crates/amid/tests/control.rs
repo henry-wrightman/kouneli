@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ami_core::{Aspect, Network, Priority};
-use amid::Node;
+use ami_runner::Node;
 use amid::cli::{Command, parse};
 use amid::control::{self, ControlError, SOCKET};
 use amid::daemon::{RunError, start};

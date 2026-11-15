@@ -11,8 +11,8 @@ use ami_iface::{TcpConfig, open_udp};
 use ami_node::NodeError;
 
 use crate::cli::RunConfig;
-use crate::keys::{KeysError, load_or_create};
-use crate::{Node, NodeOptions};
+use ami_runner::keys::{KeysError, load_or_create};
+use ami_runner::{Node, NodeOptions};
 
 /// Why the daemon stopped.
 #[derive(Debug)]
@@ -122,8 +122,8 @@ mod tests {
     use ami_node::IdentityKeys;
 
     use super::{RunError, add};
-    use crate::Node;
-    use crate::keys::KeysError;
+    use ami_runner::Node;
+    use ami_runner::keys::KeysError;
 
     #[test]
     fn adding_to_a_stopped_node_gives_up() {

@@ -9,7 +9,7 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use amid::keys::{KEYS_FILE, KeysError, load_or_create};
+use ami_runner::keys::{KEYS_FILE, KeysError, load_or_create};
 
 /// A fresh, private directory, removed when dropped.
 struct Dir(PathBuf);

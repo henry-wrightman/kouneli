@@ -14,7 +14,7 @@ use ami_iface::{Interface, InterfaceId};
 use ami_node::{Engine, IdentityKeys, Millis, NodeBackend, NodeError, RouterConfig};
 use tokio::sync::{Notify, mpsc};
 
-use crate::{NetworkHandle, clock, drive};
+use crate::{NetworkHandle, NodeWatch, clock, drive};
 
 /// The backend a [`Node`] runs: the engine with the process clock.
 pub type Backend = NodeBackend<fn() -> Millis>;
@@ -320,10 +320,14 @@ impl Node {
         self.shared.stop();
     }
 
-    /// What the control socket needs: the API, and the shared state for
-    /// status and stopping.
-    pub(crate) fn control_parts(&self) -> (NetworkHandle, Arc<Shared>) {
-        (self.network(), Arc::clone(&self.shared))
+    /// A view of the node for tools such as a control socket, which doesn't
+    /// keep it running.
+    #[must_use]
+    pub fn watch(&self) -> NodeWatch {
+        NodeWatch {
+            network: Arc::clone(&self.network),
+            shared: Arc::clone(&self.shared),
+        }
     }
 
     /// What listening and dialling tasks need: the shared state, and a way

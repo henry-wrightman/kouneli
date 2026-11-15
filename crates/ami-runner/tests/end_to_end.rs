@@ -11,7 +11,7 @@ use std::time::Duration;
 use ami_core::{Aspect, InboundConfig, Network, Priority, SendError};
 use ami_iface::{Interface, TcpConfig, connect_tcp, listen_tcp, open_udp};
 use ami_node::IdentityKeys;
-use amid::Node;
+use ami_runner::Node;
 use bytes::Bytes;
 use tokio::time::{sleep, timeout};
 

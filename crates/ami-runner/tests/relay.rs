@@ -9,7 +9,7 @@ use std::time::Duration;
 use ami_core::{Aspect, Destination, InboundConfig, Network, Priority, SendError};
 use ami_iface::{Interface, TcpConfig, connect_tcp, listen_tcp};
 use ami_node::IdentityKeys;
-use amid::{Node, NodeOptions};
+use ami_runner::{Node, NodeOptions};
 use bytes::Bytes;
 use tokio::time::{sleep, timeout};
 
