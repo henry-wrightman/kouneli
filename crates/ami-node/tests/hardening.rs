@@ -36,6 +36,8 @@ fn data(destination: ami_types::Destination, payload: &[u8]) -> Vec<u8> {
 #[test]
 fn a_copy_under_another_context_byte_is_not_delivered_again() {
     let (mut a, _) = engine(1);
+    // Single packets only: a link request would take a frame and a budget slot.
+    a.set_open_links(false);
     let (mut b, b_inboxes) = engine(10);
     let to = b.register(&aspect(), NOW);
     let stream = b_inboxes.stream(to, &aspect());
@@ -68,6 +70,8 @@ fn junk_never_enters_the_duplicate_cache() {
 #[test]
 fn res_1_an_interface_past_its_budget_is_ignored_until_the_next_second() {
     let (mut a, _) = engine(1);
+    // Single packets only: a link request would take a frame and a budget slot.
+    a.set_open_links(false);
     let (mut b, b_inboxes) = engine(10);
     let to = b.register(&aspect(), NOW);
     let stream = b_inboxes.stream(to, &aspect());
@@ -182,6 +186,8 @@ fn the_nodes_own_announces_leave_before_data() {
 #[test]
 fn packets_in_one_second_share_its_budget_and_a_reopened_interface_starts_afresh() {
     let (mut a, _) = engine(1);
+    // Single packets only: a link request would take a frame and a budget slot.
+    a.set_open_links(false);
     let (mut b, b_inboxes) = engine(10);
     let to = b.register(&aspect(), NOW);
     let stream = b_inboxes.stream(to, &aspect());

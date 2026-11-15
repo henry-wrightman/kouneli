@@ -1,0 +1,107 @@
+//! Receiving (decision register D30, D31): announces, single packets to the
+//! node's destinations, link requests to them, and packets for its links.
+
+use ami_link::open_single;
+use ami_route::Millis;
+use ami_types::limits::MTU;
+use ami_types::{InterfaceId, Priority};
+use ami_wire::{Announce, DestinationType, Packet, PacketType, packet_hash};
+
+use super::{Engine, micros};
+
+impl Engine {
+    /// Takes a packet that arrived on `interface` at `now`. Packets from an
+    /// interface that isn't open are ignored.
+    pub fn receive(&mut self, interface: InterfaceId, bytes: &[u8], now: Millis) {
+        if !self.interfaces.contains(&interface) {
+            return;
+        }
+        let Ok(packet) = Packet::parse(bytes, MTU) else {
+            return;
+        };
+        let to_link = packet.flags.destination_type == DestinationType::Link;
+        match packet.flags.packet_type {
+            PacketType::Announce => self.take_announce(&packet, interface, now),
+            PacketType::Data | PacketType::Proof if to_link => {
+                self.take_link_packet(&packet, interface, now);
+            }
+            PacketType::Data => self.take_data(&packet, interface, now),
+            PacketType::LinkRequest => self.take_link_request(&packet, interface, now),
+            PacketType::Proof => {}
+        }
+    }
+
+    fn take_announce(&mut self, packet: &Packet<'_>, interface: InterfaceId, now: Millis) {
+        if !self.router.admit_for_verification(interface, now) {
+            return;
+        }
+        let verified = Announce::parse(packet).and_then(|announce| announce.verify());
+        match verified {
+            // The node's own announces, heard back, give it no path to itself.
+            Ok(announce) if self.destinations.contains_key(&announce.destination()) => {}
+            Ok(announce) => {
+                self.router.on_announce(&announce, interface, now);
+            }
+            Err(_) => self.router.report_bad_announce(interface, now),
+        }
+    }
+
+    /// Opens a single packet to one of the node's destinations and delivers
+    /// it. Cheap checks come first: the destination, the context byte (the
+    /// encryption doesn't cover it, so a copy with another context would
+    /// otherwise pass duplicate suppression), the duplicate cache, then the
+    /// interface's budget, which guards only decryption. A hash is
+    /// remembered only once the packet opens, so junk can't flush the cache.
+    fn take_data(&mut self, packet: &Packet<'_>, interface: InterfaceId, now: Millis) {
+        let ours = packet.flags.destination_type == DestinationType::Single
+            && packet.context == 0
+            && self.destinations.contains_key(&packet.destination);
+        if !ours {
+            return;
+        }
+        let hash = packet_hash(packet);
+        if self.seen.contains(&hash) || !self.budget.allow(interface, now) {
+            return;
+        }
+        let Ok(plaintext) = open_single(&self.keys, packet.payload) else {
+            return;
+        };
+        self.seen.insert(hash);
+        let Some((&rank, payload)) = plaintext.split_first() else {
+            return;
+        };
+        let Some(&class) = Priority::ALL.get(usize::from(rank)) else {
+            return;
+        };
+        self.inboxes
+            .deliver(&packet.destination, None, class, payload);
+    }
+
+    /// Answers a request for a link to one of the node's destinations,
+    /// within the interface's budget, as the key work is costly.
+    fn take_link_request(&mut self, packet: &Packet<'_>, interface: InterfaceId, now: Millis) {
+        let ours = packet.flags.destination_type == DestinationType::Single
+            && self.destinations.contains_key(&packet.destination);
+        if !ours || !self.budget.allow(interface, now) {
+            return;
+        }
+        let produced = self.links.accept_request(
+            &self.keys,
+            packet.destination,
+            packet,
+            interface,
+            micros(now),
+        );
+        self.apply(produced);
+    }
+
+    /// Hands a packet for one of the node's links to it, within the
+    /// interface's budget.
+    fn take_link_packet(&mut self, packet: &Packet<'_>, interface: InterfaceId, now: Millis) {
+        if !self.links.holds(&packet.destination) || !self.budget.allow(interface, now) {
+            return;
+        }
+        let produced = self.links.handle(packet, micros(now));
+        self.apply(produced);
+    }
+}

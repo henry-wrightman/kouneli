@@ -13,6 +13,7 @@ ami-crypto.workspace = true
 ami-wire.workspace = true
 ami-route.workspace = true
 ami-link.workspace = true
+ami-transfer.workspace = true
 ami-core.workspace = true
 bytes.workspace = true
 
