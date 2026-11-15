@@ -85,7 +85,8 @@ impl TokenBucket {
         if needed > cap(rate) {
             return None;
         }
-        let Some(deficit) = needed.checked_sub(self.milli_tokens).filter(|d| *d > 0) else {
+        // A bucket that already holds enough is ready from its last refill.
+        let Some(deficit) = needed.checked_sub(self.milli_tokens) else {
             return Some(self.last);
         };
         // After `e` ms the bucket has earned floor((e * count * MILLI +
@@ -131,4 +132,26 @@ impl TokenBucket {
 
 fn cap(rate: &Rate) -> u64 {
     u64::from(rate.burst).saturating_mul(MILLI)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Rate, TokenBucket};
+    use crate::Millis;
+
+    const RATE: Rate = Rate {
+        count: 10,
+        per: Millis(1_000),
+        burst: 20,
+    };
+
+    #[test]
+    fn ready_at_refuses_more_than_the_bucket_holds() {
+        let bucket = TokenBucket::empty(Millis(0));
+        assert_eq!(bucket.ready_at(&RATE, 21), None);
+        assert_eq!(bucket.ready_at(&RATE, 20), Some(Millis(2_000)));
+        let full = TokenBucket::full(&RATE, Millis(5));
+        assert_eq!(full.ready_at(&RATE, 20), Some(Millis(5)));
+        assert_eq!(full.ready_at(&RATE, 21), None);
+    }
 }
