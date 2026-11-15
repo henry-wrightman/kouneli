@@ -1,0 +1,189 @@
+//! The control socket (decision register D11, D36): status, send and
+//! subscribe for the node's own user, over a Unix socket in the data
+//! directory.
+
+// Marks this file as test code, so Clippy lets it unwrap and index.
+#![cfg(test)]
+
+use std::fs;
+use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use ami_core::{Aspect, Network, Priority};
+use amid::Node;
+use amid::cli::{Command, parse};
+use amid::control::{self, ControlError, SOCKET};
+use amid::daemon::start;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::UnixStream;
+use tokio::time::{sleep, timeout};
+
+struct Data(PathBuf);
+
+impl Data {
+    fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("amid-ctl-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir(&path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for Data {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn run<F: std::future::Future>(future: F) -> F::Output {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(future)
+}
+
+async fn daemon(data: &Data, flags: &str) -> Node {
+    let line = format!("run --data {} {flags}", data.0.display());
+    let Ok(Command::Run(config)) = parse(line.split_whitespace().map(str::to_owned)) else {
+        panic!("bad flags");
+    };
+    start(&config).await.unwrap()
+}
+
+fn socket(dir: &Path) -> PathBuf {
+    dir.join(SOCKET)
+}
+
+#[test]
+fn the_socket_is_private_to_the_user() {
+    run(async {
+        let data = Data::new("private");
+        let _node = daemon(&data, "").await;
+        let path = socket(&data.0);
+        let meta = fs::symlink_metadata(&path).unwrap();
+        assert!(meta.file_type().is_socket());
+        assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+        let parent = fs::metadata(path.parent().unwrap()).unwrap();
+        assert_eq!(parent.permissions().mode() & 0o777, 0o700);
+    });
+}
+
+#[test]
+fn status_names_the_node_and_its_interfaces() {
+    run(async {
+        let data = Data::new("status");
+        let node = daemon(&data, "--listen 127.0.0.1:0").await;
+        let status = control::status(&data.0).await.unwrap();
+        let identity = format!("{:?}", node.network().local_identity());
+        assert!(status.contains(&identity), "{status}");
+        assert!(status.contains("listening 127.0.0.1:"), "{status}");
+        assert!(status.contains("interfaces 0"), "{status}");
+    });
+}
+
+#[test]
+fn send_and_subscribe_carry_a_message_between_daemons() {
+    run(async {
+        let (data_a, data_b) = (Data::new("a"), Data::new("b"));
+        let b = daemon(&data_b, "--listen 127.0.0.1:0").await;
+        let addr = b.listening()[0];
+        let _a = daemon(&data_a, &format!("--connect {addr}")).await;
+        let aspect = Aspect::new("kizuna.zone").unwrap();
+        let mut subscription = control::subscribe(&data_b.0, &aspect).await.unwrap();
+        let to = subscription.destination();
+        let mut sent = Err(ControlError::Refused(String::new()));
+        for _ in 0..1_000 {
+            sent = control::send(&data_a.0, &to, Priority::Payment, b"hello").await;
+            if sent.is_ok() {
+                break;
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+        sent.unwrap();
+        let got = timeout(Duration::from_secs(5), subscription.next())
+            .await
+            .unwrap();
+        assert_eq!(got, Some((Priority::Payment, b"hello".to_vec())));
+    });
+}
+
+#[test]
+fn a_send_the_node_refuses_reports_why() {
+    run(async {
+        let data = Data::new("refused");
+        let _node = daemon(&data, "").await;
+        let nowhere = ami_core::Destination::from_bytes([7; 16]);
+        let refused = control::send(&data.0, &nowhere, Priority::Bulk, b"m").await;
+        assert_eq!(refused, Err(ControlError::Refused("NoPath".into())));
+        let big = vec![0; 383];
+        let refused = control::send(&data.0, &nowhere, Priority::Bulk, &big).await;
+        assert!(
+            matches!(refused, Err(ControlError::Refused(_))),
+            "{refused:?}"
+        );
+    });
+}
+
+#[test]
+fn a_stale_socket_is_replaced_and_a_live_one_refuses_a_second_daemon() {
+    run(async {
+        let data = Data::new("stale");
+        let first = daemon(&data, "").await;
+        let line = format!("run --data {}", data.0.display());
+        let Ok(Command::Run(config)) = parse(line.split_whitespace().map(str::to_owned)) else {
+            panic!("bad flags");
+        };
+        assert!(start(&config).await.is_err(), "a daemon already runs here");
+        drop(first);
+        sleep(Duration::from_millis(100)).await;
+        assert!(!socket(&data.0).exists(), "a clean stop removes the socket");
+        // A crashed daemon's socket: bound, then abandoned.
+        drop(std::os::unix::net::UnixListener::bind(socket(&data.0)).unwrap());
+        assert!(socket(&data.0).exists());
+        let second = start(&config).await.unwrap();
+        assert!(control::status(&data.0).await.is_ok());
+        drop(second);
+    });
+}
+
+#[test]
+fn res_1_an_oversized_frame_or_silence_closes_the_connection() {
+    run(async {
+        let data = Data::new("frames");
+        let _node = daemon(&data, "").await;
+        let mut oversized = UnixStream::connect(socket(&data.0)).await.unwrap();
+        oversized.write_all(&[0xff, 0xff]).await.unwrap();
+        let mut buf = [0_u8; 8];
+        let read = timeout(Duration::from_secs(5), oversized.read(&mut buf))
+            .await
+            .unwrap();
+        assert!(matches!(read, Ok(0) | Err(_)), "closed without an answer");
+        assert!(
+            control::status(&data.0).await.is_ok(),
+            "the daemon carries on"
+        );
+    });
+}
+
+#[test]
+fn res_1_connections_past_the_limit_are_closed() {
+    run(async {
+        let data = Data::new("limit");
+        let _node = daemon(&data, "").await;
+        let mut held = Vec::new();
+        for _ in 0..control::CONNECTIONS_MAX {
+            held.push(UnixStream::connect(socket(&data.0)).await.unwrap());
+        }
+        sleep(Duration::from_millis(50)).await;
+        assert!(
+            control::status(&data.0).await.is_err(),
+            "one past the limit"
+        );
+        drop(held);
+        sleep(Duration::from_millis(50)).await;
+        assert!(control::status(&data.0).await.is_ok());
+    });
+}

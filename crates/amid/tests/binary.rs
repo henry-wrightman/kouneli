@@ -51,7 +51,7 @@ fn a_bad_command_line_says_why_and_exits_2() {
     assert_eq!(out.status.code(), Some(2));
     let stderr = String::from_utf8(out.stderr).unwrap();
     assert!(
-        stderr.starts_with("amid: expected `run` or `help`\nusage:"),
+        stderr.starts_with("amid: expected `run`, `status`, `send`, `subscribe` or `help`\nusage:"),
         "{stderr}"
     );
 }
@@ -119,4 +119,70 @@ fn a_daemon_reports_what_it_set_up_and_runs_until_stopped() {
         seen[2].starts_with("amid: running as IdentityHash("),
         "{seen:?}"
     );
+}
+
+/// Starts `amid run` on `data` and waits until it says it is running.
+fn daemon(data: &Data) -> std::process::Child {
+    let mut child = Command::new(AMID)
+        .args(["run", "--aspect", "kizuna.zone", "--data"])
+        .arg(&data.0)
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(child.stderr.take().unwrap()).lines();
+    while let Some(Ok(line)) = lines.next() {
+        if line.starts_with("amid: running as") {
+            break;
+        }
+    }
+    child
+}
+
+#[test]
+fn the_control_commands_talk_to_a_running_daemon() {
+    let data = Data::new("control", 0o700);
+    let mut child = daemon(&data);
+    let status = Command::new(AMID)
+        .args(["status", "--data"])
+        .arg(&data.0)
+        .output()
+        .unwrap();
+    assert!(status.status.success());
+    assert!(
+        String::from_utf8(status.stdout)
+            .unwrap()
+            .starts_with("identity IdentityHash(")
+    );
+    let mut subscriber = Command::new(AMID)
+        .args(["subscribe", "--aspect", "kizuna.zone", "--data"])
+        .arg(&data.0)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut first = String::new();
+    BufReader::new(subscriber.stdout.take().unwrap())
+        .read_line(&mut first)
+        .unwrap();
+    assert!(first.starts_with("subscribed Destination("), "{first}");
+    let nowhere = "000102030405060708090a0b0c0d0e0f";
+    let sent = Command::new(AMID)
+        .args(["send", "--to", nowhere, "hello", "--data"])
+        .arg(&data.0)
+        .output()
+        .unwrap();
+    assert_eq!(sent.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8(sent.stderr).unwrap(),
+        "amid: refused: NoPath\n"
+    );
+    child.kill().unwrap();
+    child.wait().unwrap();
+    // The daemon's end closes, so the subscriber finishes on its own.
+    assert!(subscriber.wait().unwrap().success());
+    let gone = Command::new(AMID)
+        .args(["status", "--data"])
+        .arg(&data.0)
+        .output()
+        .unwrap();
+    assert_eq!(gone.status.code(), Some(1));
 }

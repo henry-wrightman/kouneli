@@ -2,8 +2,11 @@
 //! API, a way to add interfaces, and shutdown.
 
 use std::collections::BTreeSet;
+use std::future::{Future, poll_fn};
+use std::pin::pin;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::task::Poll;
 
 use ami_core::Backend as _;
 use ami_core::{Ami, Aspect, Destination, InboundConfig, Inboxes};
@@ -41,6 +44,31 @@ pub(crate) struct Shared {
 impl Shared {
     pub(crate) fn is_stopped(&self) -> bool {
         self.stopped.load(Ordering::Acquire)
+    }
+
+    /// Runs `future` unless the node stops first.
+    pub(crate) async fn unless_stopped<F: Future>(&self, future: F) -> Option<F::Output> {
+        let mut stopping = pin!(self.stopping.notified());
+        stopping.as_mut().enable();
+        if self.is_stopped() {
+            return None;
+        }
+        let mut future = pin!(future);
+        poll_fn(|cx| {
+            if stopping.as_mut().poll(cx).is_ready() {
+                return Poll::Ready(None);
+            }
+            future.as_mut().poll(cx).map(Some)
+        })
+        .await
+    }
+
+    /// The addresses listened on, as bound.
+    pub(crate) fn listening(&self) -> Vec<std::net::SocketAddr> {
+        self.listening
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Stops the node's driver and every task waiting on it.
@@ -189,11 +217,7 @@ impl Node {
     /// The addresses the node is listening on, as bound.
     #[must_use]
     pub fn listening(&self) -> Vec<std::net::SocketAddr> {
-        self.shared
-            .listening
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.shared.listening()
     }
 
     /// Whether the node has stopped, by shutdown or because its driver
@@ -227,6 +251,12 @@ impl Node {
     pub fn shutdown(&self) {
         self.network.close();
         self.shared.stop();
+    }
+
+    /// What the control socket needs: the API, and the shared state for
+    /// status and stopping.
+    pub(crate) fn control_parts(&self) -> (NetworkHandle, Arc<Shared>) {
+        (self.network(), Arc::clone(&self.shared))
     }
 
     /// What listening and dialling tasks need: the shared state, and a way

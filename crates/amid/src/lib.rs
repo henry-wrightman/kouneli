@@ -6,7 +6,9 @@
 
 pub mod cli;
 mod clock;
+pub mod commands;
 mod connect;
+pub mod control;
 pub mod daemon;
 mod drive;
 mod handle;

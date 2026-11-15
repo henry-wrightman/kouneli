@@ -11,6 +11,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(Command::Run(config)) => run(config),
+        Ok(Command::Control(command)) => control(&command),
         Err(error) => {
             eprintln!("amid: {error}\n{USAGE}");
             ExitCode::from(2)
@@ -18,16 +19,35 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(config: amid::cli::RunConfig) -> ExitCode {
-    let runtime = match tokio::runtime::Builder::new_current_thread()
+fn runtime() -> Option<tokio::runtime::Runtime> {
+    match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
     {
-        Ok(runtime) => runtime,
+        Ok(runtime) => Some(runtime),
         Err(error) => {
             eprintln!("amid: runtime: {error}");
-            return ExitCode::FAILURE;
+            None
         }
+    }
+}
+
+fn control(command: &amid::commands::ControlCommand) -> ExitCode {
+    let Some(runtime) = runtime() else {
+        return ExitCode::FAILURE;
+    };
+    match runtime.block_on(amid::commands::run(command)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("amid: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(config: amid::cli::RunConfig) -> ExitCode {
+    let Some(runtime) = runtime() else {
+        return ExitCode::FAILURE;
     };
     match runtime.block_on(amid::daemon::run(config)) {
         Ok(never) => match never {},

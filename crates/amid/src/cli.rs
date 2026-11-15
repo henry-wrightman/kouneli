@@ -1,5 +1,5 @@
-//! The daemon's command line (decision register D34): `amid run` with its
-//! settings as flags, and `amid help`.
+//! The daemon's command line (decision register D34, D36): `amid run` with
+//! its settings as flags, the control commands, and `amid help`.
 
 use std::fmt;
 use std::net::SocketAddr;
@@ -16,6 +16,8 @@ pub const REPEAT_MAX: usize = 64;
 pub enum Command {
     /// Run the daemon.
     Run(RunConfig),
+    /// Ask a running daemon something.
+    Control(crate::commands::ControlCommand),
     /// Print the usage.
     Help,
 }
@@ -53,18 +55,21 @@ pub enum ArgsError {
     Data,
     /// An argument that isn't UTF-8.
     NotUtf8,
+    /// A flag given twice.
+    Repeated(&'static str),
 }
 
 impl fmt::Display for ArgsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Command => f.write_str("expected `run` or `help`"),
+            Self::Command => f.write_str("expected `run`, `status`, `send`, `subscribe` or `help`"),
             Self::Unknown(flag) => write!(f, "unknown flag {flag}"),
             Self::Missing(flag) => write!(f, "{flag} needs a value"),
             Self::Invalid(flag, value) => write!(f, "{flag}: can't use {value:?}"),
             Self::TooMany(flag) => write!(f, "{flag} given more than {REPEAT_MAX} times"),
             Self::Data => f.write_str("give --data once"),
             Self::NotUtf8 => f.write_str("arguments must be UTF-8"),
+            Self::Repeated(flag) => write!(f, "give {flag} once"),
         }
     }
 }
@@ -72,6 +77,9 @@ impl fmt::Display for ArgsError {
 /// The usage text.
 pub const USAGE: &str = "usage: amid run --data DIR [--listen ADDR]... [--connect ADDR]...
                 [--udp BIND,BROADCAST]... [--aspect NAME]...
+       amid status --data DIR
+       amid send --data DIR --to DESTINATION [--class CLASS] TEXT
+       amid subscribe --data DIR --aspect NAME
        amid help";
 
 /// Parses the arguments after the program's name, as the operating system
@@ -97,6 +105,9 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, ArgsErro
     let mut args = args.into_iter();
     match args.next().as_deref() {
         Some("run") => parse_run(args).map(Command::Run),
+        Some(command @ ("status" | "send" | "subscribe")) => {
+            crate::commands::parse(command, args).map(Command::Control)
+        }
         Some("help" | "--help" | "-h") => Ok(Command::Help),
         _ => Err(ArgsError::Command),
     }

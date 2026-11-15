@@ -12,10 +12,10 @@ ami-core.workspace = true
 ami-iface.workspace = true
 ami-node.workspace = true
 bytes.workspace = true
-tokio = { workspace = true, features = ["rt", "time", "sync"] }
+tokio = { workspace = true, features = ["rt", "time", "sync", "net", "io-util"] }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["rt", "time", "sync", "net"] }
+tokio = { workspace = true, features = ["rt", "time", "sync", "net", "io-util"] }
 
 [lints]
 workspace = true

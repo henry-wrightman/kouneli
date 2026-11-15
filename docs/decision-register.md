@@ -568,6 +568,21 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **New in the graph:** `generic-array` (with `version_check` at build time), and `zeroize_derive` at build time. Kizuna's graph already has both.
 - **Revisit when:** Kizuna can move to `curve25519-dalek` 5, or an advisory hits the older lines.
 
+### D36. The control socket
+
+- **Choice:**
+  - **Where.** `amid run` listens on `DIR/control/socket`, a Unix socket. The `control` directory is created with mode 0700 and the socket set to 0600. The directory closes the window before the socket's mode is set, and there is no network port (D11). A socket left by a crashed daemon is replaced. One that answers belongs to a running daemon, so the start is refused.
+  - **Who.** The daemon checks each connection's peer credentials and refuses any user but its own.
+  - **Frames.** Each frame is a 2-byte big-endian length, then a body of at most 1,024 bytes whose first byte is its kind. A longer frame closes the connection.
+    - Requests: `status`; `send`, holding the 16-byte destination, a class byte and the payload; `subscribe`, holding the aspect.
+    - Answers: the status as text; `sent`; `subscribed`, with the destination; a `message`, with its class and payload; an `error`, as text.
+  - **One request per connection.** `status` and `send` answer once and close. `subscribe` answers `subscribed`, then streams messages until either side closes or the node stops.
+  - **Limits.** At most 8 connections at once; one more is closed at once. A client has 10 seconds to send its request. A subscriber that reads slowly only slows its own connection; the aspect's bounded stream drops by the §12 rule.
+  - **Commands.** `amid status --data DIR`, `amid send --data DIR --to DEST --class CLASS TEXT`, and `amid subscribe --data DIR --aspect NAME`, which prints each message's class and payload.
+  - **Shared streams.** Subscribers to one aspect share its stream, as any two handles do (§12), so each message reaches one of them.
+- **Not yet:** binary payloads on the command line (text only); delivery receipts; a JSON form for scripts.
+- **Revisit when:** several applications share one node (D11), or tooling needs machine-readable status.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

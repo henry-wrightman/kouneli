@@ -17,6 +17,13 @@ use crate::Backend;
 #[derive(Clone, Debug)]
 pub struct NetworkHandle(pub(crate) Arc<Ami<Backend>>);
 
+impl NetworkHandle {
+    /// The backend, for the control socket's status and registrations.
+    pub(crate) fn backend(&self) -> &Backend {
+        self.0.backend()
+    }
+}
+
 impl Network for NetworkHandle {
     fn local_identity(&self) -> IdentityHash {
         self.0.local_identity()

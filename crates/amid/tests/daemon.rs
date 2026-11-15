@@ -88,6 +88,7 @@ fn two_daemons_talk_and_keep_their_identities() {
         assert_eq!(got.payload, Bytes::from_static(b"hello"));
         let identity = a.network().local_identity();
         drop(a);
+        gone(&data_a.0.join(amid::control::SOCKET)).await;
         let again = start(&config(&format!("run --data {}", data_a.arg())))
             .await
             .unwrap();
@@ -134,4 +135,14 @@ fn many_interfaces_at_start_all_open() {
         }
         assert_eq!((node.interfaces(), node.interfaces_refused()), (20, 0));
     });
+}
+
+/// Waits until the stopped daemon's tasks have removed `socket`.
+async fn gone(socket: &std::path::Path) {
+    for _ in 0..500 {
+        if !socket.exists() {
+            return;
+        }
+        sleep(Duration::from_millis(10)).await;
+    }
 }
