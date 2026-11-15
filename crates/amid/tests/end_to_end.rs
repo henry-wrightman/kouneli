@@ -76,6 +76,7 @@ fn two_nodes_talk_over_tcp_both_ways() {
             a.network().subscribe(&aspect()),
             b.network().subscribe(&aspect()),
         );
+        assert_eq!(a.network().max_payload(&to_b), 382);
         send_when_reachable(&a, &to_b, b"vote").await;
         let got = timeout(Duration::from_secs(5), at_b.recv())
             .await
@@ -225,6 +226,32 @@ fn an_interface_whose_id_is_in_use_is_refused() {
         }
         assert_eq!((a.interfaces(), a.interfaces_refused()), (1, 1));
         assert_eq!(a.frames_dropped(), 0);
+    });
+}
+
+#[test]
+fn dropping_a_node_shuts_it_down_and_closes_its_connections() {
+    run(async {
+        let (a, b) = (node(), node());
+        let (on_a, on_b) = tcp(&a, &b).await;
+        a.add_interface(on_a).unwrap();
+        b.add_interface(on_b).unwrap();
+        let to_b = b.register(&aspect());
+        send_when_reachable(&a, &to_b, b"m").await;
+        let kept = a.network();
+        drop(a);
+        for _ in 0..500 {
+            if b.interfaces() == 0 {
+                break;
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(b.interfaces(), 0);
+        assert_eq!(
+            kept.send(&to_b, Priority::Bulk, Bytes::from_static(b"m"))
+                .await,
+            Err(SendError::Closed)
+        );
     });
 }
 

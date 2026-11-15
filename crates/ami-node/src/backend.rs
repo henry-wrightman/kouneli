@@ -81,9 +81,9 @@ impl<C: Fn() -> Millis + Send + Sync> Backend for NodeBackend<C> {
         let mut engine = self.engine();
         let before = engine.queued();
         let sent = engine.send(to, class, &payload, now);
-        // A refused send may still have queued something, such as a link's
-        // close.
-        let queued = sent.is_ok() || engine.queued() != before;
+        // Every accepted send queues a frame; a refused one may still have
+        // queued a link's close.
+        let queued = engine.queued() != before;
         drop(engine);
         if queued {
             self.notify();

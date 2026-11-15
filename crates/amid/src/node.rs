@@ -29,7 +29,7 @@ pub(crate) struct Shared {
     next_id: AtomicU32,
 }
 
-/// A running node. Dropping it shuts it down.
+/// A running node. Dropping it shuts it down: its driver sees it go.
 #[derive(Debug)]
 pub struct Node {
     network: Arc<Ami<Backend>>,
@@ -145,8 +145,34 @@ impl Node {
     }
 }
 
-impl Drop for Node {
-    fn drop(&mut self) {
-        self.shutdown();
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::Ordering;
+
+    use ami_core::InboundConfig;
+    use ami_node::IdentityKeys;
+
+    use super::Node;
+
+    #[test]
+    fn the_counters_report_what_the_driver_counted() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let _entered = runtime.enter();
+        let node =
+            Node::start(IdentityKeys::generate().unwrap(), InboundConfig::default()).unwrap();
+        node.shared.interfaces_refused.store(2, Ordering::Relaxed);
+        node.shared.frames_dropped.store(3, Ordering::Relaxed);
+        assert_eq!((node.interfaces_refused(), node.frames_dropped()), (2, 3));
+        let first = node.interface_id();
+        assert_ne!(first, node.interface_id());
+        node.shared.next_id.store(u32::MAX, Ordering::Relaxed);
+        assert_eq!(
+            node.interface_id(),
+            node.interface_id(),
+            "the last ID repeats"
+        );
     }
 }

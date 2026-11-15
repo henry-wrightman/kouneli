@@ -259,6 +259,13 @@ fn res_1_a_slow_interface_fills_at_most_three_quarters_of_a_class_queue() {
         OUTBOUND_QUEUE_PER_CLASS - OUTBOUND_QUEUE_PER_CLASS / 4
     );
     assert!(a.send(&to_c, Priority::Sync, b"m", NOW).is_ok());
+    let third = InterfaceId::new(3);
+    assert!(a.open_interface(third, 10_000_000, false, NOW));
+    a.close_interface(third);
+    assert!(
+        a.send(&to_b, Priority::Sync, b"m", NOW).is_err(),
+        "two still share"
+    );
     a.close_interface(other);
     assert!(
         a.send(&to_b, Priority::Sync, b"m", NOW).is_ok(),

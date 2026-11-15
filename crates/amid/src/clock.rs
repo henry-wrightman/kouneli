@@ -26,3 +26,23 @@ pub(crate) fn instant(at: Millis) -> Instant {
         .checked_add(Duration::from_millis(at.0))
         .map_or(day, |instant| instant.min(day))
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use ami_node::Millis;
+
+    use super::{instant, now};
+
+    #[test]
+    fn the_clock_goes_forward_and_maps_back_to_instants() {
+        let first = now();
+        std::thread::sleep(Duration::from_millis(5));
+        let later = now();
+        assert!(later.0 >= first.0 + 5);
+        let back = instant(later);
+        assert!(back <= Instant::now() && back + Duration::from_millis(50) >= Instant::now());
+        assert!(instant(Millis(u64::MAX)) <= Instant::now() + Duration::from_secs(86_401));
+    }
+}
