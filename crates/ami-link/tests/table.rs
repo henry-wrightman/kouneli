@@ -237,3 +237,23 @@ fn the_first_message_opens_a_responder_whose_rtt_was_lost() {
         Some(LinkError::Malformed)
     );
 }
+
+#[test]
+fn a_table_is_busy_while_a_link_opens_or_a_message_waits_for_its_ack() {
+    let mut p = peers();
+    assert!(!p.a.is_busy());
+    let (id, request) = p.a.initiate(dest(), &p.keys.public(), 0).unwrap();
+    assert!(p.a.is_busy(), "opening");
+    let proof =
+        p.b.accept_request(&p.keys, dest(), &request.packet(), 0)
+            .unwrap();
+    let rtt = p.a.handle(&only(&proof).packet(), 10).unwrap();
+    p.b.handle(&only(&rtt).packet(), 20).unwrap();
+    assert!(!p.a.is_busy(), "open and quiet");
+    let message = p.a.send(id, b"m", 30).unwrap();
+    assert!(p.a.is_busy(), "waiting for the acknowledgement");
+    let ack = p.b.handle(&message.packet(), 40).unwrap();
+    p.a.handle(&ack.send.first().unwrap().packet(), 50).unwrap();
+    assert!(!p.a.is_busy());
+    assert!(!p.b.is_busy());
+}

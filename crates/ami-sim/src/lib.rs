@@ -1,9 +1,11 @@
-//! Deterministic link simulator for tests. Dev-only (spec §15).
+//! Deterministic link simulator and simulator backend for tests. Dev-only
+//! (spec §15, decision register D37).
 //!
-//! Nothing here reads the wall clock or the operating system's randomness.
-//! Time is a [`SimClock`] that moves only when the simulation advances it, and
-//! randomness comes from a [`SimRng`] seeded by the test, so the same seed and
-//! inputs always give the same results.
+//! Nothing here reads the wall clock. Time is a [`SimClock`] that moves only
+//! when the simulation advances it, and the simulation's randomness comes from
+//! a [`SimRng`] seeded by the test, so the same seed and inputs give the same
+//! schedule. The nodes a [`SimNet`] runs still draw their nonces from the
+//! operating system through `ami-crypto` (D37).
 //!
 //! A [`Radio`] is one interface's half-duplex transceiver: LoRa time-on-air
 //! ([`LoraParams`]), a bounded transmit queue and an optional duty-cycle limit
@@ -19,6 +21,7 @@ mod config;
 mod duty;
 mod link;
 mod lora;
+mod net;
 mod radio;
 mod rng;
 
@@ -31,5 +34,6 @@ pub use lora::{
     Bandwidth, CodingRate, HeaderMode, LoraError, LoraParams, LowDataRateOptimize,
     MAX_LORA_PAYLOAD, SpreadingFactor,
 };
+pub use net::{ConnectError, SimBackend, SimNet, SimNode};
 pub use radio::{Radio, RadioConfig, RadioStats};
 pub use rng::{Ppm, SimRng};

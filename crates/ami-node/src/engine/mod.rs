@@ -159,6 +159,14 @@ impl Engine {
         self.links.len()
     }
 
+    /// Whether a link is still opening or has a message not yet
+    /// acknowledged, so the node's timers may still send something a peer is
+    /// waiting for. A simulator settles only once no node is busy (D37).
+    #[must_use]
+    pub fn links_busy(&self) -> bool {
+        self.links.is_busy()
+    }
+
     /// The round-trip time of an open link this node started to `peer`
     /// (D14, D31).
     #[must_use]

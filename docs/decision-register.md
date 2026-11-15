@@ -593,6 +593,23 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **Not yet:** binary payloads on the command line (text only); delivery receipts; a JSON form for scripts.
 - **Revisit when:** several applications share one node (D11), or tooling needs machine-readable status.
 
+### D37. The simulator backend
+
+- **Choice:**
+  - **Real nodes, simulated wires.** `ami-sim`'s `SimNet` runs `ami-node` engines behind the real §12 `Ami`, over `ami-sim` links. The simulator therefore tests the same code `amid` runs; only time and the medium are simulated (D29).
+  - **One clock.** Every node reads the simulation's clock, which moves only when the simulation advances it.
+  - **Connections.** A connection between two nodes is a point-to-point interface on each, carried by two `ami-sim` links, one per direction. Each link has its own loss, delay, jitter and queue, so each direction is its own medium: full duplex, with no half-duplex radio. Connecting a pair twice gives them parallel interfaces. A connection that fails halfway closes the interface it opened.
+  - **Packets must fit.** A link must carry a whole packet (500 bytes, the MTU), so `connect` refuses one that can't. A LoRa link carries 255 bytes; RNode splits a packet across two frames. That waits for RNode and for interfaces telling the engine their frame size, so LoRa links aren't simulated with nodes yet.
+  - **Back-pressure.** A frame leaves a node only when its link has room, as from `amid`'s driver (D33). The rest wait in the engine's class queues, so priority and the queue limits work as they would on a real interface.
+  - **Running.**
+    - `settle` runs until no frame is waiting or in flight and no node has a link opening or a message waiting for its acknowledgement (`Engine::links_busy`). It follows deliveries and every node's timers, so retries happen when they fall due. It reports false if that took more than ten simulated minutes. Once settled, every send has been delivered, or dropped where a link gave up.
+    - `run_for` runs for a stretch of simulated time, for lossy networks where links send again.
+    - Each step hands out frames, delivers what is due, runs node timers that are due, then advances the clock to the next event.
+  - **Seeds.** Node identities and every loss and jitter draw come from the simulation's seed, so a seed and its inputs give the same schedule. Nonces, link IDs and announce random hashes still come from the operating system (`ami-crypto` draws all randomness, D2). That changes bytes on the wire. In one case it could change order: two links on one interface whose timers fall due in the same millisecond are polled in link-ID order. The same-seed test compares arrivals, payloads and every link's statistics.
+  - **Time.** Nodes see the simulation's clock in whole milliseconds, so a handshake over zero-delay links measures a round trip of zero.
+- **Not yet:** shared media such as several radios on one LoRa channel, and collisions (deferred in the table below); forwarding through a middle node, which waits for forwarding in the engine.
+- **Revisit when:** the engine forwards for others, or LoRa capacity planning needs shared-channel collisions.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
