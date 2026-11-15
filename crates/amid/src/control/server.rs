@@ -1,9 +1,9 @@
 //! The daemon's side of the control socket (decision register D36).
 
-use std::fs::{self, DirBuilder};
+use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::future::poll_fn;
 use std::io;
-use std::os::unix::fs::{DirBuilderExt, FileTypeExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, FileTypeExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::pin::pin;
 use std::sync::Arc;
@@ -24,6 +24,13 @@ use crate::{NetworkHandle, Node, keys};
 
 /// How long a client has to send its request.
 const REQUEST_WAIT: Duration = Duration::from_secs(10);
+/// How long one answer may wait for the client to read it.
+const WRITE_WAIT: Duration = Duration::from_secs(30);
+/// The longest socket path every Unix takes: macOS allows 104 bytes with the
+/// terminating zero.
+const SOCKET_PATH_MAX: usize = 103;
+/// The lock file in the control directory.
+const LOCK: &str = "lock";
 /// The wait after an accept error.
 const ACCEPT_RETRY: Duration = Duration::from_millis(100);
 
@@ -39,30 +46,25 @@ struct Context {
 ///
 /// # Errors
 ///
-/// [`io::ErrorKind::AddrInUse`] if a running daemon answers on the socket;
-/// whatever creating the directory or binding returns.
-pub(crate) async fn serve(dir: &Path, node: &Node) -> io::Result<()> {
+/// [`io::ErrorKind::AddrInUse`] if another daemon holds the directory's
+/// lock; [`io::ErrorKind::InvalidInput`] if the socket's path is too long for
+/// a Unix socket; whatever creating the directory or binding returns.
+pub(crate) fn serve(dir: &Path, node: &Node) -> io::Result<()> {
     let path = dir.join(SOCKET);
-    let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
-    match DirBuilder::new().mode(0o700).create(parent) {
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-            fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
-        }
-        other => other?,
+    if path.as_os_str().len() > SOCKET_PATH_MAX {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!(
+                "{} is longer than a Unix socket path may be ({SOCKET_PATH_MAX} bytes)",
+                path.display()
+            ),
+        ));
     }
-    if let Ok(meta) = fs::symlink_metadata(&path) {
-        if UnixStream::connect(&path).await.is_ok() {
-            return Err(io::ErrorKind::AddrInUse.into());
-        }
-        if !meta.file_type().is_socket() {
-            return Err(io::ErrorKind::AlreadyExists.into());
-        }
-        fs::remove_file(&path)?;
-    }
-    let listener = UnixListener::bind(&path)?;
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
     let user =
         keys::current_user().map_err(|_| io::Error::from(io::ErrorKind::PermissionDenied))?;
+    let lock = claim(&path)?;
+    let listener = UnixListener::bind(&path)?;
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
     let (network, shared) = node.control_parts();
     let context = Context {
         network,
@@ -71,9 +73,43 @@ pub(crate) async fn serve(dir: &Path, node: &Node) -> io::Result<()> {
     };
     tokio::spawn(async move {
         accept(&listener, user, &context).await;
+        // Still holding the lock, so the socket is this daemon's.
         let _ = fs::remove_file(&path);
+        drop(lock);
     });
     Ok(())
+}
+
+/// Makes the private `control` directory, takes its lock, and clears a
+/// socket left by a daemon that crashed. The lock is held while the daemon
+/// runs, and the operating system drops it if the process dies, so no two
+/// daemons share a directory (D36).
+fn claim(socket: &Path) -> io::Result<File> {
+    let parent = socket.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    match DirBuilder::new().mode(0o700).create(parent) {
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            if !fs::symlink_metadata(parent)?.is_dir() {
+                return Err(io::ErrorKind::AlreadyExists.into());
+            }
+            fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
+        }
+        other => other?,
+    }
+    let lock = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(parent.join(LOCK))?;
+    lock.try_lock()
+        .map_err(|_| io::Error::from(io::ErrorKind::AddrInUse))?;
+    if let Ok(meta) = fs::symlink_metadata(socket) {
+        if !meta.file_type().is_socket() {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        fs::remove_file(socket)?;
+    }
+    Ok(lock)
 }
 
 async fn accept(listener: &UnixListener, user: u32, context: &Context) {
@@ -97,36 +133,49 @@ async fn accept(listener: &UnixListener, user: u32, context: &Context) {
 
 /// Serves `stream` if it is the daemon's own user and there is room.
 fn admit(stream: UnixStream, user: u32, context: &Context) {
-    let own = stream.peer_cred().is_ok_and(|peer| peer.uid() == user);
+    if !stream.peer_cred().is_ok_and(|peer| peer.uid() == user) {
+        return;
+    }
     let room = context
         .active
         .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
             (n < CONNECTIONS_MAX).then_some(n.saturating_add(1))
         })
         .is_ok();
-    if !own {
-        if room {
-            context.active.fetch_sub(1, Ordering::AcqRel);
-        }
-        return;
-    }
     if room {
         let context = context.clone();
         tokio::spawn(async move {
+            let _slot = Slot(Arc::clone(&context.active));
             let _ = context
                 .shared
                 .unless_stopped(serve_one(stream, &context))
                 .await;
-            context.active.fetch_sub(1, Ordering::AcqRel);
         });
     }
+}
+
+/// A connection's place in the count, given back however its task ends.
+struct Slot(Arc<AtomicUsize>);
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// Writes one answer, waiting at most [`WRITE_WAIT`] for the client.
+async fn answer<W: tokio::io::AsyncWrite + Unpin>(writer: &mut W, response: &Response) -> bool {
+    matches!(
+        timeout(WRITE_WAIT, frame::write(writer, &response.encode())).await,
+        Ok(Ok(()))
+    )
 }
 
 async fn serve_one(mut stream: UnixStream, context: &Context) {
     let Ok(Ok(Some(body))) = timeout(REQUEST_WAIT, frame::read(&mut stream)).await else {
         return;
     };
-    let answer = match Request::decode(&body) {
+    let response = match Request::decode(&body) {
         Err(_) => return,
         Ok(Request::Subscribe(aspect)) => return stream_messages(stream, context, &aspect).await,
         Ok(Request::Status) => Response::Status(status(context)),
@@ -137,23 +186,23 @@ async fn serve_one(mut stream: UnixStream, context: &Context) {
             }
         }
     };
-    let _ = frame::write(&mut stream, &answer.encode()).await;
+    answer(&mut stream, &response).await;
 }
 
 /// Streams the messages to `aspect` until the client closes.
 async fn stream_messages(stream: UnixStream, context: &Context, aspect: &Aspect) {
-    let destination = context.network.backend().register(aspect);
+    // Subscribing registers the aspect; registering again only names its
+    // destination. The aspect stays registered after the client leaves,
+    // until announces stop for ended streams (D30).
     let inbound = context.network.subscribe(aspect);
+    let destination = context.network.backend().register(aspect);
     let (mut reader, mut writer) = stream.into_split();
-    if frame::write(&mut writer, &Response::Subscribed(destination).encode())
-        .await
-        .is_err()
-    {
+    if !answer(&mut writer, &Response::Subscribed(destination)).await {
         return;
     }
     while let Some(message) = next_message(&inbound, &mut reader).await {
-        let answer = Response::Message(message.class, message.payload.to_vec());
-        if frame::write(&mut writer, &answer.encode()).await.is_err() {
+        let response = Response::Message(message.class, message.payload.to_vec());
+        if !answer(&mut writer, &response).await {
             return;
         }
     }

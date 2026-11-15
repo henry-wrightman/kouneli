@@ -32,6 +32,10 @@ pub async fn send(
     class: Priority,
     payload: &[u8],
 ) -> Result<(), ControlError> {
+    // The frame holds the kind, the destination and the class too.
+    if payload.len() > super::FRAME_MAX.saturating_sub(18) {
+        return Err(ControlError::TooLarge);
+    }
     let request = Request::Send {
         to: *to,
         class,

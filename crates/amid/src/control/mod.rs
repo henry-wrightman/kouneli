@@ -30,6 +30,8 @@ pub enum ControlError {
     Malformed,
     /// The daemon refused, and said why.
     Refused(String),
+    /// The payload can't fit in a control frame, let alone a packet.
+    TooLarge,
 }
 
 impl From<io::Error> for ControlError {
@@ -44,6 +46,7 @@ impl fmt::Display for ControlError {
             Self::Io(kind) => write!(f, "control socket: {kind}"),
             Self::Malformed => f.write_str("control socket: unexpected frame"),
             Self::Refused(why) => write!(f, "refused: {why}"),
+            Self::TooLarge => f.write_str("payload too large"),
         }
     }
 }

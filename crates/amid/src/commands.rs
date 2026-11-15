@@ -2,6 +2,8 @@
 //! and `amid subscribe`, which talk to a running daemon over its control
 //! socket.
 
+use std::collections::BTreeMap;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use ami_core::{Aspect, Destination, Priority};
@@ -36,66 +38,68 @@ pub enum Action {
     Subscribe(Aspect),
 }
 
-/// Parses the arguments after `status`, `send` or `subscribe`.
+/// The flags each command takes.
+fn flags(command: &str) -> &'static [&'static str] {
+    match command {
+        "status" => &["--data"],
+        "send" => &["--data", "--to", "--class"],
+        _ => &["--data", "--aspect"],
+    }
+}
+
+/// Parses the arguments after `status`, `send` or `subscribe`. `send` also
+/// takes its text, after `--` if it starts with `--` itself.
 pub(crate) fn parse(
     command: &str,
-    args: impl Iterator<Item = String>,
+    mut args: impl Iterator<Item = String>,
 ) -> Result<ControlCommand, ArgsError> {
-    let (mut data, mut to, mut class, mut aspect, mut text) = (None, None, None, None, None);
-    let mut args = args.peekable();
+    let mut given: BTreeMap<&'static str, String> = BTreeMap::new();
+    let (mut text, mut only_text) = (None, false);
     while let Some(arg) = args.next() {
-        let slot = match arg.as_str() {
-            "--data" => &mut data,
-            "--to" => &mut to,
-            "--class" => &mut class,
-            "--aspect" => &mut aspect,
-            flag if flag.starts_with("--") => return Err(ArgsError::Unknown(arg)),
-            _ if text.is_none() => {
-                text = Some(arg);
-                continue;
+        if !only_text && arg == "--" {
+            only_text = true;
+        } else if !only_text && arg.starts_with("--") {
+            let name = flags(command)
+                .iter()
+                .copied()
+                .find(|name| *name == arg)
+                .ok_or_else(|| ArgsError::Unknown(arg.clone()))?;
+            let value = args
+                .next()
+                .filter(|value| !value.starts_with("--"))
+                .ok_or(ArgsError::Missing(name))?;
+            if given.insert(name, value).is_some() {
+                return Err(ArgsError::Repeated(name));
             }
-            _ => return Err(ArgsError::Unknown(arg)),
-        };
-        let name = flag_name(&arg);
-        let value = args
-            .next()
-            .filter(|v| !v.starts_with("--"))
-            .ok_or(ArgsError::Missing(name))?;
-        if slot.replace(value).is_some() {
-            return Err(ArgsError::Repeated(name));
+        } else if command == "send" && text.is_none() {
+            text = Some(arg);
+        } else {
+            return Err(ArgsError::Unknown(arg));
         }
     }
-    let data = PathBuf::from(data.ok_or(ArgsError::Data)?);
+    let data = PathBuf::from(given.remove("--data").ok_or(ArgsError::Data)?);
     let action = match command {
         "status" => Action::Status,
         "send" => Action::Send {
-            to: destination(&to.ok_or(ArgsError::Missing("--to"))?)?,
-            class: priority(class.as_deref().unwrap_or("bulk"))?,
-            text: text.take().ok_or(ArgsError::Missing("TEXT"))?,
+            to: destination(&given.remove("--to").ok_or(ArgsError::Missing("--to"))?)?,
+            class: priority(given.remove("--class").as_deref().unwrap_or("bulk"))?,
+            text: text.ok_or(ArgsError::Missing("TEXT"))?,
         },
         _ => {
-            let name = aspect.ok_or(ArgsError::Missing("--aspect"))?;
+            let name = given
+                .remove("--aspect")
+                .ok_or(ArgsError::Missing("--aspect"))?;
             Action::Subscribe(Aspect::new(&name).map_err(|_| ArgsError::Invalid("--aspect", name))?)
         }
     };
-    if text.is_some() {
-        return Err(ArgsError::Unknown(text.unwrap_or_default()));
-    }
     Ok(ControlCommand { data, action })
-}
-
-fn flag_name(flag: &str) -> &'static str {
-    ["--data", "--to", "--class", "--aspect"]
-        .into_iter()
-        .find(|name| *name == flag)
-        .unwrap_or("--data")
 }
 
 /// A destination as 32 hex digits.
 fn destination(hex: &str) -> Result<Destination, ArgsError> {
     let invalid = || ArgsError::Invalid("--to", hex.to_owned());
     let mut bytes = [0_u8; 16];
-    if hex.len() != 32 || !hex.is_ascii() {
+    if hex.len() != 32 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(invalid());
     }
     for (byte, pair) in bytes.iter_mut().zip(hex.as_bytes().chunks(2)) {
@@ -115,7 +119,7 @@ fn priority(name: &str) -> Result<Priority, ArgsError> {
 }
 
 /// Runs `command`, printing what it gets. Returns when the answer is in, or
-/// for `subscribe` when the daemon closes the stream.
+/// for `subscribe` when the daemon closes the stream or the output does.
 ///
 /// # Errors
 ///
@@ -123,24 +127,40 @@ fn priority(name: &str) -> Result<Priority, ArgsError> {
 pub async fn run(command: &ControlCommand) -> Result<(), ControlError> {
     let dir: &Path = &command.data;
     match &command.action {
-        Action::Status => println!("{}", control::status(dir).await?),
+        Action::Status => {
+            say(&control::status(dir).await?);
+        }
         Action::Send { to, class, text } => control::send(dir, to, *class, text.as_bytes()).await?,
         Action::Subscribe(aspect) => {
             let mut subscription = control::subscribe(dir, aspect).await?;
-            println!("subscribed {:?}", subscription.destination());
-            while let Some((class, payload)) = subscription.next().await {
-                println!("{class:?} {}", shown(&payload));
+            let mut open = say(&format!("subscribed {:?}", subscription.destination()));
+            while open && let Some((class, payload)) = subscription.next().await {
+                open = say(&format!("{class:?} {}", shown(&payload)));
             }
         }
     }
     Ok(())
 }
 
-/// A payload as text if it is UTF-8, else as hex.
+/// Prints `line`. False once the output has closed, as when piped to a
+/// reader that stopped.
+fn say(line: &str) -> bool {
+    writeln!(std::io::stdout().lock(), "{line}").is_ok()
+}
+
+/// A payload as quoted text with every control character escaped, if it is
+/// UTF-8, or else as hex. Payloads come from anyone who knows the
+/// destination, so nothing in one reaches the terminal unescaped.
 fn shown(payload: &[u8]) -> String {
     match core::str::from_utf8(payload) {
-        Ok(text) => text.to_owned(),
-        Err(_) => payload.iter().map(|byte| format!("{byte:02x}")).collect(),
+        Ok(text) => format!("text {text:?}"),
+        Err(_) => format!(
+            "hex {}",
+            payload
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
+        ),
     }
 }
 
@@ -207,6 +227,19 @@ mod tests {
     }
 
     #[test]
+    fn text_after_a_double_dash_may_look_like_a_flag() {
+        let to = "000102030405060708090a0b0c0d0e0f";
+        let Ok(ControlCommand {
+            action: Action::Send { text, .. },
+            ..
+        }) = parse("send", args(&format!("--data d --to {to} -- --dashes")))
+        else {
+            panic!("text after --");
+        };
+        assert_eq!(text, "--dashes");
+    }
+
+    #[test]
     fn mistakes_in_any_command_are_named() {
         let cases = [
             ("status", "", ArgsError::Data),
@@ -239,6 +272,7 @@ mod tests {
     fn mistakes_in_a_send_are_named() {
         let to = "000102030405060708090a0b0c0d0e0f";
         let bad_hex = "000102030405060708090a0b0c0d0ezz";
+        let plus = "+f+f+f+f+f+f+f+f+f+f+f+f+f+f+f+f";
         let cases = [
             (format!("--data d --to {to}"), ArgsError::Missing("TEXT")),
             (
@@ -254,6 +288,10 @@ mod tests {
                 ArgsError::Invalid("--to", bad_hex.into()),
             ),
             (
+                format!("--data d --to {plus} hi"),
+                ArgsError::Invalid("--to", plus.into()),
+            ),
+            (
                 format!("--data d --to {to} --class top hi"),
                 ArgsError::Invalid("--class", "top".into()),
             ),
@@ -265,7 +303,13 @@ mod tests {
 
     #[test]
     fn payloads_show_as_text_or_hex() {
-        assert_eq!(shown(b"vote"), "vote");
-        assert_eq!(shown(&[0xff, 0x01]), "ff01");
+        assert_eq!(shown(b"vote"), r#"text "vote""#);
+        assert_eq!(shown(&[0xff, 0x01]), "hex ff01");
+        assert_eq!(shown(b"ff01"), r#"text "ff01""#);
+        let hostile = "x\nPayment approve\u{1b}]52;c;Zm9v\u{7}";
+        assert_eq!(
+            shown(hostile.as_bytes()),
+            r#"text "x\nPayment approve\u{1b}]52;c;Zm9v\u{7}""#
+        );
     }
 }

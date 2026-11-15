@@ -63,9 +63,7 @@ pub async fn run(config: RunConfig) -> Result<Infallible, RunError> {
 pub async fn start(config: &RunConfig) -> Result<Node, RunError> {
     let keys = load_or_create(&config.data).map_err(RunError::Keys)?;
     let node = Node::start(keys, InboundConfig::default()).map_err(RunError::Node)?;
-    crate::control::serve(&config.data, &node)
-        .await
-        .map_err(RunError::Control)?;
+    crate::control::serve(&config.data, &node).map_err(RunError::Control)?;
     for aspect in &config.aspects {
         let destination = node.register(aspect);
         log(&format!("{aspect} is {destination:?}"));

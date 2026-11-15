@@ -7,7 +7,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use super::ControlError;
 
 /// The largest frame body.
-pub const FRAME_MAX: usize = 1_024;
+pub const FRAME_MAX: usize = 8_192;
 
 const STATUS: u8 = 0x01;
 const SEND: u8 = 0x02;
@@ -284,7 +284,7 @@ mod tests {
                 read(&mut out.as_slice()).await,
                 Ok(Some(vec![7; FRAME_MAX]))
             );
-            let oversized = [0x04, 0x01];
+            let oversized = [0x20, 0x01];
             assert_eq!(
                 read(&mut oversized.as_slice()).await,
                 Err(ControlError::Malformed)

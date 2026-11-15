@@ -26,9 +26,10 @@ amid subscribe --data DIR --aspect NAME
 
 - `status` prints the node's identity, interfaces, listeners, links and counters.
 - `send` sends `TEXT` to a destination, given as 32 hex digits, in a class: `control`, `consensus`, `payment`, `sync` or `bulk` (the default).
-- `subscribe` prints each message to the aspect as it arrives: its class, then its payload, as text if it is UTF-8 and hex otherwise. Subscribers to one aspect share its messages.
+- `subscribe` prints each message to the aspect as it arrives: its class, then `text "…"` with control characters escaped, or `hex …`. Payloads come from anyone who knows the destination, so treat them as untrusted. Subscribers to one aspect share its messages.
+- `send` takes text after `--` if it starts with `--`.
 
-A second daemon on the same directory refuses to start while the first is running.
+A second daemon on the same directory refuses to start while the first is running; it holds a lock in `DIR/control`. Keep `DIR` short: the socket's whole path must fit in 103 bytes.
 
 ## Exposure
 

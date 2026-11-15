@@ -135,6 +135,8 @@ fn daemon(data: &Data) -> std::process::Child {
             break;
         }
     }
+    // Keep reading, so a later log line never meets a closed pipe.
+    std::thread::spawn(move || lines.map_while(Result::ok).for_each(drop));
     child
 }
 

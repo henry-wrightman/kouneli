@@ -14,7 +14,7 @@ use ami_core::{Aspect, Network, Priority};
 use amid::Node;
 use amid::cli::{Command, parse};
 use amid::control::{self, ControlError, SOCKET};
-use amid::daemon::start;
+use amid::daemon::{RunError, start};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 use tokio::time::{sleep, timeout};
@@ -120,10 +120,13 @@ fn a_send_the_node_refuses_reports_why() {
         assert_eq!(refused, Err(ControlError::Refused("NoPath".into())));
         let big = vec![0; 383];
         let refused = control::send(&data.0, &nowhere, Priority::Bulk, &big).await;
-        assert!(
-            matches!(refused, Err(ControlError::Refused(_))),
-            "{refused:?}"
+        assert_eq!(
+            refused,
+            Err(ControlError::Refused("PayloadTooLarge { max: 382 }".into()))
         );
+        let huge = vec![0; control::FRAME_MAX];
+        let refused = control::send(&data.0, &nowhere, Priority::Bulk, &huge).await;
+        assert_eq!(refused, Err(ControlError::TooLarge));
     });
 }
 
@@ -185,5 +188,59 @@ fn res_1_connections_past_the_limit_are_closed() {
         drop(held);
         sleep(Duration::from_millis(50)).await;
         assert!(control::status(&data.0).await.is_ok());
+    });
+}
+
+#[test]
+fn the_lock_not_the_socket_keeps_a_second_daemon_out() {
+    run(async {
+        let data = Data::new("lock");
+        let _first = daemon(&data, "").await;
+        fs::remove_file(socket(&data.0)).unwrap();
+        let line = format!("run --data {}", data.0.display());
+        let Ok(Command::Run(config)) = parse(line.split_whitespace().map(str::to_owned)) else {
+            panic!("bad flags");
+        };
+        let second = start(&config).await;
+        assert!(
+            matches!(&second, Err(RunError::Control(e)) if e.kind() == std::io::ErrorKind::AddrInUse),
+            "{second:?}"
+        );
+    });
+}
+
+#[test]
+fn a_data_directory_too_long_for_a_socket_is_named() {
+    run(async {
+        let long = Data::new(&"d".repeat(100));
+        let line = format!("run --data {}", long.0.display());
+        let Ok(Command::Run(config)) = parse(line.split_whitespace().map(str::to_owned)) else {
+            panic!("bad flags");
+        };
+        let started = start(&config).await;
+        let Err(RunError::Control(error)) = started else {
+            panic!("{started:?}");
+        };
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+        assert!(error.to_string().contains("longer than a Unix socket path"));
+    });
+}
+
+#[test]
+fn res_1_a_client_that_says_nothing_is_closed_after_ten_seconds() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .start_paused(true)
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let data = Data::new("silent");
+        let _node = daemon(&data, "").await;
+        let mut silent = UnixStream::connect(socket(&data.0)).await.unwrap();
+        let mut buf = [0_u8; 1];
+        let early = timeout(Duration::from_secs(9), silent.read(&mut buf)).await;
+        assert!(early.is_err(), "still open after nine seconds");
+        let closed = timeout(Duration::from_secs(2), silent.read(&mut buf)).await;
+        assert!(matches!(closed, Ok(Ok(0) | Err(_))), "{closed:?}");
     });
 }

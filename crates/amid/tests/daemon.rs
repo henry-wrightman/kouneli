@@ -145,4 +145,5 @@ async fn gone(socket: &std::path::Path) {
         }
         sleep(Duration::from_millis(10)).await;
     }
+    panic!("the stopped daemon kept its socket");
 }
