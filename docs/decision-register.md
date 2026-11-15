@@ -458,6 +458,20 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **Not yet:** chunked transfers over links; delivery proofs reaching receipts; identifying the initiator, so a responder learns who it talks to (D25).
 - **Revisit when:** Kizuna needs replies on the same link, or the simulator shows link handshakes cost more than they save.
 
+### D32. Transfers over links: deferred
+
+- **Choice:** chunked transfers over links wait until after the MVP. Kizuna's M2 sends nothing over 380 bytes, and catch-up goes one block or transaction per message. Its first need is state sync after the MVP (Kizuna D-14), with snapshots of megabytes that Kizuna will chunk above 8 MiB itself. `ami-transfer` (D26) stays ready.
+- **Design kept for then:**
+  - **API.** A §12 `send_transfer(to, class, payload, urgency)` with a default body that returns `Unsupported`, so Kizuna's own `Network` implementations (its simulator and a test fake) don't break. `urgency` is an enum such as `Normal` or `Necessary`, which Kizuna prefers to a flag. This is a protected change.
+  - **Class.** The payload starts with the class byte (D29), so an application may send 8 MiB less 1 byte. It arrives whole on the destination's stream with its class.
+  - **Neighbours only,** on the link this node opened (D31). It waits for the link if one is opening, and is dropped if the link fails.
+  - **Outbound limits.** The receiver's D8 limits mirrored: 4 per destination, 32 in all and 32 MiB in all, else `QueueFull`. One transfer is in progress per link, and its frames go in its class.
+  - **Window.** A frame goes out only when the class queue has room. A frame refused for a full window is held and sent first next time.
+  - **Sequence numbers.** A transfer starts only if the link has a sequence number left for every frame; otherwise a new link opens. This needs a small `ami-link` accessor for the sequence numbers left.
+  - **Refusals and closes.** A refusal drops the transfer. A closed link drops its transfer and the receiver's reassembly for it. The receiver refuses each stalled transfer.
+  - **Low bandwidth (§13).** Interfaces under 1 Mbit/s refuse transfers not marked necessary.
+- **Revisit when:** Kizuna starts state sync (its D-14).
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
@@ -474,6 +488,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 | Collisions at a receiver and use of idle gaps in `ami-sim` | Before LoRa capacity planning relies on the simulator | |
 | `check-arch` rules for third-party crates and features | Before the Phase 1 gate | Harness change, so the human makes it |
 | Producing stamps (the reference's proof of work) | Before the pin moves to `rns` 1.6.2, which drops traffic without them | Needs a spec §13 change; ADR 0004 |
+| Chunked transfers over links | Kizuna's state sync (its D-14) | See D32 |
 | Native mode and Ami extensions | When Kizuna needs something compatibility mode can't carry | Spec §4 |
 | Announcement spam control beyond rate limits | After Phase 1 field data | Spec §17 default |
 
