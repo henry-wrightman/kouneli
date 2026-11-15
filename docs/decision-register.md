@@ -657,6 +657,23 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - `ami-iface` signalling when an interface has room again, so neither frames nor relays need polling.
 - **Revisit when:** links cross relays, or operators need relaying limited to some interfaces.
 
+### D41. The node runner gets its own crate
+
+- **Choice:**
+  - **`ami-runner`.** The node runner (D33, D34) moves out of `amid` into its own crate: `Node`, `NodeOptions`, `NetworkHandle`, the driver, listening and dialling, and the keys file (D10). Applications link it in-process (D11), and `amid` depends on it.
+  - **`amid` stays the daemon.** It keeps the command line (D34), `run`, and the control socket and its commands (D36).
+  - **`NodeWatch`.** The control socket used to reach into the runner's private state. It now holds a `NodeWatch` from `Node::watch`: the section 12 API, registration, the engine for status, the counters, and `unless_stopped`. Like the listening and dialling tasks, a watch doesn't keep the node running.
+  - **The keys file goes with the runner.** An application that links Ami in-process needs the node's identity as much as the daemon does (D10). `keys::current_user`, the user check the control socket also uses, is public for that reason.
+  - **The vector runner (D38) follows in a second change.** It runs real nodes, so it belongs in `ami-runner`'s tests, and API-2 will name it there. The harness counts a moved line twice, as a deletion and an addition, so moving everything at once would exceed the 5,000-line limit on a change. Until then it stays in `amid`'s tests, using `ami_runner::Node`.
+  - **Budgets.** `ami-runner` gets 4,000 lines and `amid` drops from 5,000 to 3,500. After this change they use about 2,100 and 3,000; once the vector runner moves, about 2,800 and 2,300.
+- **Why:**
+  - **Kizuna compiles only what it uses.** No command-line parser, control socket or daemon code.
+  - **Two crates with one job each,** so each has room for its next work (path requests and interface room signals in the runner; a config file in the daemon) without another budget raise.
+  - **Timing.** Kizuna isn't wired to Ami yet, so moving the crate costs it nothing now.
+- **Behaviour:** none changes. The code moved as it was, with history kept (`git mv`). The public API changes in three ways: `NodeWatch` is new, `keys::current_user` is public, and `NetworkHandle` no longer has the crate-private `backend()` the control socket used. A closure given to `inspect` must not call back into the node, which would deadlock on the engine's lock; the docs say so.
+- **Kizuna:** depends on `ami-runner` instead of `amid` (its item 15).
+- **Revisit when:** several applications share one node on a device. That means IPC from `amid` (D11), whose client may be a third crate.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

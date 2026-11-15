@@ -11,7 +11,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::Poll;
 use std::time::Duration;
 
-use ami_core::{Aspect, Backend as _, Inbound, Network};
+use ami_core::{Aspect, Inbound, Network};
+use ami_runner::{NetworkHandle, Node, NodeWatch, keys};
 use tokio::io::AsyncReadExt;
 use tokio::net::unix::OwnedReadHalf;
 use tokio::net::{UnixListener, UnixStream};
@@ -19,8 +20,6 @@ use tokio::time::{sleep, timeout};
 
 use super::frame::{self, Request, Response};
 use super::{CONNECTIONS_MAX, SOCKET};
-use crate::node::Shared;
-use crate::{NetworkHandle, Node, keys};
 
 /// How long a client has to send its request.
 const REQUEST_WAIT: Duration = Duration::from_secs(10);
@@ -38,7 +37,7 @@ const ACCEPT_RETRY: Duration = Duration::from_millis(100);
 #[derive(Clone)]
 struct Context {
     network: NetworkHandle,
-    shared: Arc<Shared>,
+    watch: NodeWatch,
     active: Arc<AtomicUsize>,
 }
 
@@ -65,10 +64,10 @@ pub(crate) fn serve(dir: &Path, node: &Node) -> io::Result<()> {
     let lock = claim(&path)?;
     let listener = UnixListener::bind(&path)?;
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
-    let (network, shared) = node.control_parts();
+    let watch = node.watch();
     let context = Context {
-        network,
-        shared,
+        network: watch.network(),
+        watch,
         active: Arc::new(AtomicUsize::new(0)),
     };
     tokio::spawn(async move {
@@ -112,12 +111,12 @@ fn claim(socket: &Path) -> io::Result<File> {
 
 async fn accept(listener: &UnixListener, user: u32, context: &Context) {
     loop {
-        match context.shared.unless_stopped(listener.accept()).await {
+        match context.watch.unless_stopped(listener.accept()).await {
             None => return,
             Some(Ok((stream, _))) => admit(stream, user, context),
             Some(Err(_)) => {
                 if context
-                    .shared
+                    .watch
                     .unless_stopped(sleep(ACCEPT_RETRY))
                     .await
                     .is_none()
@@ -145,7 +144,7 @@ fn admit(stream: UnixStream, user: u32, context: &Context) {
         tokio::spawn(async move {
             let _slot = Slot(Arc::clone(&context.active));
             let _ = context
-                .shared
+                .watch
                 .unless_stopped(serve_one(stream, &context))
                 .await;
         });
@@ -193,7 +192,7 @@ async fn stream_messages(stream: UnixStream, context: &Context, aspect: &Aspect)
     // destination. The aspect stays registered after the client leaves,
     // until announces stop for ended streams (D30).
     let inbound = context.network.subscribe(aspect);
-    let destination = context.network.backend().register(aspect);
+    let destination = context.watch.register(aspect);
     let (mut reader, mut writer) = stream.into_split();
     if !answer(&mut writer, &Response::Subscribed(destination)).await {
         return;
@@ -229,28 +228,23 @@ async fn next_message(
 
 /// The status, one `name value` pair a line.
 fn status(context: &Context) -> String {
-    let (links, queued, transport, forwarded, relays) = {
-        let engine = context.network.backend().engine();
+    let watch = &context.watch;
+    let (links, queued, transport, forwarded, relays) = watch.inspect(|engine| {
         let transport = if engine.is_transport() { "on" } else { "off" };
-        let relays = engine.relays_waiting();
         (
             engine.links(),
             engine.queued(),
             transport,
             engine.forwarded(),
-            relays,
+            engine.relays_waiting(),
         )
-    };
+    });
     let mut lines = vec![
         format!("identity {:?}", context.network.local_identity()),
-        format!(
-            "interfaces {}",
-            context.shared.interfaces.load(Ordering::Acquire)
-        ),
+        format!("interfaces {}", watch.interfaces()),
     ];
     lines.extend(
-        context
-            .shared
+        watch
             .listening()
             .iter()
             .map(|addr| format!("listening {addr}")),
@@ -260,13 +254,7 @@ fn status(context: &Context) -> String {
     lines.push(format!("transport {transport}"));
     lines.push(format!("forwarded_remembered {forwarded}"));
     lines.push(format!("relays_waiting {relays}"));
-    lines.push(format!(
-        "interfaces_refused {}",
-        context.shared.interfaces_refused.load(Ordering::Relaxed)
-    ));
-    lines.push(format!(
-        "frames_dropped {}",
-        context.shared.frames_dropped.load(Ordering::Relaxed)
-    ));
+    lines.push(format!("interfaces_refused {}", watch.interfaces_refused()));
+    lines.push(format!("frames_dropped {}", watch.frames_dropped()));
     lines.join("\n")
 }

@@ -145,7 +145,7 @@ fn create(dir: &Path, user: u32) -> Result<IdentityKeys, KeysError> {
 /// The current user, with no `libc`: the owner of `/proc/self` where there
 /// is one, as on Linux; otherwise the owner of a probe file created and
 /// removed in the temporary directory.
-pub(crate) fn current_user() -> Result<u32, KeysError> {
+pub fn current_user() -> Result<u32, KeysError> {
     if let Ok(meta) = fs::metadata("/proc/self") {
         return Ok(meta.uid());
     }

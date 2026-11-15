@@ -92,6 +92,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ami-runner"
+version = "0.0.0"
+dependencies = [
+ "ami-core",
+ "ami-iface",
+ "ami-node",
+ "bytes",
+ "tokio",
+]
+
+[[package]]
 name = "ami-sim"
 version = "0.0.0"
 dependencies = [
@@ -128,6 +139,7 @@ dependencies = [
  "ami-core",
  "ami-iface",
  "ami-node",
+ "ami-runner",
  "ami-sim",
  "bytes",
  "tokio",

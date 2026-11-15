@@ -35,6 +35,10 @@ Tokio is chosen over the alternatives because:
 - **`check-arch` does not yet stop the protocol crates or `ami-core` from depending on Tokio's runtime.** Extending it to third-party crates and features is a harness change, which only the human can make after the lock.
 - **Spec §12 doesn't list `Inbound`'s methods.** Adding `try_recv` and `recv` there is a §12 change, which needs the human and Kizuna before `ami-types` implements it.
 
+## Amendment, 2026-11-15
+
+The node runner moved out of `amid` into its own crate, `ami-runner` (decision register D41). It drives `ami-core` and `ami-node` over `ami-iface` interfaces and is what applications link in-process. `amid` is now the daemon around it. Read "`amid`" above as "`ami-runner` and `amid`" wherever it is about the runtime: Tokio's runtime is used only in `ami-iface`, `ami-runner` and `amid`.
+
 ## Not verified
 
 - Tokio's and `serialport`'s transitive dependencies were not checked against `deny.toml`, including duplicate versions.

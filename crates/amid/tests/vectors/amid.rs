@@ -8,7 +8,7 @@ use std::time::Duration;
 use ami_core::{Aspect, Destination, Inbound, InboundConfig, Network, Priority, SendError};
 use ami_iface::TcpConfig;
 use ami_node::IdentityKeys;
-use amid::Node;
+use ami_runner::Node;
 use bytes::Bytes;
 use tokio::runtime::Runtime;
 

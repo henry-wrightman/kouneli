@@ -37,7 +37,7 @@ If the spec and the code disagree, the spec wins. If the spec is wrong or unclea
 | Paths | Who can merge |
 | --- | --- |
 | Docs, tests that only add coverage, `ami-sim` | Agent, after CI passes |
-| `ami-iface`, `ami-ffi`, `amid` | Human, after CI and agent review |
+| `ami-iface`, `ami-ffi`, `ami-runner`, `amid` | Human, after CI and agent review |
 | `ami-types`, `ami-crypto`, `ami-wire`, `ami-route`, `ami-link`, `ami-core` | Human, after an adversarial review |
 | Protected paths | Human only |
 
