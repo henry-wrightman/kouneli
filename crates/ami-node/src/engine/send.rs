@@ -2,7 +2,7 @@
 //! to the destination, or else as a single packet, which also starts a link
 //! to a neighbour.
 
-use ami_link::{LinkError, LinkPacket, seal_single};
+use ami_link::{LinkPacket, seal_single};
 use ami_route::Millis;
 use ami_types::TRUNCATED_HASH_LEN;
 use ami_types::limits::MTU;
@@ -126,12 +126,9 @@ impl Engine {
         let mut plaintext = Vec::with_capacity(payload.len().saturating_add(1));
         plaintext.push(class.rank());
         plaintext.extend_from_slice(payload);
-        let sealed = seal_single(identity, &plaintext).map_err(|error| match error {
-            LinkError::TooLarge { .. } => SendError::PayloadTooLarge {
-                max: SINGLE_PAYLOAD_MAX,
-            },
-            _ => SendError::NotPermitted,
-        })?;
+        // The payload's size was checked first, so sealing fails only on
+        // a bad key or no randomness.
+        let sealed = seal_single(identity, &plaintext).map_err(|_| SendError::NotPermitted)?;
         let propagation = if next_hop.is_some() {
             Propagation::Transport
         } else {

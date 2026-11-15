@@ -208,6 +208,11 @@ fn two_nodes_talk_through_the_section_12_api() {
         (Priority::Consensus, Bytes::from_static(b"vote"))
     );
     assert_eq!(a.local_identity(), keys(1).public().hash());
+    // The first send also opened a link, whose quality shows once it is up.
+    let peer = keys(10).public().hash();
+    assert_eq!(a.link_quality(&peer), None);
+    pump(&mut b.backend().engine(), &mut a.backend().engine());
+    assert!(a.link_quality(&peer).is_some());
 }
 
 /// Polls a future that is ready at once, as the node's sends are.

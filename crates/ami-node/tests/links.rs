@@ -238,3 +238,15 @@ fn packets_for_links_the_node_lacks_cost_no_budget() {
     pump(&mut a, &mut b);
     assert_eq!(stream.len(), 1);
 }
+
+#[test]
+fn a_request_for_a_destination_the_node_lacks_is_ignored() {
+    let (mut b, _) = engine(10);
+    b.register(&aspect(), NOW);
+    while b.next_frame(NOW).is_some() {}
+    let stranger = Destination::from_bytes([9; 16]);
+    let mut table = LinkTable::new(4);
+    let (_, request) = table.initiate(stranger, &keys(10).public(), 0).unwrap();
+    b.receive(LINK, &request.packet().encode(500).unwrap(), NOW);
+    assert_eq!((b.links(), b.queued()), (0, 0));
+}
