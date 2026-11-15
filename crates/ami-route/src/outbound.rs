@@ -177,6 +177,31 @@ impl Relays {
             .min()
     }
 
+    /// Drops every relay that has gone stale by `now`, on every interface,
+    /// including those with no room to send.
+    pub(crate) fn drop_stale(&mut self, now: Millis) {
+        let max_age = self.max_age;
+        for outbound in self.interfaces.values_mut() {
+            outbound
+                .queue
+                .retain(|queued| queued.enqueued.saturating_add(max_age) > now);
+        }
+    }
+
+    /// Whether an interface's oldest queued relay was already covered by its
+    /// budget at `at`.
+    pub(crate) fn any_covered(&self, at: Millis) -> bool {
+        self.interfaces.values().any(|outbound| {
+            outbound.queue.front().is_some_and(|front| {
+                let len = u64::try_from(front.bytes.len()).unwrap_or(u64::MAX);
+                outbound
+                    .budget
+                    .ready_at(&outbound.rate, len)
+                    .is_some_and(|covered| covered <= at)
+            })
+        })
+    }
+
     /// The byte budget for a link of `bitrate_bps`: its share, with room for
     /// at least one full packet or a second's worth, whichever is larger.
     /// `None` when the share comes to less than a byte per 8,000 seconds.

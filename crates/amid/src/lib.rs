@@ -16,4 +16,4 @@ pub mod keys;
 mod node;
 
 pub use handle::NetworkHandle;
-pub use node::{Backend, Node};
+pub use node::{Backend, Node, NodeOptions};

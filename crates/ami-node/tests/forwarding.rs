@@ -19,6 +19,7 @@ use chain::{BACK, LATER, NOW, ON, aspect, flood, node, parse, take, three, throu
 fn a_packet_crosses_a_relay_to_a_node_two_hops_away() {
     let (mut line, b_inboxes, to) = three();
     let stream = b_inboxes.stream(to, &aspect());
+    assert!(line[1].is_transport());
     assert!(line[0].knows_path(&to, LATER));
     line[0]
         .send(&to, Priority::Payment, b"spend", LATER)
@@ -82,6 +83,7 @@ fn an_end_node_forwards_nothing() {
     let mut line = vec![a, e, b];
     flood(&mut line, LATER);
     assert!(line[1].knows_path(&to, LATER));
+    assert!(!line[1].is_transport());
     assert!(
         !line[0].knows_path(&to, LATER),
         "an end node relays no announce"

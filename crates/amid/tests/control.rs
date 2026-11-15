@@ -81,6 +81,20 @@ fn status_names_the_node_and_its_interfaces() {
         assert!(status.contains(&identity), "{status}");
         assert!(status.contains("listening 127.0.0.1:"), "{status}");
         assert!(status.contains("interfaces 0"), "{status}");
+        assert!(status.contains("transport off"), "{status}");
+        assert!(status.contains("forwarded_remembered 0"), "{status}");
+        assert!(status.contains("relays_waiting 0"), "{status}");
+    });
+}
+
+#[test]
+fn status_says_when_the_node_relays() {
+    run(async {
+        let data = Data::new("transport");
+        let node = daemon(&data, "--transport --listen 127.0.0.1:0").await;
+        assert!(node.is_transport());
+        let status = control::status(&data.0).await.unwrap();
+        assert!(status.contains("transport on"), "{status}");
     });
 }
 

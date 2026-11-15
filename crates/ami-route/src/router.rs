@@ -241,6 +241,21 @@ impl Router {
         self.relays.next_due(after)
     }
 
+    /// Drops relayed announces that have gone stale by `now` on every
+    /// interface, including those with no room, so a relay held for a full
+    /// interface can't outlive its age (D40).
+    pub fn drop_stale_relays(&mut self, now: Millis) {
+        self.relays.drop_stale(now);
+    }
+
+    /// Whether a relayed announce's interface budget already covered it at
+    /// `at` (D40). A driver that took every frame it could at `at` and still
+    /// has one is holding it for an interface with no room.
+    #[must_use]
+    pub fn relay_covered(&self, at: Millis) -> bool {
+        self.relays.any_covered(at)
+    }
+
     /// This node's transport ID, if it is a transport node.
     #[must_use]
     pub const fn transport(&self) -> Option<TransportId> {

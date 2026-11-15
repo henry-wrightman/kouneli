@@ -229,9 +229,17 @@ async fn next_message(
 
 /// The status, one `name value` pair a line.
 fn status(context: &Context) -> String {
-    let (links, queued) = {
+    let (links, queued, transport, forwarded, relays) = {
         let engine = context.network.backend().engine();
-        (engine.links(), engine.queued())
+        let transport = if engine.is_transport() { "on" } else { "off" };
+        let relays = engine.relays_waiting();
+        (
+            engine.links(),
+            engine.queued(),
+            transport,
+            engine.forwarded(),
+            relays,
+        )
     };
     let mut lines = vec![
         format!("identity {:?}", context.network.local_identity()),
@@ -249,6 +257,9 @@ fn status(context: &Context) -> String {
     );
     lines.push(format!("links {links}"));
     lines.push(format!("queued {queued}"));
+    lines.push(format!("transport {transport}"));
+    lines.push(format!("forwarded_remembered {forwarded}"));
+    lines.push(format!("relays_waiting {relays}"));
     lines.push(format!(
         "interfaces_refused {}",
         context.shared.interfaces_refused.load(Ordering::Relaxed)

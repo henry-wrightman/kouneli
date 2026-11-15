@@ -119,3 +119,30 @@ fn a_relay_covered_before_it_goes_stale_is_due_when_covered() {
     let due = router.next_relay_due(Millis(0)).unwrap();
     assert!(due < DEFAULT_RELAY_MAX_AGE);
 }
+
+#[test]
+fn a_relay_is_covered_from_the_moment_its_budget_allows_it() {
+    let mut router = transport(1_200, Millis(0));
+    assert!(!router.relay_covered(Millis(u64::MAX)), "nothing queued");
+    relay_one(&mut router, A, Millis(0));
+    let due = router.next_relay_due(Millis(0)).unwrap();
+    assert!(!router.relay_covered(Millis(due.0.checked_sub(1).unwrap())));
+    assert!(router.relay_covered(due));
+}
+
+#[test]
+fn stale_relays_are_dropped_on_every_interface() {
+    let mut router = Router::new(RouterConfig {
+        transport: Some(ME),
+        announce_relay_max_age: Millis(1_000),
+        ..RouterConfig::default()
+    })
+    .unwrap();
+    assert!(router.open_interface(A, 10_000_000, Medium::PointToPoint, Millis(0)));
+    assert!(router.open_interface(B, 1_200, Medium::PointToPoint, Millis(0)));
+    relay_one(&mut router, A, Millis(0));
+    router.drop_stale_relays(Millis(999));
+    assert_eq!(router.queued_announces(B), 1, "not stale yet");
+    router.drop_stale_relays(Millis(1_000));
+    assert_eq!(router.queued_announces(B), 0);
+}

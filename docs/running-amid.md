@@ -3,7 +3,7 @@
 `amid run` starts a node. Its settings are flags (decision register D34):
 
 ```
-amid run --data DIR [--listen ADDR]... [--connect ADDR]... [--udp BIND,BROADCAST]... [--aspect NAME]...
+amid run --data DIR [--listen ADDR]... [--connect ADDR]... [--udp BIND,BROADCAST]... [--aspect NAME]... [--transport]
 ```
 
 ## The data directory
@@ -13,6 +13,20 @@ amid run --data DIR [--listen ADDR]... [--connect ADDR]... [--udp BIND,BROADCAST
 - The directory must belong to the user `amid` runs as, and nobody else may write to it. Otherwise `amid` refuses to start.
 - The keys file has mode 0600. `amid` refuses to start if anyone else can read or write it, or if it is a symlink.
 - Back the file up if the node's identity must survive the machine. There is no command that exports it.
+
+## Relaying for others
+
+`--transport` makes the node a relay (D39, D40). Without one, nodes reach only their neighbours.
+
+- **What it relays:** other nodes' announces, and single packets addressed through it. Without the flag, a node does neither.
+- **Its transport ID** is its identity hash, so peers see which node relays for them.
+- **Bandwidth:** a relay spends its own bandwidth on others' traffic. Relayed announces get 2% of each interface's bitrate. Forwarded packets queue in `bulk`, behind the node's own traffic of every other class. They can fill the node's own `bulk` queue towards a busy interface.
+- **Budget:** each neighbour may push at most 100 packets a second through the relay. That budget also covers packets sent to the node itself.
+- **Not across relays yet:** links, delivery proofs and path requests. A sender learns a path through a relay only from announces, which repeat every 10 minutes.
+- **In `status`:**
+  - `transport on`;
+  - `forwarded_remembered`: the forwarded packets it remembers, at most 16,384. This is not a running total;
+  - `relays_waiting`: the relayed announces queued.
 
 ## Talking to a running daemon
 
@@ -24,7 +38,7 @@ amid send --data DIR --to DESTINATION [--class CLASS] TEXT
 amid subscribe --data DIR --aspect NAME
 ```
 
-- `status` prints the node's identity, interfaces, listeners, links and counters.
+- `status` prints the node's identity, interfaces, listeners, links, whether it relays, and counters.
 - `send` sends `TEXT` to a destination, given as 32 hex digits, in a class: `control`, `consensus`, `payment`, `sync` or `bulk` (the default).
 - `subscribe` prints each message to the aspect as it arrives: its class, then `text "…"` with control characters escaped, or `hex …`. Payloads come from anyone who knows the destination, so treat them as untrusted. Subscribers to one aspect share its messages.
 - `send` takes text after `--` if it starts with `--`.
