@@ -91,6 +91,9 @@ tests = [
     "ami-node::link_lifecycle::res_1_a_request_with_no_room_to_queue_is_abandoned",
     "ami-node::link_lifecycle::res_1_a_send_refused_for_a_full_queue_never_arrives_later",
     "ami-node::hardening::res_1_a_slow_interface_fills_at_most_three_quarters_of_a_class_queue",
+    "ami-node::forwarding_limits::res_1_forwarding_counts_against_the_arrival_interfaces_budget",
+    "ami-node::forwarding_limits::res_1_the_forwarded_cache_stays_within_its_limit",
+    "ami-node::forwarding_limits::res_1_forwarded_packets_fill_at_most_their_share_of_the_bulk_queue",
     "ami-iface::driver::res_1_has_room_until_the_outbound_queue_is_full",
 ]
 

@@ -133,6 +133,20 @@ impl SimNet {
     ///
     /// [`NodeError::Config`] if the routing settings are out of range.
     pub fn add_node(&mut self, inbound: InboundConfig) -> Result<SimNode, NodeError> {
+        self.add(inbound, false)
+    }
+
+    /// Adds a transport node (D39): one that relays announces and forwards
+    /// single packets for others, with its identity hash as its transport ID.
+    ///
+    /// # Errors
+    ///
+    /// [`NodeError::Config`] if the routing settings are out of range.
+    pub fn add_transport_node(&mut self, inbound: InboundConfig) -> Result<SimNode, NodeError> {
+        self.add(inbound, true)
+    }
+
+    fn add(&mut self, inbound: InboundConfig, transport: bool) -> Result<SimNode, NodeError> {
         let mut secret = ami_node::Zeroizing::new([0_u8; SECRET_KEY_LEN]);
         for chunk in secret.chunks_mut(8) {
             let word = self.rng.next_u64().to_le_bytes();
@@ -140,7 +154,11 @@ impl SimNet {
         }
         let keys = IdentityKeys::from_secret_bytes(&secret);
         let inboxes = Inboxes::new(inbound);
-        let engine = Engine::new(keys, RouterConfig::default(), inboxes.clone())?;
+        let router = RouterConfig {
+            transport: transport.then(|| *keys.public().hash().as_bytes()),
+            ..RouterConfig::default()
+        };
+        let engine = Engine::new(keys, router, inboxes.clone())?;
         let millis = Arc::clone(&self.millis);
         let clock: Box<dyn Fn() -> Millis + Send + Sync> =
             Box::new(move || Millis(millis.load(Ordering::Acquire)));
@@ -209,8 +227,8 @@ impl SimNet {
         self.clock.now().since_start()
     }
 
-    /// Runs until no frame is waiting or in flight and no link is opening or
-    /// waiting for an acknowledgement, following deliveries and every node's
+    /// Runs until no frame or relayed announce is waiting or in flight and no
+    /// link is opening or waiting for an acknowledgement, following deliveries and every node's
     /// timers. Returns false if that took more than ten simulated minutes.
     /// Once settled, every send has been delivered, or dropped where a link
     /// gave up.
@@ -240,15 +258,16 @@ impl SimNet {
         self.wires.iter().map(|wire| wire.link.stats()).collect()
     }
 
-    /// No frame in flight, and no link opening or waiting for an
-    /// acknowledgement. After a step a node holds frames only for a full
-    /// link, which has frames in flight, so in-flight covers waiting too.
+    /// No frame in flight, no relayed announce waiting, and no link opening
+    /// or waiting for an acknowledgement. After a step a node holds frames
+    /// only for a full link, which has frames in flight, so in-flight covers
+    /// waiting too. Relays wait on budgets as well, so they are counted.
     fn is_quiet(&self) -> bool {
         let in_flight = self.wires.iter().any(|wire| wire.link.in_flight() > 0);
-        let busy = self
-            .nodes
-            .iter()
-            .any(|node| node.network.backend().engine().links_busy());
+        let busy = self.nodes.iter().any(|node| {
+            let engine = node.network.backend().engine();
+            engine.links_busy() || engine.relays_waiting() > 0
+        });
         !in_flight && !busy
     }
 

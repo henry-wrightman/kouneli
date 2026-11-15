@@ -1,5 +1,6 @@
-//! Receiving (decision register D30, D31): announces, single packets to the
-//! node's destinations, link requests to them, and packets for its links.
+//! Receiving (decision register D30, D31, D39): announces, single packets to
+//! the node's destinations or through it, link requests to them, and packets
+//! for its links.
 
 use ami_link::open_single;
 use ami_route::Millis;
@@ -25,7 +26,10 @@ impl Engine {
             PacketType::Data | PacketType::Proof if to_link => {
                 self.take_link_packet(&packet, interface, now);
             }
-            PacketType::Data => self.take_data(&packet, interface, now),
+            PacketType::Data if self.destinations.contains_key(&packet.destination) => {
+                self.take_data(&packet, interface, now);
+            }
+            PacketType::Data => self.forward(&packet, interface, now),
             PacketType::LinkRequest => self.take_link_request(&packet, interface, now),
             PacketType::Proof => {}
         }

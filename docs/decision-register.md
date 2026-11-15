@@ -607,8 +607,8 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
     - Each step hands out frames, delivers what is due, runs node timers that are due, then advances the clock to the next event.
   - **Seeds.** Node identities and every loss and jitter draw come from the simulation's seed, so a seed and its inputs give the same schedule. Nonces, link IDs and announce random hashes still come from the operating system (`ami-crypto` draws all randomness, D2). That changes bytes on the wire. In one case it could change order: two links on one interface whose timers fall due in the same millisecond are polled in link-ID order. The same-seed test compares arrivals, payloads and every link's statistics.
   - **Time.** Nodes see the simulation's clock in whole milliseconds, so a handshake over zero-delay links measures a round trip of zero.
-- **Not yet:** shared media such as several radios on one LoRa channel, and collisions (deferred in the table below); forwarding through a middle node, which waits for forwarding in the engine.
-- **Revisit when:** the engine forwards for others, or LoRa capacity planning needs shared-channel collisions.
+- **Not yet:** shared media such as several radios on one LoRa channel, and collisions (deferred in the table below). Transport nodes forward single packets since D39.
+- **Revisit when:** LoRa capacity planning needs shared-channel collisions.
 
 ### D38. The vector runner
 
@@ -625,6 +625,26 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **A case that doesn't parse fails the test**, as does an empty vector directory. Each case's name is printed as it runs, so a failure inside a harness names its case.
 - **Not yet:** running the vectors from Kizuna's side, which Kizuna does with its own runner; vectors for link quality once a link is open, for receipts, and for errors other than `payload_too_large`.
 - **Revisit when:** a vector needs loss or timing, which only the simulator can give exactly.
+
+### D39. Forwarding single packets
+
+- **Choice:**
+  - **Who forwards.** Only a transport node, one configured with a transport ID (D21). Its transport ID is its identity hash. Whether the reference uses a separate transport identity is *observe*; nothing checks the ID but the node it names.
+  - **What it forwards.** A single data packet whose transport ID names this node and whose destination isn't one of its own. It goes along the node's own path: to the next transport node, with that node's ID, or, when the destination is a neighbour, directly, with no transport ID and broadcast propagation. The hop count grows by one, and a packet that would pass 128 hops is dropped (spec §8). The payload and context byte are passed on untouched and never opened.
+  - **What it drops.** Packets with no path, a path through a closed interface, or a path back through this node itself, which an unsigned announce copy can set up (D20) and would only loop. Link requests, link packets and proofs through this node are dropped too: they need a link table, which comes next. Until then links stay between neighbours (D31) and destinations further away get single packets.
+  - **Once per packet.** The hashes of the last 16,384 packets forwarded are kept apart from the node's own duplicate cache (D30), so packets the node can't verify can never flush the cache that guards its own streams. The hash leaves out hops and the transport ID, so a copy that took another route is still a duplicate. About 160 seconds at one interface's full budget. A replay after that is forwarded again; the destination's own duplicate cache still drops it.
+  - **Budget.** Each forwarded packet spends one of the arrival interface's 100 packets a second (D30), once the cheap checks pass and only if it will be queued, so one neighbour can't push unlimited traffic through the node. The budget is the same one that guards decryption, so a neighbour that forwards at the full rate leaves none for packets it sends to this node, and on a shared medium one peer can use up everyone's share. A separate forwarding budget comes with field data (*provisional*).
+  - **Class.** The class byte is sealed, so a relay can't read it. Forwarded packets queue in `bulk`, behind every class of the relay's own traffic, and share `bulk` with it in arrival order. So a flood through a relay can never delay or refuse that node's own consensus or payments. The costs: a relay's own higher classes go ahead of traffic it carries for others, and forwarded packets can fill an interface's share of `bulk` (D33), so the relay's own `bulk` sends to that interface get `QueueFull` while it drains. A forwarded packet that finds no room is dropped and not remembered, so a later copy can still go.
+  - **Waking for relays.** `Engine::next_wake` now includes the time a relayed announce's interface budget will cover it, measured from when frames were last taken, or the time it goes stale and is dropped if that is sooner. A relay that was already covered but whose interface had no room is left to the driver, which takes frames again when the interface has room. This avoids a wake time in the past that would spin a driver. `amid` isn't a transport node yet; when `--transport` arrives, its driver must also retry soon while a covered relay waits for room, or the relay could wait for an unrelated event and go stale.
+  - **Simulator.** `SimNet::add_transport_node` adds a transport node. `settle` also waits for relayed announces, so after it settles every node has heard every announce the relays will pass on (D37).
+- **Not yet:**
+  - **Forwarding links:** a link table on transport nodes, so links and their proofs cross relays and D31's neighbours-only rule can go.
+  - **Proofs:** a reverse table, so delivery proofs (D22) find their way back.
+  - **Path requests:** a sender with no path has to wait for the next announce, at most 10 minutes (D30).
+  - **`amid run --transport`,** which follows as its own change.
+  - **Forwarding in a packet's own class,** which needs the class outside the sealed payload (Ami mode, spec §11) or reserved capacity per class (D9).
+  - **Same-interface bounces:** on a point-to-point interface, a path that leads back out the arrival interface bounces once, until the duplicate cache stops it.
+- **Revisit when:** the interop rig shows the reference's forwarding (hop counting, the transport identity, stripping the transport ID on the last hop), or field data shows relayed traffic starving.
 
 ## Deferred past the MVP
 
