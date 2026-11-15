@@ -4,7 +4,7 @@
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
 
-use ami_route::{Medium, Millis, Router, RouterConfig};
+use ami_route::{DEFAULT_RELAY_MAX_AGE, Medium, Millis, Router, RouterConfig};
 use ami_types::{InterfaceId, limits};
 use ami_wire::{Announce, IdentityKeys, NameHash, Packet, Propagation, sign_announce};
 
@@ -52,7 +52,9 @@ fn nothing_queued_means_no_relay_is_due() {
 
 #[test]
 fn a_relay_is_due_exactly_when_its_budget_covers_it() {
-    for bitrate in [1_200, 9_600, 115_200, 1_000_000, 10_000_000] {
+    // 300 and 1,000 bit/s earn fractions of a thousandth each ms, so the
+    // bucket carries a remainder between refills.
+    for bitrate in [300, 1_000, 1_200, 9_600, 115_200, 1_000_000, 10_000_000] {
         for start in [0, 1, 7_777] {
             let mut router = transport(bitrate, Millis(start));
             relay_one(&mut router, A, Millis(start));
@@ -60,6 +62,8 @@ fn a_relay_is_due_exactly_when_its_budget_covers_it() {
             assert!(due.0 > start, "{bitrate} bit/s: an empty budget waits");
             let early = Millis(due.0.checked_sub(1).unwrap());
             assert_eq!(router.next_announce(B, early), None, "{bitrate} bit/s");
+            // Refilled at `early`, with whatever it carries, it is due as before.
+            assert_eq!(router.next_relay_due(early), Some(due), "{bitrate} bit/s");
             assert!(router.next_announce(B, due).is_some(), "{bitrate} bit/s");
             assert_eq!(router.next_relay_due(due), None, "nothing left");
         }
@@ -89,4 +93,29 @@ fn the_earliest_interface_is_due_first() {
     assert!(router.next_announce(InterfaceId::new(3), due).is_some());
     assert_eq!(router.next_announce(B, due), None, "the slower link waits");
     assert!(router.next_relay_due(due).is_some());
+}
+
+#[test]
+fn a_relay_that_will_go_stale_first_is_due_when_it_does() {
+    let mut router = Router::new(RouterConfig {
+        transport: Some(ME),
+        announce_relay_max_age: Millis(1_000),
+        ..RouterConfig::default()
+    })
+    .unwrap();
+    assert!(router.open_interface(A, 10_000_000, Medium::PointToPoint, Millis(0)));
+    assert!(router.open_interface(B, 1_200, Medium::PointToPoint, Millis(0)));
+    relay_one(&mut router, A, Millis(0));
+    assert_eq!(router.next_relay_due(Millis(0)), Some(Millis(1_000)));
+    assert_eq!(router.next_announce(B, Millis(1_000)), None);
+    assert_eq!(router.queued_announces(B), 0, "dropped, not sent late");
+    assert_eq!(router.next_relay_due(Millis(1_000)), None);
+}
+
+#[test]
+fn a_relay_covered_before_it_goes_stale_is_due_when_covered() {
+    let mut router = transport(1_200, Millis(0));
+    relay_one(&mut router, A, Millis(0));
+    let due = router.next_relay_due(Millis(0)).unwrap();
+    assert!(due < DEFAULT_RELAY_MAX_AGE);
 }

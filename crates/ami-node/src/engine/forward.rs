@@ -6,7 +6,7 @@
 use ami_route::Millis;
 use ami_types::limits::{MAX_HOPS, MTU};
 use ami_types::{InterfaceId, Priority};
-use ami_wire::{DestinationType, Flags, Packet, PacketType, Propagation, packet_hash};
+use ami_wire::{DestinationType, Flags, Packet, Propagation, packet_hash};
 
 use super::Engine;
 
@@ -28,8 +28,8 @@ impl Engine {
         let Some(own) = self.router.transport() else {
             return;
         };
+        // The receiver hands over only data packets.
         let through_us = packet.transport_id == Some(own)
-            && packet.flags.packet_type == PacketType::Data
             && packet.flags.destination_type == DestinationType::Single;
         let Some(hops) = packet.hops.checked_add(1).filter(|hops| *hops <= MAX_HOPS) else {
             return;

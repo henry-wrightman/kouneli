@@ -160,15 +160,18 @@ impl Relays {
     }
 
     /// The earliest time after `after` at which an interface's budget covers
-    /// its oldest queued relay. A relay already covered by `after` isn't
+    /// its oldest queued relay, or that relay goes stale and is dropped,
+    /// whichever comes first. A relay already covered by `after` isn't
     /// reported: it waits only for its interface to have room.
     pub(crate) fn next_due(&self, after: Millis) -> Option<Millis> {
         self.interfaces
             .values()
             .filter_map(|outbound| {
-                let len = outbound.queue.front()?.bytes.len();
-                let len = u64::try_from(len).unwrap_or(u64::MAX);
-                outbound.budget.ready_at(&outbound.rate, len)
+                let front = outbound.queue.front()?;
+                let len = u64::try_from(front.bytes.len()).unwrap_or(u64::MAX);
+                let stale = front.enqueued.saturating_add(self.max_age);
+                let covered = outbound.budget.ready_at(&outbound.rate, len);
+                Some(covered.map_or(stale, |covered| covered.min(stale)))
             })
             .filter(|due| *due > after)
             .min()
