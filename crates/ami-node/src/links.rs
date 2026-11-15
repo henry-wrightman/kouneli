@@ -1,0 +1,272 @@
+//! Links in the node engine (decision register D31): `ami-link`'s table,
+//! plus which interface each link uses, which destination it serves, and
+//! which peer the node opened it to.
+
+use std::collections::BTreeMap;
+
+use ami_link::{LinkError, LinkEvent, LinkId, LinkPacket, LinkTable, Output};
+use ami_transfer::{Frame, message};
+use ami_types::limits::LINK_TABLE_MAX;
+use ami_types::{Destination, IdentityHash, InterfaceId, LinkQuality, Priority};
+use ami_wire::{IdentityKeys, IdentityPublic, Packet};
+
+/// One link's place in the node.
+#[derive(Debug)]
+struct Info {
+    id: LinkId,
+    interface: InterfaceId,
+    /// The destination the link serves.
+    destination: Destination,
+    /// The peer's identity, for a link this node opened.
+    peer: Option<IdentityHash>,
+}
+
+/// What became of a message sent on a link.
+#[derive(Debug)]
+pub(crate) enum LinkSend {
+    /// The link took it: send this packet.
+    Sent(InterfaceId, LinkPacket),
+    /// The link's window is full; it stays open.
+    Busy,
+    /// The link can't take more and was closed, with its close packet.
+    Closed(Option<(InterfaceId, LinkPacket)>),
+}
+
+/// What the links produced: frames to send, and messages to deliver.
+#[derive(Debug, Default)]
+pub(crate) struct Produced {
+    pub(crate) frames: Vec<(InterfaceId, LinkPacket)>,
+    pub(crate) deliveries: Vec<(Destination, Priority, Vec<u8>)>,
+}
+
+#[derive(Debug)]
+pub(crate) struct Links {
+    table: LinkTable,
+    /// Keyed by the link's own destination, which its packets carry.
+    info: BTreeMap<Destination, Info>,
+    /// The link this node opened to each destination.
+    opened: BTreeMap<Destination, LinkId>,
+}
+
+impl Links {
+    pub(crate) fn new() -> Self {
+        Self {
+            table: LinkTable::new(LINK_TABLE_MAX),
+            info: BTreeMap::new(),
+            opened: BTreeMap::new(),
+        }
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.table.len()
+    }
+
+    /// Whether `link` is one of the links held.
+    pub(crate) fn holds(&self, link: &Destination) -> bool {
+        self.info.contains_key(link)
+    }
+
+    /// Whether this node has opened, or is opening, a link to `to`.
+    pub(crate) fn has_link_to(&self, to: &Destination) -> bool {
+        self.opened.contains_key(to)
+    }
+
+    /// The interface of the link this node started to `to`.
+    pub(crate) fn interface_to(&self, to: &Destination) -> Option<InterfaceId> {
+        let id = self.opened.get(to)?;
+        Some(self.info.get(&id.destination())?.interface)
+    }
+
+    /// Closes the link this node started to `to`, and returns its close
+    /// packet if it has one.
+    pub(crate) fn close_to(&mut self, to: &Destination) -> Option<(InterfaceId, LinkPacket)> {
+        let id = *self.opened.get(to)?;
+        self.close(id)
+    }
+
+    /// The open link this node started to `to`, if there is one.
+    pub(crate) fn established_to(&self, to: &Destination) -> Option<LinkId> {
+        let id = *self.opened.get(to)?;
+        self.table
+            .link(id)
+            .is_some_and(ami_link::Link::is_established)
+            .then_some(id)
+    }
+
+    /// Starts a link to `to` on `interface`, and returns its request.
+    pub(crate) fn start(
+        &mut self,
+        to: Destination,
+        identity: &IdentityPublic,
+        interface: InterfaceId,
+        now_us: u64,
+    ) -> Option<(InterfaceId, LinkPacket)> {
+        let (id, request) = self.table.initiate(to, identity, now_us).ok()?;
+        let info = Info {
+            id,
+            interface,
+            destination: to,
+            peer: Some(identity.hash()),
+        };
+        self.info.insert(id.destination(), info);
+        self.opened.insert(to, id);
+        Some((interface, request))
+    }
+
+    /// Sends an application message on link `id`: a transfer frame holding
+    /// the class byte and the payload (D29, D31).
+    pub(crate) fn send(
+        &mut self,
+        id: LinkId,
+        class: Priority,
+        payload: &[u8],
+        now_us: u64,
+    ) -> LinkSend {
+        let Some(interface) = self.info.get(&id.destination()).map(|info| info.interface) else {
+            return LinkSend::Busy;
+        };
+        let mut body = Vec::with_capacity(payload.len().saturating_add(1));
+        body.push(class.rank());
+        body.extend_from_slice(payload);
+        let Ok(frame) = message(&body) else {
+            return LinkSend::Busy;
+        };
+        match self.table.send(id, &frame, now_us) {
+            Ok(packet) => LinkSend::Sent(interface, packet),
+            Err(LinkError::WindowFull) => LinkSend::Busy,
+            // Sequence numbers used up, or the link failed: a new one is
+            // needed (D24).
+            Err(_) => LinkSend::Closed(self.close(id)),
+        }
+    }
+
+    /// Closes link `id` and forgets it.
+    fn close(&mut self, id: LinkId) -> Option<(InterfaceId, LinkPacket)> {
+        let interface = self.info.get(&id.destination()).map(|info| info.interface);
+        let packet = self.table.close(id).ok().flatten();
+        self.forget(id.destination());
+        interface.zip(packet)
+    }
+
+    /// Answers a request to `destination`, one of `keys`' destinations,
+    /// arriving on `interface`.
+    pub(crate) fn accept_request(
+        &mut self,
+        keys: &IdentityKeys,
+        destination: Destination,
+        request: &Packet<'_>,
+        interface: InterfaceId,
+        now_us: u64,
+    ) -> Produced {
+        let id = LinkId::of_request(request);
+        let Ok(output) = self
+            .table
+            .accept_request(keys, destination, request, now_us)
+        else {
+            return Produced::default();
+        };
+        self.info.entry(id.destination()).or_insert(Info {
+            id,
+            interface,
+            destination,
+            peer: None,
+        });
+        self.process(output)
+    }
+
+    /// Takes a packet addressed to a link.
+    pub(crate) fn handle(&mut self, packet: &Packet<'_>, now_us: u64) -> Produced {
+        match self.table.handle(packet, now_us) {
+            Ok(output) => self.process(output),
+            Err(_) => Produced::default(),
+        }
+    }
+
+    /// Runs the links' timers.
+    pub(crate) fn poll(&mut self, now_us: u64) -> Produced {
+        let output = self.table.poll(now_us);
+        self.process(output)
+    }
+
+    pub(crate) fn next_deadline_us(&self) -> Option<u64> {
+        self.table.next_deadline()
+    }
+
+    /// Closes every link on `interface`, which has closed. Their close
+    /// packets would have nowhere to go, so none is sent.
+    pub(crate) fn close_interface(&mut self, interface: InterfaceId) {
+        let closing: Vec<(Destination, LinkId)> = self
+            .info
+            .iter()
+            .filter(|(_, info)| info.interface == interface)
+            .map(|(link, info)| (*link, info.id))
+            .collect();
+        for (link, id) in closing {
+            let _ = self.table.close(id);
+            self.forget(link);
+        }
+    }
+
+    /// The round-trip time of the open link this node started to `peer`.
+    pub(crate) fn quality(&self, peer: &IdentityHash) -> Option<LinkQuality> {
+        self.opened.values().find_map(|id| {
+            let info = self.info.get(&id.destination())?;
+            if info.peer.as_ref() != Some(peer) {
+                return None;
+            }
+            let rtt = self.table.link(*id)?.rtt_us()?;
+            Some(LinkQuality::from_rtt(0, rtt))
+        })
+    }
+
+    fn process(&mut self, output: Output) -> Produced {
+        let mut produced = Produced::default();
+        for packet in output.send {
+            let link = packet.packet().destination;
+            if let Some(info) = self.info.get(&link) {
+                produced.frames.push((info.interface, packet));
+            }
+        }
+        for event in output.events {
+            match event {
+                LinkEvent::Messages(id, messages) => self.deliver(id, messages, &mut produced),
+                LinkEvent::Closed(id, _) => self.forget(id.destination()),
+                _ => {}
+            }
+        }
+        produced
+    }
+
+    /// Delivers a responder's messages to the destination its link serves.
+    /// An initiator delivers nothing from a link (D31).
+    fn deliver(&self, id: LinkId, messages: Vec<Vec<u8>>, produced: &mut Produced) {
+        let Some(info) = self.info.get(&id.destination()) else {
+            return;
+        };
+        if info.peer.is_some() {
+            return;
+        }
+        for bytes in messages {
+            let Ok(Frame::Message(body)) = Frame::parse(&bytes) else {
+                continue;
+            };
+            let Some((&rank, payload)) = body.split_first() else {
+                continue;
+            };
+            if let Some(&class) = Priority::ALL.get(usize::from(rank)) {
+                produced
+                    .deliveries
+                    .push((info.destination, class, payload.to_vec()));
+            }
+        }
+    }
+
+    /// Drops a link's record, and its entry among those this node opened.
+    fn forget(&mut self, link: Destination) {
+        if let Some(info) = self.info.remove(&link)
+            && info.peer.is_some()
+        {
+            self.opened.remove(&info.destination);
+        }
+    }
+}

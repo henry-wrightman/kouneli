@@ -1,22 +1,22 @@
-//! The node engine (decision register D30): identity, destinations,
-//! announces, single packets, duplicate suppression and outbound priority,
-//! with no I/O. The caller hands it packets with the interface and time they
+//! The node engine (decision register D30, D31): identity, destinations,
+//! announces, single packets, links, duplicate suppression and outbound
+//! priority, with no I/O. The caller hands it packets with the interface and time they
 //! arrived, and takes frames to send.
+
+mod receive;
+mod send;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use ami_core::Inboxes;
 use ami_crypto::fill_random;
-use ami_link::{LinkError, open_single, seal_single};
 use ami_route::{Medium, Millis, Router, RouterConfig};
 use ami_types::limits::{ENCRYPTED_MDU, MTU, SEEN_PACKETS_MAX};
-use ami_types::{Aspect, Destination, IdentityHash, InterfaceId, Priority, SendError, SendReceipt};
-use ami_wire::{
-    Announce, DestinationType, Flags, IdentityKeys, NameHash, Packet, PacketType, Propagation,
-    RANDOM_HASH_LEN, destination_hash, packet_hash, sign_announce,
-};
+use ami_types::{Aspect, Destination, IdentityHash, InterfaceId, LinkQuality};
+use ami_wire::{IdentityKeys, NameHash, RANDOM_HASH_LEN, destination_hash, sign_announce};
 
 use crate::budget::InboundBudget;
+use crate::links::Links;
 use crate::outbound::Outbound;
 use crate::seen::SeenPackets;
 
@@ -49,6 +49,8 @@ pub struct Engine {
     outbound: Outbound,
     budget: InboundBudget,
     announces_dropped: u64,
+    links: Links,
+    open_links: bool,
 }
 
 impl Engine {
@@ -76,6 +78,8 @@ impl Engine {
             outbound: Outbound::default(),
             budget: InboundBudget::default(),
             announces_dropped: 0,
+            links: Links::new(),
+            open_links: true,
         })
     }
 
@@ -136,6 +140,26 @@ impl Engine {
         self.router.remove_interface(interface);
         self.outbound.forget(interface);
         self.budget.forget(interface);
+        self.links.close_interface(interface);
+    }
+
+    /// Whether a first send to a neighbour opens a link to it (D31). On by
+    /// default; off where each handshake's airtime matters.
+    pub fn set_open_links(&mut self, open: bool) {
+        self.open_links = open;
+    }
+
+    /// Links held, open or opening.
+    #[must_use]
+    pub fn links(&self) -> usize {
+        self.links.len()
+    }
+
+    /// The round-trip time of an open link this node started to `peer`
+    /// (D14, D31).
+    #[must_use]
+    pub fn link_quality(&self, peer: &IdentityHash) -> Option<LinkQuality> {
+        self.links.quality(peer)
     }
 
     /// The largest payload a destination accepts (D29).
@@ -144,82 +168,12 @@ impl Engine {
         SINGLE_PAYLOAD_MAX
     }
 
-    /// Sends `payload` to `to` in `class`, sealed for its identity, on the
-    /// interface its path came from.
-    ///
-    /// # Errors
-    ///
-    /// [`SendError::NoPath`] until `to` has announced on an open interface,
-    /// [`SendError::PayloadTooLarge`], [`SendError::QueueFull`], or
-    /// [`SendError::NotPermitted`] if sealing failed.
-    pub fn send(
-        &mut self,
-        to: &Destination,
-        class: Priority,
-        payload: &[u8],
-        now: Millis,
-    ) -> Result<SendReceipt, SendError> {
-        let path = self.router.path(to, now).ok_or(SendError::NoPath)?;
-        let (interface, next_hop) = (path.interface(), path.next_hop());
-        // Routing keeps paths through a closed interface until they expire.
-        if !self.interfaces.contains(&interface) {
-            return Err(SendError::NoPath);
-        }
-        let identity = self.router.identity(to).ok_or(SendError::NoPath)?;
-        let mut plaintext = Vec::with_capacity(payload.len().saturating_add(1));
-        plaintext.push(class.rank());
-        plaintext.extend_from_slice(payload);
-        let sealed = seal_single(&identity, &plaintext).map_err(|error| match error {
-            LinkError::TooLarge { .. } => SendError::PayloadTooLarge {
-                max: SINGLE_PAYLOAD_MAX,
-            },
-            _ => SendError::NotPermitted,
-        })?;
-        let propagation = if next_hop.is_some() {
-            Propagation::Transport
-        } else {
-            Propagation::Broadcast
-        };
-        let packet = Packet {
-            flags: Flags {
-                context_flag: false,
-                propagation,
-                destination_type: DestinationType::Single,
-                packet_type: PacketType::Data,
-            },
-            hops: 0,
-            transport_id: next_hop,
-            destination: *to,
-            context: 0,
-            payload: sealed.as_bytes(),
-        };
-        let bytes = packet.encode(MTU).map_err(|_| SendError::NotPermitted)?;
-        if !self.outbound.push(class, (interface, bytes)) {
-            return Err(SendError::QueueFull { class });
-        }
-        Ok(SendReceipt::accepted())
-    }
-
-    /// Takes a packet that arrived on `interface` at `now`. Packets from an
-    /// interface that isn't open are ignored.
-    pub fn receive(&mut self, interface: InterfaceId, bytes: &[u8], now: Millis) {
-        if !self.interfaces.contains(&interface) {
-            return;
-        }
-        let Ok(packet) = Packet::parse(bytes, MTU) else {
-            return;
-        };
-        match packet.flags.packet_type {
-            PacketType::Announce => self.take_announce(&packet, interface, now),
-            PacketType::Data => self.take_data(&packet, interface, now),
-            PacketType::LinkRequest | PacketType::Proof => {}
-        }
-    }
-
     /// Queues announces due by `now` and expires old paths. Call it when
     /// [`Engine::next_wake`] passes.
     pub fn tick(&mut self, now: Millis) {
         self.router.expire(now);
+        let produced = self.links.poll(micros(now));
+        self.apply(produced);
         if now < self.next_announce {
             return;
         }
@@ -234,12 +188,18 @@ impl Engine {
     }
 
     /// When [`Engine::tick`] next has something to do: the next periodic
-    /// announce. Relayed announces wait on each interface's budget instead, so
-    /// a transport node's driver also calls [`Engine::next_frame`] whenever an
-    /// interface can take a frame.
+    /// announce, or a link's next timer. Relayed announces wait on each
+    /// interface's budget instead, so a transport node's driver also calls
+    /// [`Engine::next_frame`] whenever an interface can take a frame. A send
+    /// or a received packet can bring it earlier, so read it again after
+    /// each.
     #[must_use]
-    pub const fn next_wake(&self) -> Millis {
-        self.next_announce
+    pub fn next_wake(&self) -> Millis {
+        let links = self
+            .links
+            .next_deadline_us()
+            .map_or(u64::MAX, |us| us.div_ceil(1_000));
+        Millis(self.next_announce.0.min(links))
     }
 
     /// The next frame to send: the node's announces, then relayed announces
@@ -296,50 +256,9 @@ impl Engine {
             self.announces_dropped = self.announces_dropped.saturating_add(1);
         }
     }
+}
 
-    fn take_announce(&mut self, packet: &Packet<'_>, interface: InterfaceId, now: Millis) {
-        if !self.router.admit_for_verification(interface, now) {
-            return;
-        }
-        let verified = Announce::parse(packet).and_then(|announce| announce.verify());
-        match verified {
-            // The node's own announces, heard back, give it no path to itself.
-            Ok(announce) if self.destinations.contains_key(&announce.destination()) => {}
-            Ok(announce) => {
-                self.router.on_announce(&announce, interface, now);
-            }
-            Err(_) => self.router.report_bad_announce(interface, now),
-        }
-    }
-
-    /// Opens a single packet to one of the node's destinations and delivers
-    /// it. Cheap checks come first: the destination, the context byte (the
-    /// encryption doesn't cover it, so a copy with another context would
-    /// otherwise pass duplicate suppression), the duplicate cache, then the
-    /// interface's budget, which guards only decryption. A hash is
-    /// remembered only once the packet opens, so junk can't flush the cache.
-    fn take_data(&mut self, packet: &Packet<'_>, interface: InterfaceId, now: Millis) {
-        let ours = packet.flags.destination_type == DestinationType::Single
-            && packet.context == 0
-            && self.destinations.contains_key(&packet.destination);
-        if !ours {
-            return;
-        }
-        let hash = packet_hash(packet);
-        if self.seen.contains(&hash) || !self.budget.allow(interface, now) {
-            return;
-        }
-        let Ok(plaintext) = open_single(&self.keys, packet.payload) else {
-            return;
-        };
-        self.seen.insert(hash);
-        let Some((&rank, payload)) = plaintext.split_first() else {
-            return;
-        };
-        let Some(&class) = Priority::ALL.get(usize::from(rank)) else {
-            return;
-        };
-        self.inboxes
-            .deliver(&packet.destination, None, class, payload);
-    }
+/// `now` in the link table's microseconds.
+const fn micros(now: Millis) -> u64 {
+    now.0.saturating_mul(1_000)
 }

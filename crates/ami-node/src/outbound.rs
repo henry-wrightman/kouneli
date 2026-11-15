@@ -29,6 +29,13 @@ impl Outbound {
         true
     }
 
+    /// Whether `class`'s queue can take another frame.
+    pub(crate) fn has_room(&self, class: Priority) -> bool {
+        self.classes
+            .get(usize::from(class.rank()))
+            .is_some_and(|queue| queue.len() < OUTBOUND_QUEUE_PER_CLASS)
+    }
+
     /// Queues a frame in `class`'s queue. Returns false if it is full.
     pub(crate) fn push(&mut self, class: Priority, frame: Frame) -> bool {
         let Some(queue) = self.classes.get_mut(usize::from(class.rank())) else {

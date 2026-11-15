@@ -62,8 +62,7 @@ impl<C: Fn() -> Millis + Send + Sync> Backend for NodeBackend<C> {
         self.engine().send(to, class, &payload, now)
     }
 
-    fn link_quality(&self, _peer: &IdentityHash) -> Option<LinkQuality> {
-        // Links arrive in a later part of the engine (D30).
-        None
+    fn link_quality(&self, peer: &IdentityHash) -> Option<LinkQuality> {
+        self.engine().link_quality(peer)
     }
 }

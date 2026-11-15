@@ -87,6 +87,9 @@ tests = [
     "ami-node::single::res_1_a_full_class_queue_refuses_more",
     "ami-node::hardening::res_1_an_interface_past_its_budget_is_ignored_until_the_next_second",
     "ami-node::seen::res_1_the_oldest_hash_is_forgotten_past_the_limit",
+    "ami-node::links::res_1_link_requests_count_against_the_interface_budget",
+    "ami-node::link_lifecycle::res_1_a_request_with_no_room_to_queue_is_abandoned",
+    "ami-node::link_lifecycle::res_1_a_send_refused_for_a_full_queue_never_arrives_later",
 ]
 
 [[invariant]]
@@ -121,6 +124,7 @@ tests = [
     "ami-transfer::sending::api_1_a_transfer_over_the_limit_is_refused_not_truncated",
     "ami-core::network::api_1_a_payload_over_max_payload_never_reaches_the_backend",
     "ami-node::single::api_1_the_largest_payload_fits_and_one_more_byte_is_refused",
+    "ami-node::links::api_1_a_link_takes_no_more_than_a_single_packet",
 ]
 
 [[invariant]]

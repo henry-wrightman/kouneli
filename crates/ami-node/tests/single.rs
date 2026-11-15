@@ -21,6 +21,7 @@ use common::{LINK, NOW, aspect, engine, keys, pump};
 #[test]
 fn a_single_packet_arrives_with_its_class() {
     let (mut a, _) = engine(1);
+    a.set_open_links(false);
     let (mut b, b_inboxes) = engine(10);
     let to = b.register(&aspect(), NOW);
     let stream = b_inboxes.stream(to, &aspect());
@@ -61,6 +62,7 @@ fn api_1_the_largest_payload_fits_and_one_more_byte_is_refused() {
 #[test]
 fn a_repeated_packet_is_delivered_once() {
     let (mut a, _) = engine(1);
+    a.set_open_links(false);
     let (mut b, b_inboxes) = engine(10);
     let to = b.register(&aspect(), NOW);
     let stream = b_inboxes.stream(to, &aspect());
@@ -76,6 +78,7 @@ fn a_repeated_packet_is_delivered_once() {
 #[test]
 fn prio_1_higher_classes_leave_first() {
     let (mut a, _) = engine(1);
+    a.set_open_links(false);
     let (mut b, _) = engine(10);
     let to = b.register(&aspect(), NOW);
     pump(&mut b, &mut a);
@@ -96,6 +99,7 @@ fn prio_1_higher_classes_leave_first() {
 #[test]
 fn res_1_a_full_class_queue_refuses_more() {
     let (mut a, _) = engine(1);
+    a.set_open_links(false);
     let (mut b, _) = engine(10);
     let to = b.register(&aspect(), NOW);
     pump(&mut b, &mut a);
@@ -204,6 +208,11 @@ fn two_nodes_talk_through_the_section_12_api() {
         (Priority::Consensus, Bytes::from_static(b"vote"))
     );
     assert_eq!(a.local_identity(), keys(1).public().hash());
+    // The first send also opened a link, whose quality shows once it is up.
+    let peer = keys(10).public().hash();
+    assert_eq!(a.link_quality(&peer), None);
+    pump(&mut b.backend().engine(), &mut a.backend().engine());
+    assert!(a.link_quality(&peer).is_some());
 }
 
 /// Polls a future that is ready at once, as the node's sends are.

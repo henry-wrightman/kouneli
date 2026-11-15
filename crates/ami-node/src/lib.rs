@@ -1,11 +1,12 @@
-//! The Reticulum-compatible backend (spec §4, decision register D29, D30): a
+//! The Reticulum-compatible backend (spec §4, decision register D29, D30, D31): a
 //! node engine with no I/O that wires routing, single packets and identity
-//! behind `ami-core`'s backend trait. `amid` and `ami-sim` drive it. Links,
-//! transfers and forwarding for other nodes follow.
+//! behind `ami-core`'s backend trait, with links to neighbours (D31). `amid`
+//! and `ami-sim` drive it. Transfers and forwarding for other nodes follow.
 
 mod backend;
 mod budget;
 mod engine;
+mod links;
 mod outbound;
 mod seen;
 

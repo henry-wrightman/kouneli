@@ -443,6 +443,21 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **Not yet:** links, chunked transfers and delivery proofs; forwarding packets for other nodes (the node is an end node, relaying only announces if given a transport ID); interface scoring beyond announces; the keys file (D10); stopping the announces for an aspect whose stream has ended. A transport node's driver calls `next_frame` whenever an interface can take a frame, since relays wait on budgets rather than the announce timer.
 - **Revisit when:** the simulator backend runs the conformance vectors, or Kizuna needs links.
 
+### D31. Links in the node engine
+
+- **Choice:**
+  - **Opened on first send.** The first time an application sends to a destination, the payload goes as a single packet and the node starts a link to it (D23, D25). Later sends use the link once it is open, so messages to frequent peers are acknowledged and sent again until they arrive (D24). The link table's timers close links that go quiet. A setting turns this off, for media where each handshake's airtime matters, such as LoRa.
+  - **One limit.** `max_payload` stays 382 bytes over a link too (D29), so what an application is told never changes with the link's state. A link message is a transfer frame for an application message (D26) holding the class byte and the payload. Larger payloads wait for chunked transfer.
+  - **Fallback.** A send on a link that can't take it (its window full, its sequence numbers used up, or not yet open) goes as a single packet instead.
+  - **Which way messages flow.** The responder delivers link messages to the stream of the destination the link was opened to. The initiator delivers nothing from a link: a reply goes the replier's own way, by its own single packet or link, so the initiator has no stream to name.
+  - **Neighbours only.** A link starts only to a destination one hop away, until the node forwards for others; further destinations get single packets. A link whose destination's path moves to another interface or beyond a hop is closed at the next send, and a new one starts. So is a link that has used up its sequence numbers (D24). A request that finds no room in the queue is abandoned, so it doesn't block another until the handshake times out.
+  - **Interfaces.** A link's packets go out on the interface its path used (initiator) or its request arrived on (responder). Requests and packets for links the node holds count against the interface's inbound budget (D30) before any key work; packets for links it lacks are dropped without counting. A message goes in its own class. Handshake, acknowledgement and keepalive packets, and retries, queue in the `control` class, as the link table doesn't say which class a retry carries. A peer can make this node send acknowledgements in `control` at up to the inbound budget, and a replayed link packet spends budget before the link finds it a duplicate; both are bounded by the budget, like junk single packets, until reserved capacity per class (D9) arrives. A request repeated on another interface keeps the first interface, so a replay can't move a link.
+  - **Link quality.** `link_quality` reports the smoothed round-trip time of an open link the node started to that peer's identity (D14). Loss isn't counted yet, and reads as 0 until it is.
+  - **Losses.** Messages a link hasn't had acknowledged when it closes are lost, though `send` accepted them; applications that need certainty confirm end to end, as Kizuna does.
+  - **Timers.** A send or a received packet can bring `next_wake` earlier, so a driver reads it again after each.
+- **Not yet:** chunked transfers over links; delivery proofs reaching receipts; identifying the initiator, so a responder learns who it talks to (D25).
+- **Revisit when:** Kizuna needs replies on the same link, or the simulator shows link handshakes cost more than they save.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
