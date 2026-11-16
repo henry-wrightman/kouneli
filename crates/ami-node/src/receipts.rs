@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use ami_crypto::SHA256_LEN;
-use ami_link::DeliveryProof;
+use ami_link::ProofPacket;
 use ami_route::Millis;
 use ami_types::{Destination, TRUNCATED_HASH_LEN};
 use ami_wire::IdentityPublic;
@@ -79,7 +79,7 @@ impl Receipts {
     /// Takes `proof` if it proves an awaited packet, signed by the identity
     /// sent to, and counts the delivery. A proof that doesn't verify leaves
     /// the packet awaited, so a forged one can't cancel the real one.
-    pub(crate) fn prove(&mut self, proof: &DeliveryProof, now: Millis) -> bool {
+    pub(crate) fn prove(&mut self, proof: &ProofPacket, now: Millis) -> bool {
         let key = proof.destination();
         let proven = self.awaiting.get(&key).is_some_and(|awaiting| {
             awaiting.is_live(now) && proof.verify(&awaiting.signer, &awaiting.hash).is_ok()

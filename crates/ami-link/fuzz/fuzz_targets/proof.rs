@@ -1,11 +1,12 @@
 //! Parsing and checking arbitrary delivery proofs and proof packets
-//! (invariant WIRE-1, decision register D47): never panics, only exactly
-//! sized input parses, and a proof read from a packet encodes back the same.
+//! (invariant WIRE-1, decision register D47, D52): never panics, only
+//! exactly sized input parses, implicit or explicit in a packet, and a proof
+//! read from a packet encodes back the same.
 
 #![no_main]
 
 use ami_crypto::{Ed25519Secret, X25519Secret};
-use ami_link::{DeliveryProof, PROOF_LEN};
+use ami_link::{DeliveryProof, PROOF_LEN, ProofPacket};
 use ami_types::limits::MTU;
 use ami_wire::{IdentityKeys, Packet};
 use libfuzzer_sys::fuzz_target;
@@ -13,12 +14,13 @@ use libfuzzer_sys::fuzz_target;
 fuzz_target!(|data: &[u8]| {
     // As a whole packet: a proof read from one goes back out the same.
     if let Ok(packet) = Packet::parse(data, MTU)
-        && let Ok(proof) = DeliveryProof::from_packet(&packet)
+        && let Ok(proof) = ProofPacket::from_packet(&packet)
     {
+        assert!(packet.payload.len() == 64 || packet.payload.len() == PROOF_LEN);
         let again = proof.packet_bytes();
         let reread = Packet::parse(&again, MTU)
             .ok()
-            .and_then(|packet| DeliveryProof::from_packet(&packet).ok());
+            .and_then(|packet| ProofPacket::from_packet(&packet).ok());
         assert_eq!(reread, Some(proof));
     }
     let Ok(proof) = DeliveryProof::parse(data) else {

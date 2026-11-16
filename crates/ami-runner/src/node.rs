@@ -31,6 +31,10 @@ pub struct NodeOptions {
     /// node's identity hash as its transport ID (D39, D40). Off by default:
     /// a relay spends its own bandwidth on others' traffic.
     pub transport: bool,
+    /// Sign a delivery proof for each single packet the node hands to a
+    /// stream (D47, D52). Off by default: each costs a signature and a
+    /// packet back.
+    pub prove_deliveries: bool,
 }
 
 impl NodeOptions {
@@ -38,6 +42,13 @@ impl NodeOptions {
     #[must_use]
     pub const fn transport(mut self, on: bool) -> Self {
         self.transport = on;
+        self
+    }
+
+    /// These options, proving deliveries if `on`.
+    #[must_use]
+    pub const fn prove_deliveries(mut self, on: bool) -> Self {
+        self.prove_deliveries = on;
         self
     }
 }
@@ -201,7 +212,8 @@ impl Node {
             transport: options.transport.then(|| *keys.public().hash().as_bytes()),
             ..RouterConfig::default()
         };
-        let engine = Engine::new(keys, router, inboxes.clone())?;
+        let mut engine = Engine::new(keys, router, inboxes.clone())?;
+        engine.set_prove_deliveries(options.prove_deliveries);
         let shared = Arc::new(Shared::default());
         let waker = Arc::clone(&shared);
         let now: fn() -> Millis = clock::now;

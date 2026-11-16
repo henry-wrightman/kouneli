@@ -779,7 +779,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **A node proves deliveries only if set to.** `Engine::set_prove_deliveries`, off by default: each proof costs the receiver a signature and a packet back, about 115 bytes, and nothing reads them yet. Set, the node signs a proof (D22) for each single packet that it hands to a stream, once, since duplicates are dropped before they open. A message for a destination with no stream gets none. A stream that is full may still drop the message under the §12 rule after it was proven. The proof goes back on the interface the packet came in on.
   - **In `bulk`, whatever the message's class.** The class byte is sealed by the sender, who can choose any, so a proof in the message's class would let anyone fill the receiver's `control` queue with proofs and crowd out its link handshakes. Proofs queue in `bulk`, like packets forwarded for others (D39). With no room there, nothing is signed; the message is delivered either way.
   - **Neighbours only, for now (lifted by D48).** Relays don't carry proofs back yet, so a node proves only packets that arrived with no hops, and a sender awaits proofs only of packets sent straight to the destination, not through a relay.
-  - **Proof packets (*observe*).** A proof packet goes to a single destination that is the proven packet's hash cut to 16 bytes, with no transport ID and context 0, carrying the 96-byte proof. `ami-link` reads one only if its destination matches the hash it claims. The reference may send implicit proofs, the signature alone, and may address them differently; the interop rig will tell.
+  - **Proof packets (*observe*; D52 makes them implicit).** A proof packet goes to a single destination that is the proven packet's hash cut to 16 bytes, with no transport ID and context 0, carrying the 96-byte proof. `ami-link` reads one only if its destination matches the hash it claims. The reference may send implicit proofs, the signature alone, and may address them differently; the interop rig will tell.
   - **Senders keep what they await.** Each single packet a node sends is recorded with its hash and the identity it was sealed for, keyed by where its proof will be addressed: at most 1,024, for 60 seconds each (*provisional*). Expired entries go at each send, and when full the oldest goes, so a node's own sends never block on it. Links don't use this: their messages have acknowledgements (D24).
   - **Checks before signatures.** A proof costs nothing unless it is addressed to a packet the node still awaits. Then it spends the interface's inbound budget (D30) and a signature check from the node-wide budget announces use (spec §8) before it is verified against the identity sealed for. A proof that doesn't verify leaves the packet awaited, so a forged proof can't cancel the real one, and lowers the interface's score as a failed announce does (spec §8). A proven packet is forgotten, so a second copy proves nothing more.
 - **What it doesn't do:**
@@ -853,6 +853,19 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
     - **Activity.** Keeping D25's rule, that only authenticated packets count as activity, would still need care.
     - **No caller needs it.** Kizuna's nodes all run Ami, so no MVP traffic crosses a reference link long enough to matter.
 - **Revisit when:** Ami nodes must keep links open with reference nodes on fast networks, for example a relay mesh mixing both.
+
+### D52. Implicit delivery proofs
+
+- **Choice:**
+  - **What the rig showed (ADR 0004).** The reference proves a single packet with an implicit proof: its Ed25519 signature over the packet's full 32-byte hash, alone, in a proof packet to that hash cut to 16 bytes, context 0. The rig confirmed this by verifying a captured proof. It's the signature D22's explicit proof carries, without the 32-byte hash in front. On links, the reference acknowledges with explicit proofs (D24).
+  - **Ami sends implicit proofs** for single packets (D47), as the reference does. They are 32 bytes smaller, which matters on LoRa. The reference takes both forms (tested). Link acknowledgements stay explicit, as on the reference.
+  - **Ami reads both forms.** A proof packet's payload may be 64 bytes (implicit) or 96 (explicit), and nothing else. A reference node can be set to send explicit proofs, and the parser stays strict either way (§6).
+  - **What a proof is checked against.** The sender (D47) or relay (D48) already holds the full hash it awaits, keyed by the proof's destination. The signature is checked over that hash. An explicit proof must also claim that hash; one that claims another is forged, and is refused without a signature check (D48).
+  - **The signature budget doesn't change.** An implicit proof costs the same check as an explicit one, within the same budgets (D47, D48).
+  - **`amid` can prove deliveries.** `--prove-deliveries` turns on proving (off by default, D47), and `status` reports `deliveries_proven`. So the interop rig can check both directions.
+- **What it doesn't do:**
+  - **Tell applications.** As in D47.
+- **Revisit when:** the reference changes its proof form, or an application needs proofs it can show a third party (they then need the hash and the packet; see the deferred §12 proposal).
 
 ## Deferred past the MVP
 

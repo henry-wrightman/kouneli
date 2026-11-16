@@ -62,10 +62,15 @@ pub async fn run(config: RunConfig) -> Result<Infallible, RunError> {
 /// As [`run`].
 pub async fn start(config: &RunConfig) -> Result<Node, RunError> {
     let keys = load_or_create(&config.data).map_err(RunError::Keys)?;
-    let options = NodeOptions::default().transport(config.transport);
+    let options = NodeOptions::default()
+        .transport(config.transport)
+        .prove_deliveries(config.prove_deliveries);
     let node = Node::start_with(keys, InboundConfig::default(), options).map_err(RunError::Node)?;
     if config.transport {
         log("relaying and forwarding for other nodes");
+    }
+    if config.prove_deliveries {
+        log("proving deliveries");
     }
     crate::control::serve(&config.data, &node).map_err(RunError::Control)?;
     for aspect in &config.aspects {

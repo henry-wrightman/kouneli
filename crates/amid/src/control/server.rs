@@ -229,7 +229,7 @@ async fn next_message(
 /// The status, one `name value` pair a line.
 fn status(context: &Context) -> String {
     let watch = &context.watch;
-    let (links, queued, transport, forwarded, relays) = watch.inspect(|engine| {
+    let (links, queued, transport, forwarded, relays, proven) = watch.inspect(|engine| {
         let transport = if engine.is_transport() { "on" } else { "off" };
         (
             engine.links(),
@@ -237,6 +237,7 @@ fn status(context: &Context) -> String {
             transport,
             engine.forwarded(),
             engine.relays_waiting(),
+            engine.deliveries_proven(),
         )
     });
     let mut lines = vec![
@@ -254,6 +255,7 @@ fn status(context: &Context) -> String {
     lines.push(format!("transport {transport}"));
     lines.push(format!("forwarded_remembered {forwarded}"));
     lines.push(format!("relays_waiting {relays}"));
+    lines.push(format!("deliveries_proven {proven}"));
     lines.push(format!("interfaces_refused {}", watch.interfaces_refused()));
     lines.push(format!("frames_dropped {}", watch.frames_dropped()));
     lines.join("\n")

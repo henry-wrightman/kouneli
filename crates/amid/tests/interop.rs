@@ -199,3 +199,39 @@ fn compat_1_a_link_the_reference_closes_is_closed_at_ami_and_sends_go_on() {
     let got = reference.wait("packet").expect("the send after was lost");
     assert_eq!(field(&got, "data"), hex(b"\x04after"));
 }
+
+#[test]
+#[ignore = "needs the reference: AMI_INTEROP_PYTHON=$(interop/setup.sh)"]
+fn compat_1_ami_counts_the_references_implicit_proof_of_its_packet() {
+    // The reference proves every packet it receives, implicitly (D52).
+    let amid = Amid::start();
+    let mut reference = Reference::start(amid.port);
+    reference.hears(&amid);
+    reference.command(r#"{"cmd": "announce"}"#);
+    assert!(amid.send_when_known(&reference.destination, "prove this"));
+    assert!(reference.wait("packet").is_some());
+    let until = std::time::Instant::now() + Duration::from_secs(15);
+    while !amid
+        .status()
+        .lines()
+        .any(|line| line == "deliveries_proven 1")
+    {
+        assert!(std::time::Instant::now() < until, "{}", amid.status());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+#[ignore = "needs the reference: AMI_INTEROP_PYTHON=$(interop/setup.sh)"]
+fn compat_1_the_reference_takes_amis_implicit_proof() {
+    let amid = Amid::start_with(&["--prove-deliveries"]);
+    let (_subscriber, messages) = amid.subscribe();
+    let mut reference = Reference::start(amid.port);
+    reference.hears(&amid);
+    reference.send_to(&amid, b"\x04prove me");
+    assert!(wait_for(&messages, |_| true).is_some());
+    assert!(
+        reference.wait("delivered").is_some(),
+        "the reference didn't take Ami's proof"
+    );
+}

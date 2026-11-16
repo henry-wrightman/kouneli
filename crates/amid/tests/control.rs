@@ -84,6 +84,7 @@ fn status_names_the_node_and_its_interfaces() {
         assert!(status.contains("transport off"), "{status}");
         assert!(status.contains("forwarded_remembered 0"), "{status}");
         assert!(status.contains("relays_waiting 0"), "{status}");
+        assert!(status.contains("\ndeliveries_proven 0\n"), "{status}");
     });
 }
 

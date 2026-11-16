@@ -22,6 +22,7 @@ mod error;
 mod handshake;
 mod packet;
 mod proof;
+mod proof_packet;
 mod session;
 mod shape;
 mod single;
@@ -36,6 +37,7 @@ pub use handshake::{
 };
 pub use packet::{CONTEXT_LINK_PROOF, CONTEXT_LINK_RTT, LinkId, LinkPacket};
 pub use proof::{DeliveryProof, PROOF_LEN};
+pub use proof_packet::ProofPacket;
 pub use session::{Link, Received};
 pub use single::{EncryptedPayload, SINGLE_OVERHEAD_MIN, open_single, seal_single};
 pub use table::{

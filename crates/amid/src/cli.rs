@@ -37,6 +37,8 @@ pub struct RunConfig {
     pub aspects: Vec<Aspect>,
     /// Relay and forward for other nodes (D40).
     pub transport: bool,
+    /// Prove deliveries of single packets to the node (D47, D52).
+    pub prove_deliveries: bool,
 }
 
 /// Why the command line was refused.
@@ -79,6 +81,7 @@ impl fmt::Display for ArgsError {
 /// The usage text.
 pub const USAGE: &str = "usage: amid run --data DIR [--listen ADDR]... [--connect ADDR]...
                 [--udp BIND,BROADCAST]... [--aspect NAME]... [--transport]
+                [--prove-deliveries]
        amid status --data DIR
        amid send --data DIR --to DESTINATION [--class CLASS] TEXT
        amid subscribe --data DIR --aspect NAME
@@ -119,9 +122,13 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunConfig, ArgsEr
     let mut config = RunConfig::default();
     let mut data = None;
     while let Some(flag) = args.next() {
-        // The one flag without a value.
+        // The flags without a value.
         if flag == "--transport" {
             config.transport = true;
+            continue;
+        }
+        if flag == "--prove-deliveries" {
+            config.prove_deliveries = true;
             continue;
         }
         let name = flag_name(&flag)?;
@@ -219,6 +226,27 @@ mod tests {
         }
         assert_eq!(
             parse(args("run --data d --transport yes")),
+            Err(ArgsError::Unknown("yes".into()))
+        );
+    }
+
+    #[test]
+    fn prove_deliveries_takes_no_value_and_is_off_unless_asked() {
+        let Ok(Command::Run(config)) = parse(args("run --data d")) else {
+            panic!("should parse");
+        };
+        assert!(!config.prove_deliveries);
+        for line in [
+            "run --prove-deliveries --data d",
+            "run --data d --prove-deliveries --transport",
+        ] {
+            let Ok(Command::Run(config)) = parse(args(line)) else {
+                panic!("{line} should parse");
+            };
+            assert!(config.prove_deliveries, "{line}");
+        }
+        assert_eq!(
+            parse(args("run --data d --prove-deliveries yes")),
             Err(ArgsError::Unknown("yes".into()))
         );
     }

@@ -6,7 +6,7 @@
 //! of the packets it sent against the identity it sealed them for, and
 //! counts each one proven.
 
-use ami_link::DeliveryProof;
+use ami_link::ProofPacket;
 use ami_route::Millis;
 use ami_types::limits::{MAX_HOPS, MTU};
 use ami_types::{InterfaceId, Priority};
@@ -27,7 +27,7 @@ impl Engine {
         if !self.prove_deliveries || !self.outbound.has_room(PROOF_CLASS, interface) {
             return;
         }
-        let bytes = DeliveryProof::for_packet(&self.keys, packet).packet_bytes();
+        let bytes = ProofPacket::implicit(&self.keys, packet).packet_bytes();
         if !bytes.is_empty() {
             let _ = self.outbound.push(PROOF_CLASS, (interface, bytes));
         }
@@ -36,7 +36,7 @@ impl Engine {
     /// Takes a delivery proof that arrived on `interface`: of a packet this
     /// node sent, or else of one it forwarded.
     pub(super) fn take_proof(&mut self, packet: &Packet<'_>, interface: InterfaceId, now: Millis) {
-        let Ok(proof) = DeliveryProof::from_packet(packet) else {
+        let Ok(proof) = ProofPacket::from_packet(packet) else {
             return;
         };
         if self.receipts.awaits(&proof.destination(), now) {
@@ -51,7 +51,7 @@ impl Engine {
     /// (spec §8) before it is verified against the identity the packet was
     /// sealed for. One that fails lowers the interface's score, as a bad
     /// announce does.
-    fn take_own_proof(&mut self, proof: &DeliveryProof, interface: InterfaceId, now: Millis) {
+    fn take_own_proof(&mut self, proof: &ProofPacket, interface: InterfaceId, now: Millis) {
         if !self.verification_allowed(interface, now) {
             return;
         }
@@ -69,7 +69,7 @@ impl Engine {
     fn pass_proof_back(
         &mut self,
         packet: &Packet<'_>,
-        proof: &DeliveryProof,
+        proof: &ProofPacket,
         arrival: InterfaceId,
         now: Millis,
     ) {
@@ -88,7 +88,7 @@ impl Engine {
         }
         // A proof of another hash with the same start is forged, which
         // needs no signature check to tell.
-        let forged = proof.packet_hash() != reverse.hash();
+        let forged = proof.claims_other_than(&reverse.hash());
         if !forged && !self.verification_allowed(arrival, now) {
             return;
         }
