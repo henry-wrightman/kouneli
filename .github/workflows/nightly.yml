@@ -84,6 +84,20 @@ jobs:
       - name: Run the simulator tests, including long ones marked #[ignore]
         run: cargo test -p ami-sim --release --locked -- --include-ignored
 
+  interop:
+    name: Interop with the reference
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - name: Install the pinned reference by hash and run the interop tests
+        run: |
+          python="$(sh interop/setup.sh python3.12)"
+          AMI_INTEROP_PYTHON="$python" cargo test -p amid --test interop --test interop_frames --locked -- --ignored
+
   advisories:
     name: Advisories and full checks
     runs-on: ubuntu-24.04
@@ -101,7 +115,7 @@ jobs:
 
   heartbeat:
     name: Heartbeat
-    needs: [heartbeat-start, mutants, fuzz, simulation, advisories]
+    needs: [heartbeat-start, mutants, fuzz, simulation, interop, advisories]
     if: always() && github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -109,7 +123,7 @@ jobs:
       - name: Report to the outside monitor
         env:
           HEARTBEAT_URL: ${{ secrets.HEARTBEAT_URL }}
-          ALL_PASSED: ${{ needs.heartbeat-start.result == 'success' && needs.mutants.result == 'success' && needs.fuzz.result == 'success' && needs.simulation.result == 'success' && needs.advisories.result == 'success' }}
+          ALL_PASSED: ${{ needs.heartbeat-start.result == 'success' && needs.mutants.result == 'success' && needs.fuzz.result == 'success' && needs.simulation.result == 'success' && needs.interop.result == 'success' && needs.advisories.result == 'success' }}
         run: |
           if [ -z "$HEARTBEAT_URL" ]; then
             echo "::error::HEARTBEAT_URL is not set, so nothing outside GitHub notices if this schedule stops."

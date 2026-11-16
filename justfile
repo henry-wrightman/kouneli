@@ -46,6 +46,14 @@ deny-full:
 fixtures *args:
     cargo xtask check-fixtures {{args}}
 
+# Interop tests against the pinned reference Reticulum (ADR 0004, D49).
+# Installs it by hash into target/interop/venv first. Pass the Python to use.
+interop python="python3.12":
+    #!/bin/sh
+    set -eu
+    python="$(sh interop/setup.sh {{python}})"
+    AMI_INTEROP_PYTHON="$python" cargo test -p amid --test interop --test interop_frames --locked -- --ignored
+
 # Format the code.
 fmt:
     cargo fmt --all
