@@ -127,6 +127,11 @@ pub struct Amid {
 
 impl Amid {
     pub fn start() -> Self {
+        Self::start_with(&[])
+    }
+
+    /// `amid` with `extra` flags after the usual ones.
+    pub fn start_with(extra: &[&str]) -> Self {
         let data = Dir::new("amid");
         let mut process = Running(
             Command::new(AMID)
@@ -139,6 +144,7 @@ impl Amid {
                     "--data",
                 ])
                 .arg(&data.0)
+                .args(extra)
                 .stderr(Stdio::piped())
                 .spawn()
                 .unwrap(),

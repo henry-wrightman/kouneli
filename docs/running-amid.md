@@ -3,7 +3,7 @@
 `amid run` starts a node. Its settings are flags (decision register D34):
 
 ```
-amid run --data DIR [--listen ADDR]... [--connect ADDR]... [--udp BIND,BROADCAST]... [--aspect NAME]... [--transport]
+amid run --data DIR [--listen ADDR]... [--connect ADDR]... [--udp BIND,BROADCAST]... [--aspect NAME]... [--transport] [--prove-deliveries]
 ```
 
 ## The data directory
@@ -13,6 +13,14 @@ amid run --data DIR [--listen ADDR]... [--connect ADDR]... [--udp BIND,BROADCAST
 - The directory must belong to the user `amid` runs as, and nobody else may write to it. Otherwise `amid` refuses to start.
 - The keys file has mode 0600. `amid` refuses to start if anyone else can read or write it, or if it is a symlink.
 - Back the file up if the node's identity must survive the machine. There is no command that exports it.
+
+## Proving deliveries
+
+`--prove-deliveries` makes the node sign a delivery proof for each single packet it hands to a stream, and send it back to the sender (D47, D52). It's off by default: each proof costs the node a signature and about 83 bytes back, which matters on LoRa.
+
+- **Proof form:** proofs are implicit, the signature alone, as the reference sends them.
+- **Reading proofs:** whether or not the flag is set, the node reads proofs of the single packets it sent, in either form. `status` counts them as `deliveries_proven`: single packets this node sent whose delivery proofs verified. It shows this line whether or not the node relays.
+- **Applications:** nothing exposes deliveries to them yet (the §12 proposal is deferred).
 
 ## Relaying for others
 

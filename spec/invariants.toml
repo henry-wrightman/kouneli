@@ -167,6 +167,8 @@ tests = [
     "amid::interop::compat_1_a_message_on_amis_link_reaches_the_reference",
     "amid::interop::compat_1_a_message_on_the_references_link_reaches_an_ami_stream",
     "amid::interop::compat_1_a_link_the_reference_closes_is_closed_at_ami_and_sends_go_on",
+    "amid::interop::compat_1_ami_counts_the_references_implicit_proof_of_its_packet",
+    "amid::interop::compat_1_the_reference_takes_amis_implicit_proof",
     "amid::interop_frames::compat_1_the_frames_have_the_sizes_adr_0004_records",
     "amid::interop_frames::compat_1_each_side_takes_the_others_link_acknowledgements",
 ]

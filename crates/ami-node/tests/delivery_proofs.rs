@@ -9,7 +9,7 @@
 mod common;
 
 use ami_core::Inbound;
-use ami_link::DeliveryProof;
+use ami_link::{DeliveryProof, ProofPacket};
 use ami_node::{Engine, PROOF_WAIT, RECEIPTS_MAX};
 use ami_route::Millis;
 use ami_types::limits::MTU;
@@ -88,9 +88,12 @@ fn a_proven_delivery_is_counted() {
     let (mut a, mut b, to, _stream) = pair(true);
     let (sent, proof) = sent_and_proven(&mut a, &mut b, &to);
     assert_eq!(a.receipts_waiting(), 1);
-    let read = DeliveryProof::from_packet(&Packet::parse(&proof, MTU).unwrap()).unwrap();
+    let carried = Packet::parse(&proof, MTU).unwrap();
+    assert_eq!(carried.payload.len(), 64, "implicit (D52)");
+    let read = ProofPacket::from_packet(&carried).unwrap();
     let packet = Packet::parse(&sent, MTU).unwrap();
-    assert_eq!(read.packet_hash(), ami_wire::packet_hash(&packet));
+    let hash = ami_wire::packet_hash(&packet);
+    assert_eq!(read.verify(&keys(10).public(), &hash), Ok(()));
     a.receive(LINK, &proof, NOW);
     assert_eq!((a.deliveries_proven(), a.receipts_waiting()), (1, 0));
     // A second copy proves nothing more.
@@ -184,7 +187,7 @@ fn a_proof_by_another_identity_is_refused_and_the_real_one_still_counts() {
     let (mut a, mut b, to, _stream) = pair(true);
     let (sent, proof) = sent_and_proven(&mut a, &mut b, &to);
     let packet = Packet::parse(&sent, MTU).unwrap();
-    let forged = DeliveryProof::for_packet(&keys(99), &packet).packet_bytes();
+    let forged = ProofPacket::implicit(&keys(99), &packet).packet_bytes();
     let score = a.interface_score(LINK, NOW).unwrap();
     a.receive(LINK, &forged, NOW);
     assert_eq!((a.deliveries_proven(), a.receipts_waiting()), (0, 1));
@@ -206,7 +209,7 @@ fn proofs_of_packets_never_sent_cost_nothing() {
     let (_, proof) = sent_and_proven(&mut a, &mut b, &to);
     for n in 0_u32..200 {
         let payload = n.to_le_bytes();
-        let stranger = DeliveryProof::for_packet(&keys(10), &unsent(to, &payload));
+        let stranger = ProofPacket::implicit(&keys(10), &unsent(to, &payload));
         a.receive(LINK, &stranger.packet_bytes(), NOW);
     }
     a.receive(LINK, &proof, NOW);
@@ -218,7 +221,7 @@ fn proofs_of_an_awaited_packet_spend_the_signature_budget() {
     let (mut a, mut b, to, _stream) = pair(true);
     let (sent, proof) = sent_and_proven(&mut a, &mut b, &to);
     let packet = Packet::parse(&sent, MTU).unwrap();
-    let forged = DeliveryProof::for_packet(&keys(99), &packet).packet_bytes();
+    let forged = ProofPacket::implicit(&keys(99), &packet).packet_bytes();
     for _ in 0..50 {
         a.receive(LINK, &forged, NOW);
     }
@@ -265,5 +268,37 @@ fn res_1_receipts_waiting_stay_within_their_limit_and_the_oldest_goes() {
     deliver(&mut a, &first, now);
     assert_eq!(a.deliveries_proven(), 0, "the oldest was forgotten");
     deliver(&mut a, &second, now);
+    assert_eq!(a.deliveries_proven(), 1);
+}
+
+#[test]
+fn an_explicit_proof_claiming_another_hash_spends_no_budget_at_the_sender() {
+    // It is forged, which needs no signature check to tell (D52), so a
+    // flood of them leaves the budget for the real proof, as at a relay.
+    let (mut a, mut b, to, _stream) = pair(true);
+    let (sent, proof) = sent_and_proven(&mut a, &mut b, &to);
+    let packet = Packet::parse(&sent, MTU).unwrap();
+    let explicit = ProofPacket::explicit(&DeliveryProof::for_packet(&keys(10), &packet));
+    let mut forged = explicit.packet_bytes();
+    // The claimed hash follows the header (2 bytes), destination (16) and
+    // context (1); change its last byte.
+    forged[2 + 16 + 1 + 31] ^= 1;
+    let score = a.interface_score(LINK, NOW).unwrap();
+    for _ in 0..50 {
+        a.receive(LINK, &forged, NOW);
+    }
+    assert!(a.interface_score(LINK, NOW).unwrap() < score);
+    assert_eq!(a.deliveries_proven(), 0);
+    a.receive(LINK, &proof, NOW);
+    assert_eq!(a.deliveries_proven(), 1, "the budget was left for it");
+}
+
+#[test]
+fn an_explicit_proof_of_the_right_hash_is_counted() {
+    let (mut a, mut b, to, _stream) = pair(true);
+    let (sent, _) = sent_and_proven(&mut a, &mut b, &to);
+    let packet = Packet::parse(&sent, MTU).unwrap();
+    let explicit = ProofPacket::explicit(&DeliveryProof::for_packet(&keys(10), &packet));
+    a.receive(LINK, &explicit.packet_bytes(), NOW);
     assert_eq!(a.deliveries_proven(), 1);
 }

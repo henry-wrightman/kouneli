@@ -148,7 +148,9 @@ The rig (decision register D49) ran the pinned reference against `amid` on 127.0
   - The HKDF use and token layout therefore match. *Confirmed*
 - **Delivery proofs (D47).** *Corrected*
   - The reference proves a single packet with an implicit proof: the 64-byte signature alone, to the packet's hash cut to 16 bytes, context 0.
-  - Ami sends and reads only explicit 96-byte proofs (D47), so it ignores the reference's. Whether the reference takes Ami's explicit proofs isn't observed yet.
+  - The signature is over the packet's full 32-byte hash. *Confirmed by verifying a captured proof*
+  - The reference takes implicit proofs. *Confirmed by an interop test.* It also took Ami's explicit 96-byte proofs. *Observed once, by running that test against the code before D52; not in the suite.*
+  - Ami used to read only explicit proofs, so it ignored the reference's. Since D52 it reads both and sends implicit ones.
 - **Links (§9, D23).** *Corrected*
   - The reference adds 3 signalling bytes to both its link request (67 bytes, seen as `20 40 00`) and its link proof (99 bytes, seen as `20 01 f4`). Read as a 3-bit field and a 21-bit MTU, they say 16,384 in the request and 500 in the proof. *Inferred*
   - The reference signs the link ID, its X25519 key, its Ed25519 key and the signalling bytes. *Confirmed by verifying a captured proof's signature against each candidate*

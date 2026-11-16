@@ -6,7 +6,7 @@
 #![cfg(test)]
 
 use ami_core::Inbound;
-use ami_link::DeliveryProof;
+use ami_link::{DeliveryProof, ProofPacket};
 use ami_node::Engine;
 use ami_route::{Millis, REVERSE_PER_INTERFACE, REVERSE_WAIT};
 use ami_types::limits::{MAX_HOPS, MTU};
@@ -130,7 +130,7 @@ fn a_relay_passes_a_proof_back_once() {
 fn a_forged_proof_at_a_relay_is_dropped_and_the_real_one_still_passes() {
     let (mut line, to, _stream) = line_of_three();
     let (sent, proof) = sent_and_proven(&mut line, &to);
-    let forged = DeliveryProof::for_packet(&keys(99), &parse(&sent)).packet_bytes();
+    let forged = ProofPacket::implicit(&keys(99), &parse(&sent)).packet_bytes();
     let score = line[1].interface_score(ON, LATER).unwrap();
     // No announce came on BACK, so it has no score until something counts.
     let back_score = line[1].interface_score(BACK, LATER);
@@ -154,7 +154,7 @@ fn proofs_a_relay_has_no_entry_for_cost_nothing() {
     let (_, proof) = sent_and_proven(&mut line, &to);
     for n in 0_u32..200 {
         let bytes = through(to, None, 0, &n.to_le_bytes());
-        let stranger = DeliveryProof::for_packet(&keys(3), &parse(&bytes));
+        let stranger = ProofPacket::implicit(&keys(3), &parse(&bytes));
         line[1].receive(ON, &stranger.packet_bytes(), LATER);
     }
     assert!(take(&mut line[1], BACK, LATER).is_empty());
@@ -166,7 +166,7 @@ fn proofs_a_relay_has_no_entry_for_cost_nothing() {
 fn proofs_a_relay_awaits_spend_the_signature_budget() {
     let (mut line, to, _stream) = line_of_three();
     let (sent, proof) = sent_and_proven(&mut line, &to);
-    let forged = DeliveryProof::for_packet(&keys(99), &parse(&sent)).packet_bytes();
+    let forged = ProofPacket::implicit(&keys(99), &parse(&sent)).packet_bytes();
     for _ in 0..50 {
         line[1].receive(ON, &forged, LATER);
     }
@@ -242,11 +242,13 @@ fn res_1_a_relays_reverse_table_holds_at_most_its_share_from_one_neighbour() {
 #[test]
 fn a_proof_of_another_hash_with_the_same_start_is_refused() {
     let (mut line, to, _stream) = line_of_three();
-    let (_, proof) = sent_and_proven(&mut line, &to);
-    let mut bytes = proof.clone();
-    // The proven hash follows the header (2 bytes), destination (16) and
-    // context (1). Its first 16 bytes are the destination, so change its
-    // last.
+    let (sent, proof) = sent_and_proven(&mut line, &to);
+    // An explicit proof (D52) by the destination itself, claiming a hash
+    // that differs from the packet's only after the first 16 bytes.
+    let explicit = ProofPacket::explicit(&DeliveryProof::for_packet(&keys(3), &parse(&sent)));
+    let mut bytes = explicit.packet_bytes();
+    // The claimed hash follows the header (2 bytes), destination (16) and
+    // context (1); change its last byte.
     bytes[2 + 16 + 1 + 31] ^= 1;
     assert_eq!(parse(&bytes).destination, parse(&proof).destination);
     let score = line[1].interface_score(ON, LATER).unwrap();
@@ -311,4 +313,20 @@ fn a_proof_with_no_room_back_waits_for_room() {
         of_kind(take(&mut line[1], BACK, now), PacketType::Proof).len(),
         1
     );
+}
+
+#[test]
+fn a_relay_passes_back_an_explicit_proof_too() {
+    // A reference node may be set to send explicit proofs (D52).
+    let (mut line, to, _stream) = line_of_three();
+    let (sent, proof) = sent_and_proven(&mut line, &to);
+    assert_eq!(parse(&proof).payload.len(), 64, "Ami proves implicitly");
+    let explicit =
+        ProofPacket::explicit(&DeliveryProof::for_packet(&keys(3), &parse(&sent))).packet_bytes();
+    line[1].receive(ON, &explicit, LATER);
+    let back = take(&mut line[1], BACK, LATER);
+    assert_eq!(back.len(), 1);
+    assert_eq!(parse(&back[0]).payload.len(), 96);
+    line[0].receive(ON, &back[0], LATER);
+    assert_eq!(line[0].deliveries_proven(), 1);
 }
