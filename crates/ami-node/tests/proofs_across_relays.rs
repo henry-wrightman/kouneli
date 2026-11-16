@@ -295,7 +295,10 @@ fn a_proof_with_no_room_back_waits_for_room() {
     }
     let now = at(6_000);
     let entries = line[1].reverse_entries();
-    line[1].receive(ON, &proof, now);
+    // More copies than the signature budget allows at once: none spends it.
+    for _ in 0..50 {
+        line[1].receive(ON, &proof, now);
+    }
     assert_eq!(line[1].reverse_entries(), entries, "kept for a later copy");
     let queued = take(&mut line[1], BACK, now);
     assert!(

@@ -81,7 +81,9 @@ impl Engine {
         let Some(hops) = packet.hops.checked_add(1).filter(|hops| *hops <= MAX_HOPS) else {
             return;
         };
-        if !self.interfaces.contains(&back) || !self.outbound.has_room(PROOF_CLASS, back) {
+        // Closing an interface forgets the entries across it, so `back` is
+        // open. With no room there, nothing is spent and the entry waits.
+        if !self.outbound.has_room(PROOF_CLASS, back) {
             return;
         }
         // A proof of another hash with the same start is forged, which

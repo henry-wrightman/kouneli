@@ -86,8 +86,10 @@ fn an_entry_lasts_as_long_as_the_sender_waits() {
 #[test]
 fn a_removed_entry_is_found_no_more() {
     let mut table = ReverseTable::default();
+    assert!(table.is_empty());
     table.record(hash(1), signer(), interface(1), interface(2), NOW);
     table.record(hash(2), signer(), interface(1), interface(2), NOW);
+    assert!(!table.is_empty());
     table.remove(&key(&hash(1)));
     assert!(table.find(&key(&hash(1)), interface(2), NOW).is_none());
     assert!(table.find(&key(&hash(2)), interface(2), NOW).is_some());
