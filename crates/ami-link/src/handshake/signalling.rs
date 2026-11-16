@@ -18,12 +18,8 @@ const LINK_MTU: u32 = 500;
 const MTU_BITS: u32 = 21;
 const MTU_MASK: u32 = (1 << MTU_BITS) - 1;
 
-/// Ami's own signalling: mode 1, MTU 500.
-pub(super) const OWN: [u8; SIGNALLING_LEN] = {
-    let value = (MODE << MTU_BITS) | LINK_MTU;
-    let [_, high, middle, low] = value.to_be_bytes();
-    [high, middle, low]
-};
+/// Ami's own signalling: mode 1 in the top 3 bits, then an MTU of 500.
+pub(super) const OWN: [u8; SIGNALLING_LEN] = [0x20, 0x01, 0xf4];
 
 /// A payload's body and its signalling, if any.
 type Split<'a> = (&'a [u8], Option<[u8; SIGNALLING_LEN]>);
@@ -80,7 +76,10 @@ mod tests {
 
     #[test]
     fn amis_signalling_is_mode_1_and_500_bytes() {
-        assert_eq!(OWN, [0x20, 0x01, 0xf4]);
+        let [high, middle, low] = OWN;
+        let value = u32::from_be_bytes([0, high, middle, low]);
+        assert_eq!((value >> 21, value & 0x1f_ffff), (1, 500));
+        assert!(split(&[0, high, middle, low], 1).is_ok());
     }
 
     #[test]
