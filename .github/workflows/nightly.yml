@@ -96,7 +96,7 @@ jobs:
       - name: Install the pinned reference by hash and run the interop tests
         run: |
           python="$(sh interop/setup.sh python3.12)"
-          AMI_INTEROP_PYTHON="$python" cargo test -p amid --test interop --test interop_frames --locked -- --ignored
+          AMI_INTEROP_PYTHON="$python" cargo test -p amid --test 'interop*' --locked -- --ignored
 
   advisories:
     name: Advisories and full checks
