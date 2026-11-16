@@ -2,10 +2,11 @@
 //! path asks every open interface for one. A request for one of the node's
 //! own destinations is answered with its latest announce on the interface it
 //! came in on, marked as a path response; a transport node answers for
-//! others it has a path to with its relayed copy of their announce. Asking is limited to once an
-//! interval per destination and answering to once a longer interval per
-//! destination and interface, and requests take at most a quarter of an
-//! interface's `control` queue, so they never crowd out link handshakes.
+//! others it has a path to with its relayed copy of their announce. Asking
+//! is limited to once an interval per destination and answering to once a
+//! longer interval per destination and interface, and requests take at most
+//! a quarter of an interface's `control` queue, so they never crowd out
+//! link handshakes.
 
 use ami_crypto::fill_random;
 use ami_route::Millis;
@@ -82,13 +83,16 @@ impl Engine {
     /// once a minute on each interface (D45). Routing queues the answer
     /// within the interface's announce budget, and answers only on a
     /// transport node, with a live path that doesn't lead back out the
-    /// interface the request came in on. Nothing is recorded unless it can
-    /// answer, so requests for destinations it has no path to fill nothing.
+    /// interface the request came in on. An answer is recorded only once it
+    /// is queued, so requests the node can't answer fill nothing.
     fn answer_for_other(&mut self, wanted: &Destination, interface: InterfaceId, now: Millis) {
-        if self.router.can_answer_path_request(wanted, interface, now)
-            && self.path_requests.answer_for_other(*wanted, interface, now)
+        if self
+            .path_requests
+            .may_answer_for_other(*wanted, interface, now)
+            && self.router.answer_path_request(wanted, interface, now)
         {
-            self.router.answer_path_request(wanted, interface, now);
+            self.path_requests
+                .answered_for_other(*wanted, interface, now);
         }
     }
 }

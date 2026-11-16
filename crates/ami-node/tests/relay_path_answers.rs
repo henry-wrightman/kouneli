@@ -78,8 +78,9 @@ fn a_sender_beyond_a_relay_asks_and_the_relay_answers() {
 fn the_relay_answers_for_a_destination_at_most_once_a_minute() {
     let (mut line, _, to) = heard_by_relay_only(true);
     line[1].receive(BACK, &request(to, 1), LATER);
-    line[1].receive(BACK, &request(to, 2), LATER);
     assert_eq!(answers(&take(&mut line[1], BACK, LATER)).len(), 1);
+    line[1].receive(BACK, &request(to, 2), LATER);
+    assert!(answers(&take(&mut line[1], BACK, LATER)).is_empty());
     let almost = Millis(
         LATER
             .saturating_add(PATH_ANSWER_INTERVAL)
@@ -121,4 +122,36 @@ fn requests_for_unknown_destinations_leave_room_for_real_ones() {
     }
     line[1].receive(BACK, &request(to, 1), LATER);
     assert_eq!(answers(&take(&mut line[1], BACK, LATER)).len(), 1);
+}
+
+#[test]
+fn an_answer_with_no_room_is_not_recorded() {
+    // Answers take at most a quarter of the relay queue. One refused for
+    // want of room goes out at the next request, not a minute later.
+    let (mut r, _) = node(2, true);
+    let room = ami_route::RouterConfig::default()
+        .announce_queue_max
+        .checked_div(4)
+        .unwrap();
+    let mut far = Vec::new();
+    for seed in 0..=room {
+        let (mut b, _) = node(u8::try_from(seed).unwrap().checked_add(10).unwrap(), false);
+        far.push(b.register(&aspect(), NOW));
+        for bytes in take(&mut b, BACK, NOW) {
+            r.receive(ON, &bytes, NOW);
+        }
+    }
+    take(&mut r, BACK, LATER);
+    for to in &far {
+        r.receive(BACK, &request(*to, 1), LATER);
+    }
+    let last = *far.last().unwrap();
+    let sent = answers(&take(&mut r, BACK, LATER));
+    assert_eq!(sent.len(), room);
+    assert!(!sent.iter().any(|(to, _)| *to == last));
+    r.receive(BACK, &request(last, 2), LATER);
+    assert_eq!(
+        answers(&take(&mut r, BACK, LATER)),
+        [(last, Some(transport_id(2)))]
+    );
 }

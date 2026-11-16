@@ -39,23 +39,28 @@ impl<K: Ord> Recent<K> {
         }
     }
 
-    /// Records `key` as used at `now`, unless it was used within the
-    /// interval or there is no room. Time running backwards counts as within
-    /// the interval.
-    fn mark(&mut self, key: K, now: Millis) -> bool {
+    /// Whether `key` may be used at `now`: not used within the interval,
+    /// and with room to record it. Time running backwards counts as within
+    /// the interval. Makes room by forgetting keys older than the interval.
+    fn allows(&mut self, key: &K, now: Millis) -> bool {
         let interval = self.interval;
         let recent = |at: &Millis| now < at.saturating_add(interval);
-        if self.at.get(&key).is_some_and(recent) {
+        if self.at.get(key).is_some_and(recent) {
             return false;
         }
         if self.at.len() >= PENDING_PATH_REQUESTS_MAX {
             self.at.retain(|_, at| recent(at));
-            if self.at.len() >= PENDING_PATH_REQUESTS_MAX {
-                return false;
-            }
         }
-        self.at.insert(key, now);
-        true
+        self.at.len() < PENDING_PATH_REQUESTS_MAX
+    }
+
+    /// Records `key` as used at `now` if [`Recent::allows`] it.
+    fn mark(&mut self, key: K, now: Millis) -> bool {
+        let allowed = self.allows(&key, now);
+        if allowed {
+            self.at.insert(key, now);
+        }
+        allowed
     }
 }
 
@@ -92,14 +97,25 @@ impl PathRequests {
         self.answered.mark((destination, interface), now)
     }
 
-    /// Whether a transport node is to answer a request for `destination`,
-    /// another node's, on `interface` at `now`; if so, it is recorded.
-    pub(crate) fn answer_for_other(
+    /// Whether a transport node may answer a request for `destination`,
+    /// another node's, on `interface` at `now`. Nothing is recorded until
+    /// [`PathRequests::answered_for_other`].
+    pub(crate) fn may_answer_for_other(
         &mut self,
         destination: Destination,
         interface: InterfaceId,
         now: Millis,
     ) -> bool {
-        self.relayed.mark((destination, interface), now)
+        self.relayed.allows(&(destination, interface), now)
+    }
+
+    /// Records an answer queued for `destination` on `interface` at `now`.
+    pub(crate) fn answered_for_other(
+        &mut self,
+        destination: Destination,
+        interface: InterfaceId,
+        now: Millis,
+    ) {
+        self.relayed.mark((destination, interface), now);
     }
 }

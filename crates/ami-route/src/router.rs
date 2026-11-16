@@ -151,7 +151,9 @@ impl Router {
     /// the open interfaces, if this node is a transport node and the copy
     /// stays within the hop limit (spec §8, decision register D21). The
     /// context byte is copied as received (*observe*). A shorter copy of the
-    /// current announce isn't rebroadcast, and nor is a path response, which
+    /// current announce moves the path but is neither kept nor rebroadcast:
+    /// its unsigned hop count is no one's to pass on, so answers keep the
+    /// copy rebroadcast. A path response is kept but not rebroadcast, as it
     /// answers one requester (D44, *observe*).
     fn relay(
         &mut self,
@@ -163,6 +165,9 @@ impl Router {
         let Some(transport_id) = self.config.transport else {
             return;
         };
+        if outcome == AnnounceOutcome::Shortened {
+            return;
+        }
         let Some(packet) = announce.relay(transport_id) else {
             return;
         };
@@ -174,11 +179,10 @@ impl Router {
             return;
         };
         let bytes: Arc<[u8]> = bytes.into();
-        let destination = announce.destination();
-        self.answers
-            .keep(destination, announce.random_hash(), &bytes, now);
-        if outcome != AnnounceOutcome::Shortened && announce.context() != CONTEXT_PATH_RESPONSE {
-            self.relays.enqueue(arrival, destination, &bytes, now);
+        let key = (announce.destination(), announce.random_hash());
+        self.answers.keep(key.0, key.1, &bytes, now);
+        if announce.context() != CONTEXT_PATH_RESPONSE {
+            self.relays.enqueue(arrival, key, &bytes, now);
         }
     }
 
@@ -186,8 +190,8 @@ impl Router {
     /// `interface`: the relayed copy of the announce its path came from,
     /// marked as a path response, within the interface's announce budget
     /// (D45). Only a transport node with a live path that doesn't leave by
-    /// `interface` answers. Returns whether an answer, or a relay for
-    /// `destination` that serves as one, is queued there.
+    /// `interface` answers. Returns whether an answer, or a relay of the
+    /// same announce that serves as one, is queued there.
     pub fn answer_path_request(
         &mut self,
         destination: &Destination,
@@ -200,27 +204,10 @@ impl Router {
         if path.interface == interface {
             return false;
         }
+        let key = (*destination, path.random_hash);
         self.answers
             .response(destination, path.random_hash)
-            .is_some_and(|bytes| self.relays.enqueue_on(interface, *destination, &bytes, now))
-    }
-
-    /// Whether [`Router::answer_path_request`] would have an answer for
-    /// `destination` on `interface` at `now`, without queuing it.
-    #[must_use]
-    pub fn can_answer_path_request(
-        &self,
-        destination: &Destination,
-        interface: InterfaceId,
-        now: Millis,
-    ) -> bool {
-        self.path(destination, now).is_some_and(|path| {
-            path.interface != interface
-                && self
-                    .answers
-                    .response(destination, path.random_hash)
-                    .is_some()
-        })
+            .is_some_and(|bytes| self.relays.enqueue_on(interface, key, &bytes, now))
     }
 
     /// The path to `destination`, unless there is none or it has expired at
