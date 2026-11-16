@@ -146,9 +146,10 @@ fn on_link(frames: &[(bool, Vec<u8>)], from_reference: bool, flags: u8, context:
 #[ignore = "needs the reference: AMI_INTEROP_PYTHON=$(interop/setup.sh)"]
 fn compat_1_each_side_takes_the_others_link_acknowledgements() {
     // A message each way, each acknowledged with a 96-byte proof on the
-    // link: the packet's hash and a signature (D24). Ami waits at least half
-    // a second before resending (D24), so after two seconds one copy of each
-    // means the acknowledgement was taken.
+    // link: the packet's hash and a signature (D24). The reference reports
+    // when it took Ami's acknowledgement. Ami waits at least half a second
+    // before resending (D24), so one copy of its message after two seconds
+    // means it took the reference's.
     let amid = Amid::start();
     let capture_dir = Dir::new("capture-acks");
     let capture = capture_dir.0.join("frames.jsonl");
@@ -163,6 +164,10 @@ fn compat_1_each_side_takes_the_others_link_acknowledgements() {
     reference.link_to(&amid);
     assert!(reference.wait("link_established").is_some());
     reference.channel_send(1, &[0, 4, b'x']);
+    assert!(
+        reference.wait("channel_delivered").is_some(),
+        "the reference didn't take Ami's acknowledgement"
+    );
     std::thread::sleep(Duration::from_secs(2));
     let seen = frames(&capture);
     const LINK_DATA: u8 = 0x0c;

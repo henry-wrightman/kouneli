@@ -3,15 +3,17 @@
 Ami's own code, standard library only. It listens on one address, connects
 each accepted client to the target, passes bytes through unchanged, and
 writes each complete frame it sees as a JSON line: the direction ("a2b" from
-the client to the target, "b2a" back), the time in seconds, and the frame's
-bytes in hex, with the
+the client to the target, "b2a" back), the time in seconds it reached the
+proxy (before any delay), and the frame's bytes in hex, with the
 framing removed (flag 0x7E, escape 0x7D, escaped bytes XOR 0x20; decision
 register D27).
 
 Usage: frame_proxy.py LISTEN_PORT TARGET_PORT CAPTURE_FILE [DELAY_SECONDS]
 
 With a delay, every chunk is held that long before it is passed on, in each
-direction, so a link's round trip grows by twice the delay.
+direction, so a link's round trip grows by twice the delay. The proxy is for
+observing on 127.0.0.1, so its delay queue isn't bounded, and when either
+side closes, chunks still waiting are dropped.
 """
 
 import json

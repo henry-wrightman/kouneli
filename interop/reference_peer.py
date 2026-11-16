@@ -115,7 +115,6 @@ def out_destination(command):
 
 def on_link(link, side):
     LINKS.append(link)
-    emit("link_established", side=side, link=link.link_id.hex())
     link.set_packet_callback(
         lambda data, packet: emit("link_packet", link=link.link_id.hex(), data=data.hex())
     )
@@ -124,6 +123,8 @@ def on_link(link, side):
     channel.register_message_type(RawType1)
     channel.register_message_type(RawType2)
     channel.add_message_handler(lambda message: on_channel_message(link, message))
+    # Last, so a test that acts on it finds the channel ready.
+    emit("link_established", side=side, link=link.link_id.hex())
 
 
 def send(command):
@@ -165,6 +166,11 @@ def handle(command, inbound):
         message = kinds[command["msgtype"]](bytes.fromhex(command["data"]))
         envelope = LINKS[-1].get_channel().send(message)
         emit("channel_sent", sequence=getattr(envelope, "sequence", None))
+        # The receipt of the packet that carried it, if the envelope exposes
+        # one, says when Ami's acknowledgement was taken.
+        receipt = getattr(getattr(envelope, "packet", None), "receipt", None)
+        if receipt is not None:
+            receipt.set_delivery_callback(lambda r: emit("channel_delivered"))
     elif kind == "quit":
         emit("bye")
         os._exit(0)

@@ -157,14 +157,14 @@ The rig (decision register D49) ran the pinned reference against `amid` on 127.0
 - **Messages on links (D24).**
   - The reference's channel reads Ami's envelope: a 2-byte message type, a 2-byte sequence number and a 2-byte length, sealed in context `0x0E`. It takes Ami's types 1 and 2 as user message types, and hands over Ami's frame (D26) unchanged. Ami reads the reference's envelope the same way. *Confirmed both ways*
   - Each side acknowledges a message with a 96-byte proof on the link, context 0: the packet's hash, then a signature. Each side takes the other's acknowledgement, so neither resends. *Confirmed*
-- **Keepalives and closing (D25).** *Corrected*
-  - **Keepalive form.** The reference's keepalive is one byte in the clear, context `0xFA`: `0xFF` to ask. The answer, `0xFE`, wasn't seen, because Ami doesn't answer. Ami's own keepalives are sealed and counted.
-  - **Keepalive timing.** The initiator asks after about 205 times the link's round trip (360 / 1.75), at least 5 seconds; presumably at most 360. *Inferred from 5 seconds at about 1 ms, 14.1 seconds at 69 ms, and none within 95 seconds at 1 and 3 seconds*
+- **Keepalives and closing (D25).** D25's guess about the keepalive's form is confirmed. The close timing is new.
+  - **Keepalive form.** The reference's keepalive is one byte in the clear, context `0xFA`: `0xFF` to ask. *Confirmed*. The answer is presumably `0xFE`. *Inferred*: it was never seen, because Ami doesn't answer. Ami's own keepalives are sealed and counted.
+  - **Keepalive timing.** The initiator asks after about 205 times the link's round trip (360 / 1.75), at least 5 seconds; presumably at most 360. *Inferred from 5 seconds at about 1 ms, 14.1 seconds at 69 ms, and none within 95 seconds at 1 and 3 seconds*. The slower round trips came from `frame_proxy.py`'s delay: 0.025, 0.5 and 1.5 seconds each way.
   - **When it closes.** Unanswered, it asks again one interval later. About 5 seconds after that, it closes the link with a sealed close packet, context `0xFC`, 80 bytes. A reference responder closes a link it hears nothing on after about as long, so Ami's 6-minute keepalives (D25) never keep one open. *Observed: 15 seconds on 127.0.0.1, 34 at 69 ms*
   - **Ami's side.** Ami takes the reference's close packet. Its next send goes as a single packet and opens a new link, so nothing is lost. D51 records why Ami doesn't adopt these keepalives.
 - **On connecting,** the reference sends a plain packet with a 176-byte payload to `rnstransport.tunnel.synthesize`. Ami ignores it. *Observed*
 
-The `interop_frames` test checks these sizes on every run.
+The `interop_frames` tests check the frame sizes on every run: announces, single packets and their proofs, link requests and proofs, the tunnel packet, and link acknowledgements. The keepalive and close sizes rest on captures, not tests.
 - **Still to observe:**
   - a transport node's relaying and its answers for others;
   - UDP;

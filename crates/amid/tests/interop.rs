@@ -165,6 +165,7 @@ fn compat_1_a_message_on_the_references_link_reaches_an_ami_stream() {
     reference.channel_send(1, &link_message(1, b"vote"));
     let got = wait_for(&messages, |_| true).expect("nothing reached the stream");
     assert_eq!(got, r#"Consensus text "vote""#);
+    assert!(reference.wait("channel_delivered").is_some());
 }
 
 #[test]
@@ -179,12 +180,21 @@ fn compat_1_a_link_the_reference_closes_is_closed_at_ami_and_sends_go_on() {
     reference.command(r#"{"cmd": "announce"}"#);
     assert!(amid.send_when_known(&reference.destination, "opens the link"));
     assert!(reference.wait("link_established").is_some());
+    assert!(
+        amid.status().lines().any(|line| line == "links 1"),
+        "{}",
+        amid.status()
+    );
     let closed = wait_within(&reference.events, Duration::from_secs(60), |line| {
         line.contains("\"event\": \"link_closed\"")
     });
     assert!(closed.is_some(), "the reference kept the link");
     std::thread::sleep(Duration::from_secs(1));
-    assert!(amid.status().contains("links 0"), "{}", amid.status());
+    assert!(
+        amid.status().lines().any(|line| line == "links 0"),
+        "{}",
+        amid.status()
+    );
     assert!(amid.send(&reference.destination, "after").status.success());
     let got = reference.wait("packet").expect("the send after was lost");
     assert_eq!(field(&got, "data"), hex(b"\x04after"));
