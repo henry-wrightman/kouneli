@@ -256,7 +256,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Key separation.** Kizuna must not sign 32-byte digests with an Ami identity key: its own keys are separate.
 - **Not yet:**
   - **Ratchets (D19).** A destination that requires them won't accept these packets.
-  - **Proof packets.** How a proof is addressed on the wire comes with `ami-core`.
+  - **Proof packets.** How a proof is addressed on the wire: D47.
 - **Revisit when:** the interop rig decrypts a reference-sealed packet and checks a reference proof.
 
 ### D23. The link handshake
@@ -771,6 +771,22 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Answers to the original tag.** The answer is the relay's copy of the announce, not tied to the request's tag. A requester can't tell which of its requests was answered; it only gets a path.
   - **Interop.** The reference's transport nodes may pass requests on differently, for example only on some interface modes, with a different wait, or by keeping the original requester's transport ID (*observe*).
 - **Revisit when:** the interop rig shows how the reference passes requests on, RNode needs an airtime share for them, or field data shows waits are too short for multi-hop answers.
+
+### D47. Delivery proofs between neighbours
+
+- **Choice:**
+  - **Plumbing before the API.** Proofs go on the wire, and senders check and count them, but no application can see them yet: `SendReceipt` still means "accepted". Exposing deliveries is a §12 change for the human and Kizuna to approve, proposed separately. Kizuna confirms delivery end to end itself (D31), so nothing waits on it.
+  - **A node proves deliveries only if set to.** `Engine::set_prove_deliveries`, off by default: each proof costs the receiver a signature and a packet back, about 115 bytes, and nothing reads them yet. Set, the node signs a proof (D22) for each single packet that it hands to a stream, once, since duplicates are dropped before they open. A message for a destination with no stream gets none. A stream that is full may still drop the message under the §12 rule after it was proven. The proof goes back on the interface the packet came in on.
+  - **In `bulk`, whatever the message's class.** The class byte is sealed by the sender, who can choose any, so a proof in the message's class would let anyone fill the receiver's `control` queue with proofs and crowd out its link handshakes. Proofs queue in `bulk`, like packets forwarded for others (D39). With no room there, nothing is signed; the message is delivered either way.
+  - **Neighbours only, for now.** Relays don't carry proofs back yet, so a node proves only packets that arrived with no hops, and a sender awaits proofs only of packets sent straight to the destination, not through a relay.
+  - **Proof packets (*observe*).** A proof packet goes to a single destination that is the proven packet's hash cut to 16 bytes, with no transport ID and context 0, carrying the 96-byte proof. `ami-link` reads one only if its destination matches the hash it claims. The reference may send implicit proofs, the signature alone, and may address them differently; the interop rig will tell.
+  - **Senders keep what they await.** Each single packet a node sends is recorded with its hash and the identity it was sealed for, keyed by where its proof will be addressed: at most 1,024, for 60 seconds each (*provisional*). Expired entries go at each send, and when full the oldest goes, so a node's own sends never block on it. Links don't use this: their messages have acknowledgements (D24).
+  - **Checks before signatures.** A proof costs nothing unless it is addressed to a packet the node still awaits. Then it spends the interface's inbound budget (D30) and a signature check from the node-wide budget announces use (spec §8) before it is verified against the identity sealed for. A proof that doesn't verify leaves the packet awaited, so a forged proof can't cancel the real one, and lowers the interface's score as a failed announce does (spec §8). A proven packet is forgotten, so a second copy proves nothing more.
+- **What it doesn't do:**
+  - **Across relays.** A relay doesn't pass proofs back yet; that needs a reverse table of the packets it forwarded (D39), and is the next change.
+  - **Tell applications.** Only `Engine::deliveries_proven` and `Engine::receipts_waiting` count them.
+  - **Proofs over links,** which have their own acknowledgements.
+- **Revisit when:** §12 gains a delivery handle on `SendReceipt`, the interop rig shows the reference's proof packets, or relays carry proofs back.
 
 ## Deferred past the MVP
 

@@ -2,6 +2,7 @@
 //! started to the destination, or else as a single packet, which also starts
 //! a link to it, through relays if it is beyond a hop.
 
+use ami_crypto::SHA256_LEN;
 use ami_link::{LinkPacket, seal_single};
 use ami_route::Millis;
 use ami_types::TRUNCATED_HASH_LEN;
@@ -9,6 +10,7 @@ use ami_types::limits::MTU;
 use ami_types::{Destination, InterfaceId, Priority, SendError, SendReceipt};
 use ami_wire::{
     DestinationType, Flags, IdentityPublic, Packet, PacketType, Propagation, TransportId,
+    packet_hash,
 };
 
 use super::{Engine, SINGLE_PAYLOAD_MAX, micros};
@@ -69,7 +71,11 @@ impl Engine {
             return Ok(SendReceipt::accepted());
         }
         let identity = self.router.identity(to).ok_or(SendError::NoPath)?;
-        self.send_single(to, &identity, next_hop, class, payload, interface)?;
+        let hash = self.send_single(to, &identity, next_hop, class, payload, interface)?;
+        // Relays don't carry proofs back yet, so only a neighbour's can come.
+        if next_hop.is_none() {
+            self.receipts.expect(hash, identity, now);
+        }
         if self.open_links && !self.links.has_link_to(to) {
             self.start_link(to, &identity, route, now);
         }
@@ -150,7 +156,7 @@ impl Engine {
         class: Priority,
         payload: &[u8],
         interface: InterfaceId,
-    ) -> Result<(), SendError> {
+    ) -> Result<[u8; SHA256_LEN], SendError> {
         let mut plaintext = Vec::with_capacity(payload.len().saturating_add(1));
         plaintext.push(class.rank());
         plaintext.extend_from_slice(payload);
@@ -176,10 +182,11 @@ impl Engine {
             payload: sealed.as_bytes(),
         };
         let bytes = packet.encode(MTU).map_err(|_| SendError::NotPermitted)?;
+        let hash = packet_hash(&packet);
         if !self.outbound.push(class, (interface, bytes)) {
             return Err(SendError::QueueFull { class });
         }
-        Ok(())
+        Ok(hash)
     }
 
     /// Queues a link's packet in `class`. Returns false if it was dropped;

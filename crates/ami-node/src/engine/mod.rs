@@ -6,6 +6,7 @@
 mod announce;
 mod forward;
 mod path;
+mod proofs;
 mod receive;
 mod relay_link;
 mod send;
@@ -23,6 +24,7 @@ use crate::links::Links;
 use crate::outbound::Outbound;
 use crate::path_requests::PathRequests;
 use crate::path_waits::PathWaits;
+use crate::receipts::Receipts;
 use crate::relay_links::RelayLinks;
 use crate::seen::SeenPackets;
 
@@ -65,6 +67,8 @@ pub struct Engine {
     relay_links: RelayLinks,
     path_requests: PathRequests,
     path_waits: PathWaits,
+    receipts: Receipts,
+    prove_deliveries: bool,
     /// When a driver last asked for frames (D39).
     flushed_at: Millis,
 }
@@ -101,6 +105,8 @@ impl Engine {
             relay_links: RelayLinks::default(),
             path_requests: PathRequests::new(),
             path_waits: PathWaits::default(),
+            receipts: Receipts::default(),
+            prove_deliveries: false,
             flushed_at: Millis(0),
         })
     }
@@ -305,6 +311,25 @@ impl Engine {
     /// (spec §8).
     pub fn interface_score(&mut self, interface: InterfaceId, now: Millis) -> Option<u32> {
         self.router.interface_score(interface, now)
+    }
+
+    /// Whether the node sends a delivery proof for each single packet it
+    /// delivers (D47). Off by default: each proof costs a signature and a
+    /// packet back, and no application can see them yet.
+    pub fn set_prove_deliveries(&mut self, prove: bool) {
+        self.prove_deliveries = prove;
+    }
+
+    /// Single packets this node sent whose delivery proofs it awaits (D47).
+    #[must_use]
+    pub fn receipts_waiting(&self) -> usize {
+        self.receipts.len()
+    }
+
+    /// Single packets this node sent whose delivery has been proven (D47).
+    #[must_use]
+    pub const fn deliveries_proven(&self) -> u64 {
+        self.receipts.proven()
     }
 
     /// Destinations a transport node has passed on path requests for and
