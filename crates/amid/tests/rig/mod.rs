@@ -1,0 +1,260 @@
+//! Shared helpers for the interop tests (decision register D49): `amid` and
+//! the pinned reference, each as a separate process on 127.0.0.1, killed and
+//! cleaned up when dropped.
+
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Output, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{Receiver, sync_channel};
+use std::time::{Duration, Instant};
+
+pub const AMID: &str = env!("CARGO_BIN_EXE_amid");
+pub const NEEDS: &str = "needs the reference: AMI_INTEROP_PYTHON=$(interop/setup.sh)";
+/// Ami's aspect, which the reference addresses as app `kizuna`, aspect `zone`.
+pub const ASPECT: &str = "kizuna.zone";
+/// Long enough for either side to start, connect and announce.
+pub const WAIT: Duration = Duration::from_secs(15);
+
+pub static NEXT: AtomicU32 = AtomicU32::new(0);
+
+/// A fresh directory with mode 0700, removed when dropped.
+pub struct Dir(pub PathBuf);
+
+impl Dir {
+    pub fn new(name: &str) -> Self {
+        // Tests run in parallel in one process, so each directory is numbered.
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("ami-iop-{}-{n}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir(&path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A process, killed and reaped when dropped, even when a test fails.
+pub struct Running(pub Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// The lines `from` writes, as they come.
+pub fn lines(from: impl Read + Send + 'static) -> Receiver<String> {
+    let (send, received) = sync_channel(256);
+    std::thread::spawn(move || {
+        for line in BufReader::new(from).lines().map_while(Result::ok) {
+            if send.send(line).is_err() {
+                return;
+            }
+        }
+    });
+    received
+}
+
+/// The first line from `lines` within [`WAIT`] that `wanted` accepts.
+pub fn wait_for(lines: &Receiver<String>, mut wanted: impl FnMut(&str) -> bool) -> Option<String> {
+    let until = deadline();
+    while let Some(left) = until.checked_duration_since(Instant::now()) {
+        match lines.recv_timeout(left) {
+            Ok(line) if wanted(&line) => return Some(line),
+            Ok(_) => {}
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
+/// The string value of `name` in a flat JSON event line.
+pub fn field(line: &str, name: &str) -> String {
+    let key = format!("\"{name}\": \"");
+    let (_, rest) = line.split_once(&key).unwrap();
+    rest.split_once('"').unwrap().0.to_owned()
+}
+
+/// When a wait starting now gives up.
+pub fn deadline() -> Instant {
+    Instant::now().checked_add(WAIT).unwrap()
+}
+
+/// A file in `interop/`.
+pub fn interop(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../interop")
+        .join(name)
+}
+
+pub fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// An `amid` daemon listening on 127.0.0.1, with [`ASPECT`] registered.
+pub struct Amid {
+    // Fields drop in order: the process stops before its directory goes.
+    _process: Running,
+    /// Kept so the daemon never writes into a closed pipe.
+    _said: Receiver<String>,
+    pub data: Dir,
+    pub destination: String,
+    pub port: u16,
+}
+
+impl Amid {
+    pub fn start() -> Self {
+        let data = Dir::new("amid");
+        let mut process = Running(
+            Command::new(AMID)
+                .args([
+                    "run",
+                    "--listen",
+                    "127.0.0.1:0",
+                    "--aspect",
+                    ASPECT,
+                    "--data",
+                ])
+                .arg(&data.0)
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let said = lines(process.0.stderr.take().unwrap());
+        let mut destination = String::new();
+        let mut port = 0;
+        let ready = wait_for(&said, |line| {
+            if let Some(rest) = line.strip_prefix("amid: kizuna.zone is Destination(") {
+                destination = rest.trim_end_matches(')').to_owned();
+            }
+            if let Some(address) = line.strip_prefix("amid: listening on 127.0.0.1:") {
+                port = address.parse().unwrap();
+            }
+            line.starts_with("amid: running as")
+        });
+        assert!(ready.is_some() && port != 0, "amid didn't start");
+        Self {
+            _process: process,
+            _said: said,
+            data,
+            destination,
+            port,
+        }
+    }
+
+    pub fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(AMID);
+        command
+            .arg(args[0])
+            .arg("--data")
+            .arg(&self.data.0)
+            .args(&args[1..]);
+        command
+    }
+
+    pub fn send(&self, to: &str, text: &str) -> Output {
+        self.command(&["send", "--to", to, "--class", "bulk", text])
+            .output()
+            .unwrap()
+    }
+
+    /// Sends until a path is known, as an application would after `NoPath`.
+    pub fn send_when_known(&self, to: &str, text: &str) -> bool {
+        let until = deadline();
+        while Instant::now() < until {
+            if self.send(to, text).status.success() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        false
+    }
+
+    pub fn subscribe(&self) -> (Running, Receiver<String>) {
+        let mut process = Running(
+            self.command(&["subscribe", "--aspect", ASPECT])
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let said = lines(process.0.stdout.take().unwrap());
+        assert!(wait_for(&said, |line| line.starts_with("subscribed")).is_some());
+        (process, said)
+    }
+}
+
+/// The reference, as a TCP client of `amid`, with its own destination
+/// `kizuna.ref`, which proves every packet it receives.
+pub struct Reference {
+    _process: Running,
+    pub destination: String,
+    pub events: Receiver<String>,
+    stdin: ChildStdin,
+    _config: Dir,
+}
+
+impl Reference {
+    /// The reference, connecting to `port` on 127.0.0.1.
+    pub fn start(port: u16) -> Self {
+        let python = std::env::var_os("AMI_INTEROP_PYTHON").expect(NEEDS);
+        let script = interop("reference_peer.py");
+        let config = Dir::new("reference");
+        let mut process = Running(
+            Command::new(python)
+                .arg(script)
+                .arg(&config.0)
+                .args([&port.to_string(), "kizuna", "ref"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let events = lines(process.0.stdout.take().unwrap());
+        let ready = wait_for(&events, |line| line.contains("\"event\": \"ready\"")).unwrap();
+        Self {
+            destination: field(&ready, "destination"),
+            events,
+            stdin: process.0.stdin.take().unwrap(),
+            _config: config,
+            _process: process,
+        }
+    }
+
+    pub fn command(&mut self, json: &str) {
+        writeln!(self.stdin, "{json}").unwrap();
+        self.stdin.flush().unwrap();
+    }
+
+    pub fn wait(&self, event: &str) -> Option<String> {
+        let tag = format!("\"event\": \"{event}\"");
+        wait_for(&self.events, |line| line.contains(&tag))
+    }
+
+    /// Waits until the reference has heard `amid`'s announce.
+    pub fn hears(&self, amid: &Amid) {
+        let heard = wait_for(&self.events, |line| {
+            line.contains("\"event\": \"announce\"")
+                && field(line, "destination") == amid.destination
+        });
+        assert!(heard.is_some(), "the reference never took Ami's announce");
+    }
+
+    /// Sends `data` to `amid`'s destination as a single packet.
+    pub fn send_to(&mut self, amid: &Amid, data: &[u8]) {
+        let command = format!(
+            r#"{{"cmd": "send", "to": "{}", "app": "kizuna", "aspects": ["zone"], "data": "{}"}}"#,
+            amid.destination,
+            hex(data),
+        );
+        self.command(&command);
+    }
+}
