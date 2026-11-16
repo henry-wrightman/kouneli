@@ -88,9 +88,12 @@ impl Engine {
         let Some(&class) = Priority::ALL.get(usize::from(rank)) else {
             return;
         };
-        self.inboxes
-            .deliver(&packet.destination, None, class, payload);
-        self.prove_delivery(packet, class, interface);
+        if self
+            .inboxes
+            .deliver(&packet.destination, None, class, payload)
+        {
+            self.prove_delivery(packet, interface);
+        }
     }
 
     /// Answers a request for a link to one of the node's destinations,

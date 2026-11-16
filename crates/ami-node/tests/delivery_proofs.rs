@@ -1,31 +1,34 @@
 //! Delivery proofs for single packets between neighbours (spec §10, decision
 //! register D47): a node set to prove deliveries signs a proof for each
-//! single packet it delivers, and the sender checks it and counts the
-//! delivery.
+//! single packet from a neighbour that it hands to a stream, and the sender
+//! checks it and counts the delivery.
 
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
 
 mod common;
 
+use ami_core::Inbound;
 use ami_link::DeliveryProof;
 use ami_node::{Engine, PROOF_WAIT, RECEIPTS_MAX};
 use ami_route::Millis;
 use ami_types::limits::MTU;
-use ami_types::{Destination, Priority};
-use ami_wire::{DestinationType, Flags, Packet, PacketType, Propagation};
+use ami_types::{Aspect, Destination, Priority};
+use ami_wire::{Announce, DestinationType, Flags, Packet, PacketType, Propagation};
 use common::{LINK, NOW, aspect, engine, keys, pump};
 
 /// A and B, where A heard B's announce and sends single packets only, and
-/// B proves deliveries if `proving`.
-fn pair(proving: bool) -> (Engine, Engine, Destination) {
+/// B proves deliveries if `proving`. The stream keeps B's destination
+/// subscribed.
+fn pair(proving: bool) -> (Engine, Engine, Destination, Inbound) {
     let (mut a, _) = engine(1);
-    let (mut b, _) = engine(10);
+    let (mut b, b_inboxes) = engine(10);
     a.set_open_links(false);
     b.set_prove_deliveries(proving);
     let to = b.register(&aspect(), NOW);
+    let stream = b_inboxes.stream(to, &aspect());
     pump(&mut b, &mut a);
-    (a, b, to)
+    (a, b, to, stream)
 }
 
 /// Every frame `from` has waiting at `now`.
@@ -35,10 +38,14 @@ fn frames(from: &mut Engine, now: Millis) -> Vec<Vec<u8>> {
         .collect()
 }
 
+fn kind(bytes: &[u8]) -> PacketType {
+    Packet::parse(bytes, MTU).unwrap().flags.packet_type
+}
+
 fn proofs(frames: &[Vec<u8>]) -> Vec<Vec<u8>> {
     frames
         .iter()
-        .filter(|bytes| Packet::parse(bytes, MTU).unwrap().flags.packet_type == PacketType::Proof)
+        .filter(|bytes| kind(bytes) == PacketType::Proof)
         .cloned()
         .collect()
 }
@@ -49,76 +56,9 @@ fn deliver(to: &mut Engine, frames: &[Vec<u8>], now: Millis) {
     }
 }
 
-#[test]
-fn a_proven_delivery_is_counted() {
-    let (mut a, mut b, to) = pair(true);
-    a.send(&to, Priority::Payment, b"spend", NOW).unwrap();
-    assert_eq!(a.receipts_waiting(), 1);
-    let sent = frames(&mut a, NOW);
-    deliver(&mut b, &sent, NOW);
-    let back = proofs(&frames(&mut b, NOW));
-    assert_eq!(back.len(), 1);
-    let proof = DeliveryProof::from_packet(&Packet::parse(&back[0], MTU).unwrap()).unwrap();
-    let packet = Packet::parse(&sent[0], MTU).unwrap();
-    assert_eq!(proof.packet_hash(), ami_wire::packet_hash(&packet));
-    deliver(&mut a, &back, NOW);
-    assert_eq!((a.deliveries_proven(), a.receipts_waiting()), (1, 0));
-    // A second copy proves nothing more.
-    deliver(&mut a, &back, NOW);
-    assert_eq!(a.deliveries_proven(), 1);
-}
-
-#[test]
-fn a_node_proves_nothing_unless_set_to() {
-    let (mut a, mut b, to) = pair(false);
-    a.send(&to, Priority::Payment, b"spend", NOW).unwrap();
-    deliver(&mut b, &frames(&mut a, NOW), NOW);
-    assert!(proofs(&frames(&mut b, NOW)).is_empty());
-    assert_eq!((a.deliveries_proven(), a.receipts_waiting()), (0, 1));
-}
-
-#[test]
-fn a_duplicate_packet_is_proven_once() {
-    let (mut a, mut b, to) = pair(true);
-    a.send(&to, Priority::Payment, b"spend", NOW).unwrap();
-    let sent = frames(&mut a, NOW);
-    deliver(&mut b, &sent, NOW);
-    deliver(&mut b, &sent, NOW);
-    assert_eq!(proofs(&frames(&mut b, NOW)).len(), 1);
-}
-
-#[test]
-fn a_proof_by_another_identity_is_refused_and_the_real_one_still_counts() {
-    let (mut a, mut b, to) = pair(true);
-    a.send(&to, Priority::Payment, b"spend", NOW).unwrap();
-    let sent = frames(&mut a, NOW);
-    let packet = Packet::parse(&sent[0], MTU).unwrap();
-    let forged = DeliveryProof::for_packet(&keys(99), &packet).packet_bytes();
-    a.receive(LINK, &forged, NOW);
-    assert_eq!((a.deliveries_proven(), a.receipts_waiting()), (0, 1));
-    deliver(&mut b, &sent, NOW);
-    deliver(&mut a, &proofs(&frames(&mut b, NOW)), NOW);
-    assert_eq!(a.deliveries_proven(), 1);
-}
-
-#[test]
-fn a_proof_after_the_wait_is_not_counted() {
-    let (mut a, mut b, to) = pair(true);
-    a.send(&to, Priority::Payment, b"spend", NOW).unwrap();
-    deliver(&mut b, &frames(&mut a, NOW), NOW);
-    let back = proofs(&frames(&mut b, NOW));
-    let late = NOW.saturating_add(PROOF_WAIT);
-    deliver(&mut a, &back, late);
-    assert_eq!(a.deliveries_proven(), 0);
-    let almost = Millis(late.0.checked_sub(1).unwrap());
-    deliver(&mut a, &back, almost);
-    assert_eq!(a.deliveries_proven(), 1);
-}
-
-#[test]
-fn a_proof_of_a_packet_never_sent_is_ignored() {
-    let (mut a, _, to) = pair(true);
-    let unsent = Packet {
+/// A single packet to `to` that nobody sent, carrying `payload`.
+fn unsent(to: Destination, payload: &[u8]) -> Packet<'_> {
+    Packet {
         flags: Flags {
             context_flag: false,
             propagation: Propagation::Broadcast,
@@ -129,20 +69,190 @@ fn a_proof_of_a_packet_never_sent_is_ignored() {
         transport_id: None,
         destination: to,
         context: 0,
-        payload: b"never sent",
-    };
-    let proof = DeliveryProof::for_packet(&keys(10), &unsent).packet_bytes();
-    a.receive(LINK, &proof, NOW);
-    assert_eq!(a.deliveries_proven(), 0);
+        payload,
+    }
+}
+
+/// A sends one message to B, B proves it, and the proof comes back.
+fn sent_and_proven(a: &mut Engine, b: &mut Engine, to: &Destination) -> (Vec<u8>, Vec<u8>) {
+    a.send(to, Priority::Payment, b"spend", NOW).unwrap();
+    let sent = frames(a, NOW);
+    deliver(b, &sent, NOW);
+    let back = proofs(&frames(b, NOW));
+    assert_eq!(back.len(), 1);
+    (sent[0].clone(), back[0].clone())
 }
 
 #[test]
-fn res_1_receipts_waiting_stay_within_their_limit() {
-    let (mut a, _, to) = pair(true);
+fn a_proven_delivery_is_counted() {
+    let (mut a, mut b, to, _stream) = pair(true);
+    let (sent, proof) = sent_and_proven(&mut a, &mut b, &to);
+    assert_eq!(a.receipts_waiting(), 1);
+    let read = DeliveryProof::from_packet(&Packet::parse(&proof, MTU).unwrap()).unwrap();
+    let packet = Packet::parse(&sent, MTU).unwrap();
+    assert_eq!(read.packet_hash(), ami_wire::packet_hash(&packet));
+    a.receive(LINK, &proof, NOW);
+    assert_eq!((a.deliveries_proven(), a.receipts_waiting()), (1, 0));
+    // A second copy proves nothing more.
+    a.receive(LINK, &proof, NOW);
+    assert_eq!(a.deliveries_proven(), 1);
+}
+
+#[test]
+fn a_node_proves_nothing_unless_set_to() {
+    let (mut a, mut b, to, _stream) = pair(false);
+    a.send(&to, Priority::Payment, b"spend", NOW).unwrap();
+    deliver(&mut b, &frames(&mut a, NOW), NOW);
+    assert!(proofs(&frames(&mut b, NOW)).is_empty());
+    assert_eq!((a.deliveries_proven(), a.receipts_waiting()), (0, 1));
+}
+
+#[test]
+fn a_message_no_stream_takes_is_not_proven() {
+    let (mut a, mut b, to, stream) = pair(true);
+    drop(stream);
+    let other = b.register(&Aspect::new("kizuna.other").unwrap(), NOW);
+    pump(&mut b, &mut a);
+    for dest in [to, other] {
+        a.send(&dest, Priority::Payment, b"spend", NOW).unwrap();
+    }
+    deliver(&mut b, &frames(&mut a, NOW), NOW);
+    assert!(proofs(&frames(&mut b, NOW)).is_empty());
+}
+
+#[test]
+fn a_duplicate_packet_is_proven_once() {
+    let (mut a, mut b, to, _stream) = pair(true);
+    a.send(&to, Priority::Payment, b"spend", NOW).unwrap();
+    let sent = frames(&mut a, NOW);
+    deliver(&mut b, &sent, NOW);
+    deliver(&mut b, &sent, NOW);
+    assert_eq!(proofs(&frames(&mut b, NOW)).len(), 1);
+}
+
+#[test]
+fn a_proof_queues_in_bulk_whatever_class_the_message_claims() {
+    // The class byte is the sender's to choose, so a proof never jumps
+    // ahead of the node's own traffic.
+    let (mut a, mut b, to, _stream) = pair(true);
+    let back_to = a.register(&aspect(), NOW);
+    pump(&mut a, &mut b);
+    b.set_open_links(false);
+    b.send(&back_to, Priority::Payment, b"own", NOW).unwrap();
+    a.send(&to, Priority::Control, b"urgent", NOW).unwrap();
+    deliver(&mut b, &frames(&mut a, NOW), NOW);
+    let out: Vec<PacketType> = frames(&mut b, NOW).iter().map(|f| kind(f)).collect();
+    assert_eq!(out, [PacketType::Data, PacketType::Proof]);
+}
+
+#[test]
+fn a_packet_that_crossed_a_relay_is_not_proven_yet() {
+    let (mut a, mut b, to, _stream) = pair(true);
+    a.send(&to, Priority::Payment, b"spend", NOW).unwrap();
+    let sent = frames(&mut a, NOW);
+    let relayed = Packet {
+        hops: 1,
+        ..Packet::parse(&sent[0], MTU).unwrap()
+    }
+    .encode(MTU)
+    .unwrap();
+    b.receive(LINK, &relayed, NOW);
+    assert!(proofs(&frames(&mut b, NOW)).is_empty());
+}
+
+#[test]
+fn a_send_through_a_relay_awaits_no_proof() {
+    let (mut a, _) = engine(1);
+    let (mut b, _) = engine(10);
+    a.set_open_links(false);
+    let to = b.register(&aspect(), NOW);
+    let announced = frames(&mut b, NOW);
+    let packet = Packet::parse(&announced[0], MTU).unwrap();
+    let copy = Announce::parse(&packet).unwrap().verify().unwrap();
+    let relayed = copy.relay([7; 16]).unwrap().encode(MTU).unwrap();
+    a.receive(LINK, &relayed, NOW);
+    a.send(&to, Priority::Payment, b"spend", NOW).unwrap();
+    assert_eq!(a.receipts_waiting(), 0);
+}
+
+#[test]
+fn a_proof_by_another_identity_is_refused_and_the_real_one_still_counts() {
+    let (mut a, mut b, to, _stream) = pair(true);
+    let (sent, proof) = sent_and_proven(&mut a, &mut b, &to);
+    let packet = Packet::parse(&sent, MTU).unwrap();
+    let forged = DeliveryProof::for_packet(&keys(99), &packet).packet_bytes();
+    a.receive(LINK, &forged, NOW);
+    assert_eq!((a.deliveries_proven(), a.receipts_waiting()), (0, 1));
+    a.receive(LINK, &proof, NOW);
+    assert_eq!(a.deliveries_proven(), 1);
+}
+
+#[test]
+fn proofs_of_packets_never_sent_cost_nothing() {
+    // Checked before any budget, so a flood of them leaves the budget for
+    // the proof that matters.
+    let (mut a, mut b, to, _stream) = pair(true);
+    let (_, proof) = sent_and_proven(&mut a, &mut b, &to);
+    for n in 0_u32..200 {
+        let payload = n.to_le_bytes();
+        let stranger = DeliveryProof::for_packet(&keys(10), &unsent(to, &payload));
+        a.receive(LINK, &stranger.packet_bytes(), NOW);
+    }
+    a.receive(LINK, &proof, NOW);
+    assert_eq!(a.deliveries_proven(), 1);
+}
+
+#[test]
+fn proofs_of_an_awaited_packet_spend_the_signature_budget() {
+    let (mut a, mut b, to, _stream) = pair(true);
+    let (sent, proof) = sent_and_proven(&mut a, &mut b, &to);
+    let packet = Packet::parse(&sent, MTU).unwrap();
+    let forged = DeliveryProof::for_packet(&keys(99), &packet).packet_bytes();
+    for _ in 0..50 {
+        a.receive(LINK, &forged, NOW);
+    }
+    a.receive(LINK, &proof, NOW);
+    assert_eq!(a.deliveries_proven(), 0, "no budget left this instant");
+    let later = Millis(NOW.0.checked_add(3_000).unwrap());
+    a.receive(LINK, &proof, later);
+    assert_eq!(a.deliveries_proven(), 1);
+}
+
+#[test]
+fn a_proof_after_the_wait_is_not_counted() {
+    let (mut a, mut b, to, _stream) = pair(true);
+    let (_, proof) = sent_and_proven(&mut a, &mut b, &to);
+    let late = NOW.saturating_add(PROOF_WAIT);
+    a.receive(LINK, &proof, late);
+    assert_eq!(a.deliveries_proven(), 0);
+    let almost = Millis(late.0.checked_sub(1).unwrap());
+    a.receive(LINK, &proof, almost);
+    assert_eq!(a.deliveries_proven(), 1);
+}
+
+#[test]
+fn res_1_receipts_waiting_stay_within_their_limit_and_the_oldest_goes() {
+    let (mut a, mut b, to, _stream) = pair(true);
+    let mut first = Vec::new();
+    let mut second = Vec::new();
     for n in 0..=RECEIPTS_MAX {
         let now = Millis(NOW.0.checked_add(u64::try_from(n).unwrap()).unwrap());
         a.send(&to, Priority::Bulk, &n.to_le_bytes(), now).unwrap();
-        frames(&mut a, now);
+        let sent = frames(&mut a, now);
+        if n < 2 {
+            deliver(&mut b, &sent, now);
+            let back = proofs(&frames(&mut b, now));
+            if n == 0 {
+                first = back;
+            } else {
+                second = back;
+            }
+        }
     }
     assert_eq!(a.receipts_waiting(), RECEIPTS_MAX);
+    let now = Millis(NOW.0.checked_add(2_000).unwrap());
+    deliver(&mut a, &first, now);
+    assert_eq!(a.deliveries_proven(), 0, "the oldest was forgotten");
+    deliver(&mut a, &second, now);
+    assert_eq!(a.deliveries_proven(), 1);
 }
