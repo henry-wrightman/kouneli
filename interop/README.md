@@ -1,0 +1,38 @@
+# Interop rig
+
+This rig runs Ami against the pinned reference Reticulum, `rns` 1.6.0 (ADR 0004, decision register D16 and D49). The reference runs only as a separate program, never as a Cargo dependency, and only on 127.0.0.1.
+
+## Install the reference
+
+```sh
+interop/setup.sh [python]
+```
+
+This creates `target/interop/venv` with the given Python (default `python3.12`; the pinned wheels are for 3.12 on macOS arm64 and Linux x86_64). It installs `requirements.txt` with `--require-hashes --only-binary :all: --no-deps`, and prints the venv's Python.
+
+## Run the interop tests
+
+```sh
+AMI_INTEROP_PYTHON=$(interop/setup.sh) cargo test -p amid --test interop -- --ignored
+```
+
+Each test starts `amid` listening on 127.0.0.1 and the reference as its TCP client, then checks what crossed. Without `AMI_INTEROP_PYTHON`, the tests stay ignored in `just check`.
+
+## Files
+
+- **`reference_peer.py`:** Ami's own driver for the reference, written against its public API.
+  - It writes the reference's config: one TCP client interface, no shared instance, no transport and no LAN discovery.
+  - It prints events as JSON lines and takes commands on stdin. The list is in the file.
+- **`frame_proxy.py`:** a TCP proxy that sits between two peers and writes every frame it sees, in hex, to a JSON lines file. Use it to capture what the reference sends, for example to confirm a fact ADR 0004 marks *observe*:
+
+  ```sh
+  python3 interop/frame_proxy.py 47312 47311 capture.jsonl
+  ```
+
+  Here `amid` listens on 47311, and the reference connects to 47312.
+
+## Rules
+
+- **No code from the reference.** Nothing here is copied or adapted from its code or documentation text (spec §4, §17).
+- **Network:** the reference reaches only 127.0.0.1, and never a radio.
+- **Upgrades:** moving the pin is its own PR, with new hashes in `requirements.txt` and ADR 0004.
