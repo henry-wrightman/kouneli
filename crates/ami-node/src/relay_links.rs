@@ -59,6 +59,13 @@ impl RelayLinks {
         self.entries.len() < RELAY_LINKS_MAX && from_interface < RELAY_LINKS_PER_INTERFACE
     }
 
+    /// Whether a request for `link` was already passed on and is still
+    /// recorded. Its variants, with other signalling bytes (D50), share the
+    /// link ID but not the packet hash.
+    pub(crate) fn contains(&self, link: &Destination) -> bool {
+        self.entries.contains_key(link)
+    }
+
     /// Records a link whose request this node passed on. An existing entry
     /// for the same link is kept, so a replayed request can't move it.
     pub(crate) fn add(

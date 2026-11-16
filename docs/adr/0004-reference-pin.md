@@ -153,7 +153,7 @@ The rig (decision register D49) ran the pinned reference against `amid` on 127.0
   - The reference adds 3 signalling bytes to both its link request (67 bytes, seen as `20 40 00`) and its link proof (99 bytes, seen as `20 01 f4`). Read as a 3-bit field and a 21-bit MTU, they say 16,384 in the request and 500 in the proof. *Inferred*
   - The reference signs the link ID, its X25519 key, its Ed25519 key and the signalling bytes. *Confirmed by verifying a captured proof's signature against each candidate*
   - The link ID is the hash of the request without the signalling bytes. *Confirmed by hashing a captured request and comparing with the reference's own link ID*
-  - The reference takes Ami's 64-byte request, but answers with signalling. Ami's strict parsers refuse both the longer request and the longer proof, so no link opens in either direction yet.
+  - The reference takes Ami's 64-byte request, but answers with signalling. Ami's strict parsers refused both the longer request and the longer proof, so no link opened in either direction. Since D50 Ami takes them, and links open both ways.
 - **On connecting,** the reference sends a plain packet with a 176-byte payload to `rnstransport.tunnel.synthesize`. Ami ignores it. *Observed*
 
 The `interop_frames` test checks these sizes on every run.
