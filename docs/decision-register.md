@@ -822,6 +822,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 | Chunked transfers over links | Kizuna's state sync (its D-14) | See D32 |
 | Native mode and Ami extensions | When Kizuna needs something compatibility mode can't carry | Spec §4 |
 | Announcement spam control beyond rate limits | After Phase 1 field data | Spec §17 default |
+| Delivery status on `SendReceipt` (§12) | When an application asks for it, such as Kizuna's operator diagnostics | Proofs already cross relays (D47, D48) and are counted in the node. Kizuna would neither read the status nor turn proving on yet. A revival drops `PartialEq` from `SendReceipt`, keeps `accepted()` as an already-unproven receipt, makes the single-packet wait a node setting, and sizes the bound for about 20 sends a second |
 
 ## Left to the human
 
