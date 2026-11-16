@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use ami_types::limits::MTU;
 use ami_types::{Destination, InterfaceId};
+use ami_wire::RANDOM_HASH_LEN;
 
 use crate::bucket::TokenBucket;
 use crate::{Millis, Rate, RouterConfig};
@@ -34,6 +35,11 @@ pub enum Medium {
 #[derive(Debug)]
 struct Queued {
     destination: Destination,
+    /// The random hash of the announce queued, telling it from others for
+    /// the same destination.
+    random_hash: [u8; RANDOM_HASH_LEN],
+    /// Whether it answers a path request rather than relays (D45).
+    answer: bool,
     enqueued: Millis,
     bytes: Arc<[u8]>,
 }
@@ -114,7 +120,7 @@ impl Relays {
     pub(crate) fn enqueue(
         &mut self,
         arrival: InterfaceId,
-        destination: Destination,
+        (destination, random_hash): (Destination, [u8; RANDOM_HASH_LEN]),
         bytes: &Arc<[u8]>,
         now: Millis,
     ) {
@@ -127,16 +133,66 @@ impl Relays {
                 .iter_mut()
                 .find(|q| q.destination == destination);
             if let Some(queued) = existing {
+                queued.random_hash = random_hash;
+                queued.answer = false;
                 queued.bytes = Arc::clone(bytes);
                 queued.enqueued = now;
             } else if outbound.queue.len() < self.queue_max {
                 outbound.queue.push_back(Queued {
                     destination,
+                    random_hash,
+                    answer: false,
                     enqueued: now,
                     bytes: Arc::clone(bytes),
                 });
             }
         }
+    }
+
+    /// Queues `bytes`, an answer to a path request for `destination`'s
+    /// announce with `random_hash`, on `id` alone (D45). Something already
+    /// queued there for that announce stays as it is: a relay answers the
+    /// request too, and is still relayed on by those who hear it. One for
+    /// an older announce is replaced. Requests cost nothing, so answers
+    /// take at most a quarter of the queue, leaving the rest for relays.
+    /// Returns whether an answer, or a relay that serves as one, is queued.
+    pub(crate) fn enqueue_on(
+        &mut self,
+        id: InterfaceId,
+        (destination, random_hash): (Destination, [u8; RANDOM_HASH_LEN]),
+        bytes: &Arc<[u8]>,
+        now: Millis,
+    ) -> bool {
+        let room = self.queue_max.checked_div(4).unwrap_or(0).max(1);
+        let Some(outbound) = self.interfaces.get_mut(&id) else {
+            return false;
+        };
+        let existing = outbound
+            .queue
+            .iter()
+            .position(|q| q.destination == destination);
+        let current = existing
+            .and_then(|at| outbound.queue.get(at))
+            .is_some_and(|q| q.random_hash == random_hash);
+        if current {
+            return true;
+        }
+        let answers = outbound.queue.iter().filter(|q| q.answer).count();
+        if answers >= room || (existing.is_none() && outbound.queue.len() >= self.queue_max) {
+            return false;
+        }
+        let queued = Queued {
+            destination,
+            random_hash,
+            answer: true,
+            enqueued: now,
+            bytes: Arc::clone(bytes),
+        };
+        match existing.and_then(|at| outbound.queue.get_mut(at)) {
+            Some(older) => *older = queued,
+            None => outbound.queue.push_back(queued),
+        }
+        true
     }
 
     /// The oldest queued relay for `id` that hasn't gone stale, if the budget

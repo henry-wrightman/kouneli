@@ -97,6 +97,7 @@ tests = [
     "ami-node::link_relay_limits::res_1_one_interface_holds_at_most_its_share_of_relayed_links",
     "ami-node::path_requests::res_1_pending_path_requests_stay_within_their_limit",
     "ami-node::path_requests::res_1_announces_kept_for_answers_go_with_their_interface",
+    "ami-route::path_answers::res_1_kept_copies_stay_within_the_path_table_limit",
     "ami-iface::driver::res_1_has_room_until_the_outbound_queue_is_full",
 ]
 

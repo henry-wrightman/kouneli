@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use ami_types::{Destination, InterfaceId};
 use ami_wire::{RANDOM_HASH_LEN, TransportId};
 
-use crate::Millis;
+use crate::{AnnounceOutcome, Millis};
 
 /// The best known way to reach a destination.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,5 +117,36 @@ impl PathTable {
         if let Some((_, _, destination)) = self.order.pop_first() {
             self.paths.remove(&destination);
         }
+    }
+}
+
+/// What an announce should do, given the current path for its destination.
+pub(crate) fn decide(
+    current: Option<&Path>,
+    seen: bool,
+    random_hash: [u8; RANDOM_HASH_LEN],
+    hops: u8,
+    now: Millis,
+) -> AnnounceOutcome {
+    let Some(current) = current else {
+        // A replay never brings back a path that expired or was evicted.
+        return if seen {
+            AnnounceOutcome::Duplicate
+        } else {
+            AnnounceOutcome::New
+        };
+    };
+    let live = current.expires > now;
+    if seen || random_hash == current.random_hash {
+        return if live && hops < current.hops {
+            AnnounceOutcome::Shortened
+        } else {
+            AnnounceOutcome::Duplicate
+        };
+    }
+    if !live || hops <= current.hops {
+        AnnounceOutcome::Replaced
+    } else {
+        AnnounceOutcome::Kept
     }
 }

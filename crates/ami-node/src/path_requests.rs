@@ -1,9 +1,11 @@
 //! The path requests a node has sent and answered lately (spec §8,
-//! decision register D44). Each destination is asked for at most once an
-//! interval, and each of the node's destinations answered for at most once
-//! a longer interval on each interface. Both tables are bounded: entries
-//! older than their interval make room, and while every entry is younger
-//! the table refuses new ones.
+//! decision register D44, D45). Each destination is asked for at most once
+//! an interval, and each destination answered for at most once a longer
+//! interval on each interface. Answers for the node's own destinations and,
+//! on a transport node, for others are counted apart, so requests about
+//! others can't use up the room its own answers need. Every table is
+//! bounded: entries older than their interval make room, and while every
+//! entry is younger the table refuses new ones.
 
 use std::collections::BTreeMap;
 
@@ -37,23 +39,28 @@ impl<K: Ord> Recent<K> {
         }
     }
 
-    /// Records `key` as used at `now`, unless it was used within the
-    /// interval or there is no room. Time running backwards counts as within
-    /// the interval.
-    fn mark(&mut self, key: K, now: Millis) -> bool {
+    /// Whether `key` may be used at `now`: not used within the interval,
+    /// and with room to record it. Time running backwards counts as within
+    /// the interval. Makes room by forgetting keys older than the interval.
+    fn allows(&mut self, key: &K, now: Millis) -> bool {
         let interval = self.interval;
         let recent = |at: &Millis| now < at.saturating_add(interval);
-        if self.at.get(&key).is_some_and(recent) {
+        if self.at.get(key).is_some_and(recent) {
             return false;
         }
         if self.at.len() >= PENDING_PATH_REQUESTS_MAX {
             self.at.retain(|_, at| recent(at));
-            if self.at.len() >= PENDING_PATH_REQUESTS_MAX {
-                return false;
-            }
         }
-        self.at.insert(key, now);
-        true
+        self.at.len() < PENDING_PATH_REQUESTS_MAX
+    }
+
+    /// Records `key` as used at `now` if [`Recent::allows`] it.
+    fn mark(&mut self, key: K, now: Millis) -> bool {
+        let allowed = self.allows(&key, now);
+        if allowed {
+            self.at.insert(key, now);
+        }
+        allowed
     }
 }
 
@@ -61,6 +68,7 @@ impl<K: Ord> Recent<K> {
 pub(crate) struct PathRequests {
     asked: Recent<Destination>,
     answered: Recent<(Destination, InterfaceId)>,
+    relayed: Recent<(Destination, InterfaceId)>,
 }
 
 impl PathRequests {
@@ -68,6 +76,7 @@ impl PathRequests {
         Self {
             asked: Recent::new(PATH_REQUEST_INTERVAL),
             answered: Recent::new(PATH_ANSWER_INTERVAL),
+            relayed: Recent::new(PATH_ANSWER_INTERVAL),
         }
     }
 
@@ -86,5 +95,27 @@ impl PathRequests {
         now: Millis,
     ) -> bool {
         self.answered.mark((destination, interface), now)
+    }
+
+    /// Whether a transport node may answer a request for `destination`,
+    /// another node's, on `interface` at `now`. Nothing is recorded until
+    /// [`PathRequests::answered_for_other`].
+    pub(crate) fn may_answer_for_other(
+        &mut self,
+        destination: Destination,
+        interface: InterfaceId,
+        now: Millis,
+    ) -> bool {
+        self.relayed.allows(&(destination, interface), now)
+    }
+
+    /// Records an answer queued for `destination` on `interface` at `now`.
+    pub(crate) fn answered_for_other(
+        &mut self,
+        destination: Destination,
+        interface: InterfaceId,
+        now: Millis,
+    ) {
+        self.relayed.mark((destination, interface), now);
     }
 }
