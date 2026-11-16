@@ -8,7 +8,7 @@ use std::fs;
 use std::io::{BufRead, BufReader};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::sync_channel;
 use std::time::Duration;
 
@@ -31,6 +31,19 @@ impl Drop for Data {
     fn drop(&mut self) {
         let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o700));
         let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// An `amid` process, killed and reaped when dropped. A failing assertion
+/// unwinds past a test's own `kill`, and a dropped [`Child`] keeps running,
+/// so without this every failed run, as under mutation testing, left a
+/// daemon behind.
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
     }
 }
 
@@ -74,20 +87,22 @@ fn a_daemon_that_cant_start_says_why_and_exits_1() {
 #[test]
 fn a_daemon_reports_what_it_set_up_and_runs_until_stopped() {
     let data = Data::new("running", 0o700);
-    let mut child = Command::new(AMID)
-        .args([
-            "run",
-            "--listen",
-            "127.0.0.1:0",
-            "--aspect",
-            "kizuna.zone",
-            "--data",
-        ])
-        .arg(&data.0)
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let stderr = child.stderr.take().unwrap();
+    let mut child = Running(
+        Command::new(AMID)
+            .args([
+                "run",
+                "--listen",
+                "127.0.0.1:0",
+                "--aspect",
+                "kizuna.zone",
+                "--data",
+            ])
+            .arg(&data.0)
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let stderr = child.0.stderr.take().unwrap();
     let (lines, received) = sync_channel(16);
     std::thread::spawn(move || {
         for line in BufReader::new(stderr).lines().map_while(Result::ok) {
@@ -104,9 +119,8 @@ fn a_daemon_reports_what_it_set_up_and_runs_until_stopped() {
             break;
         }
     }
-    assert!(child.try_wait().unwrap().is_none(), "still running");
-    child.kill().unwrap();
-    child.wait().unwrap();
+    assert!(child.0.try_wait().unwrap().is_none(), "still running");
+    drop(child);
     assert!(
         seen[0].starts_with("amid: kizuna.zone is Destination("),
         "{seen:?}"
@@ -122,14 +136,16 @@ fn a_daemon_reports_what_it_set_up_and_runs_until_stopped() {
 }
 
 /// Starts `amid run` on `data` and waits until it says it is running.
-fn daemon(data: &Data) -> std::process::Child {
-    let mut child = Command::new(AMID)
-        .args(["run", "--aspect", "kizuna.zone", "--data"])
-        .arg(&data.0)
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut lines = BufReader::new(child.stderr.take().unwrap()).lines();
+fn daemon(data: &Data) -> Running {
+    let mut child = Running(
+        Command::new(AMID)
+            .args(["run", "--aspect", "kizuna.zone", "--data"])
+            .arg(&data.0)
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut lines = BufReader::new(child.0.stderr.take().unwrap()).lines();
     while let Some(Ok(line)) = lines.next() {
         if line.starts_with("amid: running as") {
             break;
@@ -155,14 +171,16 @@ fn the_control_commands_talk_to_a_running_daemon() {
             .unwrap()
             .starts_with("identity IdentityHash(")
     );
-    let mut subscriber = Command::new(AMID)
-        .args(["subscribe", "--aspect", "kizuna.zone", "--data"])
-        .arg(&data.0)
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut subscriber = Running(
+        Command::new(AMID)
+            .args(["subscribe", "--aspect", "kizuna.zone", "--data"])
+            .arg(&data.0)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
     let mut first = String::new();
-    BufReader::new(subscriber.stdout.take().unwrap())
+    BufReader::new(subscriber.0.stdout.take().unwrap())
         .read_line(&mut first)
         .unwrap();
     assert!(first.starts_with("subscribed Destination("), "{first}");
@@ -177,14 +195,29 @@ fn the_control_commands_talk_to_a_running_daemon() {
         String::from_utf8(sent.stderr).unwrap(),
         "amid: refused: NoPath\n"
     );
-    child.kill().unwrap();
-    child.wait().unwrap();
+    child.0.kill().unwrap();
+    child.0.wait().unwrap();
     // The daemon's end closes, so the subscriber finishes on its own.
-    assert!(subscriber.wait().unwrap().success());
+    assert!(subscriber.0.wait().unwrap().success());
     let gone = Command::new(AMID)
         .args(["status", "--data"])
         .arg(&data.0)
         .output()
         .unwrap();
     assert_eq!(gone.status.code(), Some(1));
+}
+
+#[test]
+fn a_daemon_a_test_drops_is_stopped() {
+    // What a failing assertion does: unwind past the test's own `kill`.
+    let data = Data::new("dropped", 0o700);
+    let running = daemon(&data);
+    let pid = running.0.id().to_string();
+    drop(running);
+    let alive = Command::new("kill")
+        .args(["-0", &pid])
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(!alive.success(), "amid {pid} still running");
 }
