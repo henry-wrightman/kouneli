@@ -100,6 +100,11 @@ tests = [
     "ami-route::path_answers::res_1_kept_copies_stay_within_the_path_table_limit",
     "ami-node::pass_path_requests::res_1_requests_waiting_for_answers_grow_no_faster_than_the_budget",
     "ami-node::delivery_proofs::res_1_receipts_waiting_stay_within_their_limit_and_the_oldest_goes",
+    "ami-node::proofs_across_relays::res_1_a_relays_reverse_table_holds_at_most_its_share_from_one_neighbour",
+    "ami-route::reverse::res_1_a_flood_on_one_interface_evicts_only_its_own_oldest",
+    "ami-route::reverse::res_1_a_full_table_takes_from_the_largest_share",
+    "ami-route::reverse::res_1_removed_entries_leave_both_limits_whole",
+    "ami-route::reverse::res_1_the_table_stays_within_its_limit_and_the_fastest_full_share_pays",
     "ami-iface::driver::res_1_has_room_until_the_outbound_queue_is_full",
 ]
 
