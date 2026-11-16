@@ -9,7 +9,7 @@ use ami_core::Inbound;
 use ami_link::DeliveryProof;
 use ami_node::Engine;
 use ami_route::{Millis, REVERSE_PER_INTERFACE, REVERSE_WAIT};
-use ami_types::limits::MTU;
+use ami_types::limits::{MAX_HOPS, MTU};
 use ami_types::{Destination, Priority};
 use ami_wire::{Packet, PacketType, Propagation};
 
@@ -132,13 +132,16 @@ fn a_forged_proof_at_a_relay_is_dropped_and_the_real_one_still_passes() {
     let (sent, proof) = sent_and_proven(&mut line, &to);
     let forged = DeliveryProof::for_packet(&keys(99), &parse(&sent)).packet_bytes();
     let score = line[1].interface_score(ON, LATER).unwrap();
+    // No announce came on BACK, so it has no score until something counts.
+    let back_score = line[1].interface_score(BACK, LATER);
     line[1].receive(ON, &forged, LATER);
     assert!(take(&mut line[1], BACK, LATER).is_empty());
     assert_eq!(line[1].reverse_entries(), 1);
     assert!(
         line[1].interface_score(ON, LATER).unwrap() < score,
-        "a forged proof counts against the interface"
+        "a forged proof counts against the interface it came on"
     );
+    assert_eq!(line[1].interface_score(BACK, LATER), back_score);
     line[1].receive(ON, &proof, LATER);
     assert_eq!(take(&mut line[1], BACK, LATER).len(), 1);
 }
@@ -234,4 +237,75 @@ fn res_1_a_relays_reverse_table_holds_at_most_its_share_from_one_neighbour() {
     }
     assert_eq!(line[1].forwarded(), usize::try_from(flood).unwrap());
     assert_eq!(line[1].reverse_entries(), REVERSE_PER_INTERFACE);
+}
+
+#[test]
+fn a_proof_of_another_hash_with_the_same_start_is_refused() {
+    let (mut line, to, _stream) = line_of_three();
+    let (_, proof) = sent_and_proven(&mut line, &to);
+    let mut bytes = proof.clone();
+    // The proven hash follows the header (2 bytes), destination (16) and
+    // context (1). Its first 16 bytes are the destination, so change its
+    // last.
+    bytes[2 + 16 + 1 + 31] ^= 1;
+    assert_eq!(parse(&bytes).destination, parse(&proof).destination);
+    let score = line[1].interface_score(ON, LATER).unwrap();
+    line[1].receive(ON, &bytes, LATER);
+    assert!(take(&mut line[1], BACK, LATER).is_empty());
+    assert!(line[1].interface_score(ON, LATER).unwrap() < score);
+    line[1].receive(ON, &proof, LATER);
+    assert_eq!(take(&mut line[1], BACK, LATER).len(), 1);
+}
+
+#[test]
+fn a_proof_past_the_hop_limit_is_dropped_and_the_entry_stays() {
+    let (mut line, to, _stream) = line_of_three();
+    let (_, proof) = sent_and_proven(&mut line, &to);
+    let worn = Packet {
+        hops: MAX_HOPS,
+        ..parse(&proof)
+    }
+    .encode(MTU)
+    .unwrap();
+    line[1].receive(ON, &worn, LATER);
+    assert!(take(&mut line[1], BACK, LATER).is_empty());
+    assert_eq!(line[1].reverse_entries(), 1);
+    let last = Packet {
+        hops: MAX_HOPS - 1,
+        ..parse(&proof)
+    }
+    .encode(MTU)
+    .unwrap();
+    line[1].receive(ON, &last, LATER);
+    let back = take(&mut line[1], BACK, LATER);
+    assert_eq!(parse(&back[0]).hops, MAX_HOPS);
+}
+
+#[test]
+fn a_proof_with_no_room_back_waits_for_room() {
+    let (mut line, to, _stream) = line_of_three();
+    // The relay learns a path back to a destination of A's, and packets to
+    // it fill the relay's `bulk` queue toward A.
+    let home = line[0].register(&aspect(), LATER);
+    flood(&mut line, LATER);
+    let (_, proof) = sent_and_proven(&mut line, &to);
+    for n in 0_u32..300 {
+        let bytes = through(home, Some(transport_id(2)), 0, &n.to_le_bytes());
+        line[1].receive(ON, &bytes, at(u64::from(n) * 20));
+    }
+    let now = at(6_000);
+    let entries = line[1].reverse_entries();
+    line[1].receive(ON, &proof, now);
+    assert_eq!(line[1].reverse_entries(), entries, "kept for a later copy");
+    let queued = take(&mut line[1], BACK, now);
+    assert!(
+        queued
+            .iter()
+            .all(|bytes| parse(bytes).flags.packet_type == PacketType::Data)
+    );
+    line[1].receive(ON, &proof, now);
+    assert_eq!(
+        of_kind(take(&mut line[1], BACK, now), PacketType::Proof).len(),
+        1
+    );
 }

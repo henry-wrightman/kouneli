@@ -86,8 +86,11 @@ impl ReverseTable {
     /// Remembers a packet with `hash`, for a destination of identity
     /// `signer`, that arrived on `back` and was forwarded on `out` at `now`.
     /// Expired entries go first. A full share for `back` drops that
-    /// interface's oldest; a full table drops the oldest of all. A packet
-    /// already remembered stays as it is, so a replay can't move it.
+    /// interface's oldest. A full table drops the oldest of the largest
+    /// share, and among equal shares the one whose oldest is newest: the
+    /// fastest to churn, so an interface flooding its own share pays first.
+    /// A packet already remembered stays as it is, so a replay can't move
+    /// it.
     pub fn record(
         &mut self,
         hash: [u8; HASH_LEN],
@@ -101,19 +104,17 @@ impl ReverseTable {
         if self.entries.contains_key(&key) {
             return;
         }
-        let share_oldest = self
+        if self
             .by_back
             .get(&back)
-            .filter(|share| share.len() >= REVERSE_PER_INTERFACE)
-            .and_then(BTreeSet::first)
-            .map(|(_, oldest)| *oldest);
-        let oldest = share_oldest.or_else(|| {
-            (self.entries.len() >= REVERSE_TABLE_MAX)
-                .then(|| self.order.first().map(|(_, oldest)| *oldest))
-                .flatten()
-        });
-        if let Some(oldest) = oldest {
-            self.remove(&oldest);
+            .is_some_and(|share| share.len() >= REVERSE_PER_INTERFACE)
+        {
+            self.evict_from(back);
+        }
+        if self.entries.len() >= REVERSE_TABLE_MAX
+            && let Some(largest) = self.largest_share()
+        {
+            self.evict_from(largest);
         }
         let reverse = Reverse { hash, signer, back };
         let entry = Entry {
@@ -124,6 +125,31 @@ impl ReverseTable {
         self.entries.insert(key, entry);
         self.order.insert((now, key));
         self.by_back.entry(back).or_default().insert((now, key));
+    }
+
+    /// The interface with the most entries; among equals, the one whose
+    /// oldest entry is newest.
+    fn largest_share(&self) -> Option<InterfaceId> {
+        self.by_back
+            .iter()
+            .max_by_key(|(_, share)| (share.len(), share.first().map(|(at, _)| *at)))
+            .map(|(interface, _)| *interface)
+    }
+
+    /// Drops the oldest entry that arrived on `back`. It is taken from the
+    /// share first, so the share shrinks even if the other records lost it.
+    fn evict_from(&mut self, back: InterfaceId) {
+        let Some(share) = self.by_back.get_mut(&back) else {
+            return;
+        };
+        let oldest = share.pop_first();
+        if share.is_empty() {
+            self.by_back.remove(&back);
+        }
+        if let Some(at) = oldest {
+            self.order.remove(&at);
+            self.entries.remove(&at.1);
+        }
     }
 
     /// The packet a proof addressed to `destination` proves, if that proof
@@ -184,11 +210,14 @@ impl ReverseTable {
         self.entries.is_empty()
     }
 
+    /// Drops entries whose wait has passed by `now`, oldest first. Each is
+    /// taken from the order first, so the loop always moves on.
     fn expire(&mut self, now: Millis) {
-        while let Some((recorded, key)) = self.order.first().copied() {
+        while let Some(&(recorded, key)) = self.order.first() {
             if is_live(recorded, now) {
                 return;
             }
+            self.order.pop_first();
             self.remove(&key);
         }
     }

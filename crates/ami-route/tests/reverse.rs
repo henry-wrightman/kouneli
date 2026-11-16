@@ -133,7 +133,9 @@ fn res_1_a_flood_on_one_interface_evicts_only_its_own_oldest() {
 }
 
 #[test]
-fn res_1_the_table_stays_within_its_limit_and_the_oldest_goes() {
+fn res_1_the_table_stays_within_its_limit_and_the_fastest_full_share_pays() {
+    // Sixteen interfaces fill their shares in turn, so the table is full,
+    // and one more record takes from the share that filled last.
     let mut table = ReverseTable::default();
     let who = signer();
     let total = u32::try_from(REVERSE_TABLE_MAX).unwrap() + 1;
@@ -144,11 +146,78 @@ fn res_1_the_table_stays_within_its_limit_and_the_oldest_goes() {
     }
     assert_eq!(table.len(), REVERSE_TABLE_MAX);
     let now = at(u64::from(total));
-    assert!(table.find(&key(&hash(0)), interface(1), now).is_none());
-    assert!(table.find(&key(&hash(1)), interface(1), now).is_some());
+    let last_full = total - 1 - per;
+    assert!(
+        table
+            .find(&key(&hash(last_full)), interface(1), now)
+            .is_none()
+    );
+    assert!(
+        table
+            .find(&key(&hash(last_full - 1)), interface(1), now)
+            .is_some()
+    );
+    assert!(
+        table
+            .find(&key(&hash(last_full + 1)), interface(1), now)
+            .is_some()
+    );
+    assert!(table.find(&key(&hash(0)), interface(1), now).is_some());
     assert!(
         table
             .find(&key(&hash(total - 1)), interface(1), now)
             .is_some()
     );
+}
+
+#[test]
+fn res_1_a_full_table_takes_from_the_largest_share() {
+    // Fifteen interfaces flood their whole share; an honest one with a few
+    // older entries keeps them while the table is full.
+    let mut table = ReverseTable::default();
+    let who = signer();
+    for n in 0..4 {
+        table.record(hash(n), who, interface(1), interface(2), at(u64::from(n)));
+    }
+    let per = u32::try_from(REVERSE_PER_INTERFACE).unwrap();
+    let flood = u32::try_from(REVERSE_TABLE_MAX).unwrap() + per;
+    for n in 0..flood {
+        let from = interface(n % 16 + 10);
+        table.record(
+            hash(n + 100),
+            who,
+            from,
+            interface(2),
+            at(u64::from(n) + 10),
+        );
+    }
+    assert_eq!(table.len(), REVERSE_TABLE_MAX);
+    let now = at(u64::from(flood) + 10);
+    for n in 0..4 {
+        assert!(table.find(&key(&hash(n)), interface(2), now).is_some());
+    }
+}
+
+#[test]
+fn res_1_removed_entries_leave_both_limits_whole() {
+    let mut table = ReverseTable::default();
+    let who = signer();
+    let per = u32::try_from(REVERSE_PER_INTERFACE).unwrap();
+    for n in 0..per {
+        table.record(hash(n), who, interface(1), interface(2), at(u64::from(n)));
+    }
+    for n in (0..per).step_by(2) {
+        table.remove(&key(&hash(n)));
+    }
+    for n in per..per * 3 {
+        table.record(hash(n), who, interface(1), interface(2), at(u64::from(n)));
+    }
+    assert_eq!(table.len(), REVERSE_PER_INTERFACE);
+    let start = per * 3;
+    let total = u32::try_from(REVERSE_TABLE_MAX).unwrap() * 2;
+    for n in start..start + total {
+        let from = interface(n % 32 + 2);
+        table.record(hash(n), who, from, interface(2), at(u64::from(n)));
+    }
+    assert_eq!(table.len(), REVERSE_TABLE_MAX);
 }

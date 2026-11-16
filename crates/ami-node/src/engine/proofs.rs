@@ -81,13 +81,16 @@ impl Engine {
         let Some(hops) = packet.hops.checked_add(1).filter(|hops| *hops <= MAX_HOPS) else {
             return;
         };
-        if !self.interfaces.contains(&back)
-            || !self.outbound.has_room(PROOF_CLASS, back)
-            || !self.verification_allowed(arrival, now)
-        {
+        if !self.interfaces.contains(&back) || !self.outbound.has_room(PROOF_CLASS, back) {
             return;
         }
-        if proof.verify(&reverse.signer(), &reverse.hash()).is_err() {
+        // A proof of another hash with the same start is forged, which
+        // needs no signature check to tell.
+        let forged = proof.packet_hash() != reverse.hash();
+        if !forged && !self.verification_allowed(arrival, now) {
+            return;
+        }
+        if forged || proof.verify(&reverse.signer(), &reverse.hash()).is_err() {
             self.router.report_bad_announce(arrival, now);
             return;
         }
