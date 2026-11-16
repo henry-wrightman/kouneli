@@ -25,29 +25,41 @@ pub(super) const OWN: [u8; SIGNALLING_LEN] = {
     [high, middle, low]
 };
 
+/// A payload's body and its signalling, if any.
+type Split<'a> = (&'a [u8], Option<[u8; SIGNALLING_LEN]>);
+
 /// Splits a payload that is `base` bytes, or `base` plus signalling, into
-/// its body and the signalling, if any.
+/// its body and the signalling, if any, whatever the signalling says. A
+/// relay checks only this much: the mode and MTU are for the ends (D42).
+///
+/// # Errors
+///
+/// [`LinkError::Malformed`] for any other length.
+pub(super) fn split_shape(payload: &[u8], base: usize) -> Result<Split<'_>, LinkError> {
+    if payload.len() == base {
+        return Ok((payload, None));
+    }
+    let (body, signalling) = payload.split_at_checked(base).ok_or(LinkError::Malformed)?;
+    let signalling = signalling.try_into().map_err(|_| LinkError::Malformed)?;
+    Ok((body, Some(signalling)))
+}
+
+/// As [`split_shape`], and then checks that an end can honour the
+/// signalling.
 ///
 /// # Errors
 ///
 /// [`LinkError::Malformed`] for any other length, a mode other than 1, or
 /// an MTU below 500.
-pub(super) fn split(
-    payload: &[u8],
-    base: usize,
-) -> Result<(&[u8], Option<[u8; SIGNALLING_LEN]>), LinkError> {
-    if payload.len() == base {
-        return Ok((payload, None));
+pub(super) fn split(payload: &[u8], base: usize) -> Result<Split<'_>, LinkError> {
+    let (body, signalling) = split_shape(payload, base)?;
+    if let Some([high, middle, low]) = signalling {
+        let value = u32::from_be_bytes([0, high, middle, low]);
+        if value >> MTU_BITS != MODE || value & MTU_MASK < LINK_MTU {
+            return Err(LinkError::Malformed);
+        }
     }
-    let (body, signalling) = payload.split_at_checked(base).ok_or(LinkError::Malformed)?;
-    let signalling: [u8; SIGNALLING_LEN] =
-        signalling.try_into().map_err(|_| LinkError::Malformed)?;
-    let [high, middle, low] = signalling;
-    let value = u32::from_be_bytes([0, high, middle, low]);
-    if value >> MTU_BITS != MODE || value & MTU_MASK < LINK_MTU {
-        return Err(LinkError::Malformed);
-    }
-    Ok((body, Some(signalling)))
+    Ok((body, signalling))
 }
 
 /// The bytes of a request's payload its link ID covers: all but the last

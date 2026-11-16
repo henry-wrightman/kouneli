@@ -29,7 +29,7 @@ use ami_wire::{DestinationType, IdentityKeys, IdentityPublic, Packet, PacketType
 use crate::packet::{CONTEXT_LINK_PROOF, CONTEXT_NONE, is_addressed, unrouted};
 use crate::session::LinkKeys;
 use crate::{Link, LinkError, LinkId, LinkPacket};
-use parts::{InitiatorKeys, parse_request, signed_by_proof, split_proof};
+use parts::{InitiatorKeys, parse_request, signed_by_proof, split_proof, split_proof_shape};
 use signalling::OWN;
 pub use signalling::SIGNALLING_LEN;
 pub(crate) use signalling::without_signalling;
@@ -207,7 +207,8 @@ impl PendingLink {
 /// `identity` (spec §8, D42). A transport node checks this before it trusts a
 /// link it relays: it has only public keys, so it can't derive the link key,
 /// but it can tell the destination answered this request. Shape and the
-/// key's encoding are checked before the signature.
+/// key's encoding are checked before the signature. Any signalling passes,
+/// if signed: its mode and MTU are for the ends to judge (D50).
 #[must_use]
 pub fn proves_link(id: LinkId, identity: &IdentityPublic, proof: &Packet<'_>) -> bool {
     let addressed = is_addressed(
@@ -220,7 +221,7 @@ pub fn proves_link(id: LinkId, identity: &IdentityPublic, proof: &Packet<'_>) ->
     if !addressed {
         return false;
     }
-    let Ok((signature, key, signalling)) = split_proof(proof.payload) else {
+    let Ok((signature, key, signalling)) = split_proof_shape(proof.payload) else {
         return false;
     };
     let signer = identity.ed25519();

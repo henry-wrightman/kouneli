@@ -257,3 +257,41 @@ fn a_table_is_busy_while_a_link_opens_or_a_message_waits_for_its_ack() {
     assert!(!p.a.is_busy());
     assert!(!p.b.is_busy());
 }
+
+/// `request` with signalling bytes appended (D50).
+fn with_signalling(request: &Packet<'_>, signalling: [u8; 3]) -> Vec<u8> {
+    let mut payload = request.payload.to_vec();
+    payload.extend_from_slice(&signalling);
+    Packet {
+        payload: &payload,
+        ..*request
+    }
+    .encode(ami_types::limits::MTU)
+    .unwrap()
+}
+
+#[test]
+fn a_request_with_other_signalling_is_a_replay_of_the_same_link() {
+    // Both forms share the link ID (D50), so the second gets the stored
+    // proof and opens nothing, valid signalling or not.
+    for (first_signalled, second) in [(false, [0x20, 0x01, 0xf4]), (true, [0x00, 0x00, 0x00])] {
+        let mut p = peers();
+        let (id, request) = p.a.initiate(dest(), &p.keys.public(), 0).unwrap();
+        let bare = request.packet();
+        let signalled = with_signalling(&bare, [0x20, 0x40, 0x00]);
+        let first = if first_signalled {
+            Packet::parse(&signalled, ami_types::limits::MTU).unwrap()
+        } else {
+            bare
+        };
+        let answered = p.b.accept_request(&p.keys, dest(), &first, 0).unwrap();
+        let other = with_signalling(&bare, second);
+        let other = Packet::parse(&other, ami_types::limits::MTU).unwrap();
+        let again = p.b.accept_request(&p.keys, dest(), &other, 5).unwrap();
+        assert_eq!(only(&answered), only(&again));
+        assert_eq!(p.b.len(), 1);
+        let rtt = p.a.handle(&only(&answered).packet(), 10).unwrap();
+        p.b.handle(&only(&rtt).packet(), 20).unwrap();
+        assert!(p.b.link(id).unwrap().is_established());
+    }
+}

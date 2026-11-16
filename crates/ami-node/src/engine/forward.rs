@@ -45,9 +45,15 @@ impl Engine {
             return;
         };
         let request = packet.flags.packet_type == PacketType::LinkRequest;
+        let link = request.then(|| LinkId::of_request(packet).destination());
         // A link that turned back on its own interface couldn't tell its
-        // two directions apart (D42).
-        if request && (out == arrival || !self.relay_links.has_room(arrival, now)) {
+        // two directions apart (D42). A link already carried isn't asked
+        // for again, in this form or with other signalling bytes (D50).
+        if let Some(link) = link
+            && (out == arrival
+                || self.relay_links.contains(&link)
+                || !self.relay_links.has_room(arrival, now))
+        {
             return;
         }
         if !self.outbound.has_room(FORWARDED_CLASS, out) || !self.budget.allow(arrival, now) {
@@ -60,8 +66,7 @@ impl Engine {
             return;
         }
         self.forwarded.insert(hash);
-        if request {
-            let link = LinkId::of_request(packet).destination();
+        if let Some(link) = link {
             self.relay_links
                 .add(link, arrival, out, packet.destination, now);
         } else if packet.context == 0

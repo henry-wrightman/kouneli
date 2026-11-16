@@ -263,7 +263,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 
 - **Choice:**
   - **Packets.** These match ADR 0004's sizes: an 83-byte request, a 115-byte proof, and an RTT packet. D50 adds the reference's 3 signalling bytes to both. The layouts, context values (0xFF for the proof, 0xFE for the RTT) and the link ID's inputs are *observe*.
-    - **Request:** the initiator's fresh X25519 key, then a fresh Ed25519 key, 64 bytes exactly.
+    - **Request:** the initiator's fresh X25519 key, then a fresh Ed25519 key, 64 bytes exactly (or 67 with signalling, D50).
     - **Proof:** the destination identity's Ed25519 signature, then the responder's fresh X25519 key.
     - **RTT:** the initiator's measured round trip, sealed on the link.
   - **Link ID.** The request's packet hash, truncated to 16 bytes. Relays change neither, so both ends agree.
@@ -826,7 +826,10 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **The proof's signature covers them.** It signs the link ID, the responder's X25519 key, the identity's Ed25519 key and then the signalling bytes. The rig confirmed this by checking a captured proof. So a relay or an attacker can't change the MTU a responder stated.
   - **Ami answers in kind.** A request with signalling gets a proof with Ami's own: mode 1, MTU 500 (`20 01 f4`). A request without gets a 96-byte proof, as before.
   - **Ami's own requests stay 64 bytes.** The reference takes them, and Ami offers nothing beyond 500 bytes. This leaves one less thing to verify.
-  - **Relays (D42)** check proofs the same way, so links across them carry the reference's proofs too.
+  - **Relays check only the signature (D42).** A relay checks a proof's shape and that the destination signed it, signalling included. It doesn't judge the mode or MTU, which are for the ends, so two reference nodes can link through an Ami relay whatever they signal.
+  - **One link, any signalling.** The packet hash covers the signalling bytes, but the link ID doesn't. So a request can be resent with other signalling bytes, under a new hash and the same ID.
+    - A relay doesn't pass on a request for a link it already carries.
+    - The responder answers such a variant with the stored proof and opens nothing, as for any replayed request (D23), within the interface's budget (D30).
 - **What it doesn't do:**
   - **Link MTU discovery.** Links stay at 500 bytes.
   - **Other modes.** If the reference adds encryption modes, Ami refuses them until it supports them.

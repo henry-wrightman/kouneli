@@ -150,19 +150,46 @@ fn signalling_ami_cant_honour_is_refused() {
 }
 
 #[test]
-fn a_proof_with_signalling_ami_cant_honour_is_refused() {
+fn a_signed_proof_with_signalling_ami_cant_honour_is_refused_by_the_ends_only() {
+    // The responder signs an MTU of 499: the signature holds, so a relay
+    // passes it (the ends judge the MTU), but the initiator refuses it.
     let (keys, destination, mut pending) = pair();
     let raw = request_with(&pending, &[0x20, 0x40, 0x00]);
     let (_, proof) = respond(&keys, destination, &parse(&raw), 0).unwrap();
     let proof = proof.packet();
-    // A proof re-signed with a smaller MTU is still refused for the MTU.
-    let mut small = proof.payload.to_vec();
-    small[LINK_PROOF_LEN + 2] = 0x00;
-    assert!(pending.accept_proof(&with(&proof, &small), 1).is_err());
+    let key = &proof.payload[64..96];
+    let small = [0x20, 0x01, 0xf3];
+    let mut signed = pending.link_id().as_bytes().to_vec();
+    signed.extend_from_slice(key);
+    signed.extend_from_slice(&keys.public().ed25519().to_bytes());
+    signed.extend_from_slice(&small);
+    let mut payload = keys.ed25519().sign(&signed).to_bytes().to_vec();
+    payload.extend_from_slice(key);
+    payload.extend_from_slice(&small);
+    let resigned = with(&proof, &payload);
+    assert!(proves_link(pending.link_id(), &keys.public(), &resigned));
+    assert_eq!(
+        pending.accept_proof(&resigned, 1).err(),
+        Some(ami_link::LinkError::Malformed)
+    );
+    // A changed byte breaks the signature for relays and ends alike.
+    let mut changed = proof.payload.to_vec();
+    changed[LINK_PROOF_LEN + 2] = 0x00;
     assert!(!proves_link(
         pending.link_id(),
         &keys.public(),
-        &with(&proof, &small)
+        &with(&proof, &changed)
     ));
     assert!(pending.accept_proof(&proof, 1).is_ok());
+}
+
+#[test]
+fn only_a_request_of_exactly_two_keys_and_signalling_has_its_signalling_left_out() {
+    // A 68-byte request is named by its whole hash, as any other shape is.
+    let (_, _, pending) = pair();
+    let raw = request_with(&pending, &[0x20, 0x40, 0x00, 0x00]);
+    let longer = parse(&raw);
+    let whole = ami_wire::packet_hash(&longer);
+    assert_eq!(LinkId::of_request(&longer).as_bytes()[..], whole[..16]);
+    assert_ne!(LinkId::of_request(&longer), pending.link_id());
 }

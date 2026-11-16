@@ -206,3 +206,25 @@ fn a_link_restarts_when_its_next_relay_changes() {
     );
     assert_eq!(line[0].links(), 1, "the old one closed");
 }
+
+#[test]
+fn a_request_with_other_signalling_bytes_isnt_passed_on_again() {
+    // Its packet hash differs, but it names the same link (D50).
+    let (mut line, _, to) = three();
+    line[0].send(&to, Priority::Payment, b"x", LATER).unwrap();
+    let request = request_in(&take(&mut line[0], ON, LATER));
+    line[1].receive(BACK, &request, LATER);
+    assert_eq!(take(&mut line[1], ON, LATER).len(), 1);
+    let parsed = parse(&request);
+    let mut payload = parsed.payload.to_vec();
+    payload.extend_from_slice(&[0x20, 0x01, 0xf4]);
+    let variant = Packet {
+        payload: &payload,
+        ..parsed
+    }
+    .encode(ami_types::limits::MTU)
+    .unwrap();
+    line[1].receive(BACK, &variant, LATER);
+    assert!(take(&mut line[1], ON, LATER).is_empty());
+    assert_eq!(line[1].relay_links(), 1);
+}
