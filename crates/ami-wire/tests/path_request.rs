@@ -136,10 +136,22 @@ fn anything_but_a_plain_data_packet_to_the_request_destination_is_refused() {
 fn a_relayed_request_keeps_the_destination_and_tag_and_names_the_relay() {
     let payload = [&[7; 16][..], &TAG[..5]].concat();
     let request = parse(&request_with(&payload)).unwrap();
-    let relayed = request.relayed(RELAY);
+    let relayed = request.relayed(RELAY).unwrap();
     assert_eq!(relayed.destination(), WANTED);
     assert_eq!(relayed.transport_id(), Some(RELAY));
     assert_eq!(relayed.tag(), &TAG[..5]);
+    assert_eq!(relayed.hops(), 1);
     let reread = parse(&relayed.encode()).unwrap();
     assert_eq!(reread, relayed);
+    assert_eq!(Packet::parse(&relayed.encode(), MTU).unwrap().hops, 1);
+}
+
+#[test]
+fn a_request_is_passed_on_no_further_than_the_hop_limit() {
+    let mut request = PathRequest::new(WANTED, None, TAG);
+    for hop in 1..=ami_types::limits::MAX_HOPS {
+        request = request.relayed(RELAY).unwrap();
+        assert_eq!(request.hops(), hop);
+    }
+    assert_eq!(request.relayed(RELAY), None);
 }

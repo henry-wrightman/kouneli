@@ -13,11 +13,14 @@
 mod chain;
 
 use ami_core::Inboxes;
-use ami_node::{Engine, PATH_REQUEST_INTERVAL, PATH_REQUESTS_PASSED_ON_PER_MINUTE};
+use ami_node::{
+    Engine, PATH_REQUEST_INTERVAL, PATH_REQUESTS_PASSED_ON_IN_ALL_PER_MINUTE,
+    PATH_REQUESTS_PASSED_ON_PER_MINUTE,
+};
 use ami_route::Millis;
-use ami_types::limits::PENDING_PATH_REQUESTS_MAX;
+use ami_types::limits::{MAX_HOPS, MTU};
 use ami_types::{Destination, InterfaceId, Priority, SendError};
-use ami_wire::{CONTEXT_PATH_RESPONSE, PacketType, PathRequest};
+use ami_wire::{CONTEXT_PATH_RESPONSE, Packet, PacketType, PathRequest};
 use chain::{BACK, LATER, NOW, ON, aspect, flood, node, parse, take, transport_id};
 
 /// A third interface on the first relay.
@@ -99,6 +102,7 @@ fn a_sender_two_relays_away_asks_and_the_answer_comes_back() {
     assert_eq!(onward[0].destination(), to);
     assert_eq!(onward[0].tag(), asked[0].tag(), "the same request");
     assert_eq!(onward[0].transport_id(), Some(transport_id(2)));
+    assert_eq!(onward[0].hops(), 1);
     let back = hop(&mut line, 2, BACK, 1, LATER);
     assert_eq!(answers(&back), [(to, Some(transport_id(4)))]);
     let answer = hop(&mut line, 1, BACK, 0, LATER);
@@ -196,14 +200,78 @@ fn closing_an_interface_forgets_what_it_waits_for() {
 }
 
 #[test]
-fn res_1_requests_waiting_for_answers_stay_within_their_limit() {
+fn res_1_requests_waiting_for_answers_grow_no_faster_than_the_budget() {
+    // A wait is started only for a request passed on within budget.
     let (mut line, _, _) = line(true);
-    for n in 0..=PENDING_PATH_REQUESTS_MAX {
+    for n in 0..1_024 {
         line[1].receive(BACK, &request(unknown(n), 1), LATER);
+        take(&mut line[1], ON, LATER);
     }
-    assert_eq!(line[1].path_requests_waiting(), PENDING_PATH_REQUESTS_MAX);
-    // Once the interval has passed, old entries make room.
-    let next = after(LATER, PATH_REQUEST_INTERVAL);
-    line[1].receive(BACK, &request(unknown(0), 2), next);
-    assert_eq!(line[1].path_requests_waiting(), 1);
+    let budget = usize::try_from(PATH_REQUESTS_PASSED_ON_PER_MINUTE).unwrap();
+    assert_eq!(line[1].path_requests_waiting(), budget);
+}
+
+#[test]
+fn a_copy_back_round_a_loop_is_dropped() {
+    let (mut line, _, to) = line(true);
+    assert!(line[1].open_interface(OTHER, 10_000_000, false, NOW));
+    take(&mut line[1], OTHER, LATER);
+    line[1].receive(BACK, &request(to, 1), LATER);
+    take(&mut line[1], OTHER, LATER);
+    // The same request, back on another interface.
+    line[1].receive(OTHER, &request(to, 1), LATER);
+    hop(&mut line, 1, ON, 2, LATER);
+    hop(&mut line, 2, BACK, 1, LATER);
+    assert_eq!(answers(&take(&mut line[1], BACK, LATER)).len(), 1);
+    assert!(answers(&take(&mut line[1], OTHER, LATER)).is_empty());
+}
+
+#[test]
+fn a_destination_the_relay_asks_for_itself_is_not_passed_on_again() {
+    let (mut line, _, to) = line(true);
+    assert_eq!(
+        line[1].send(&to, Priority::Bulk, b"m", LATER),
+        Err(SendError::NoPath)
+    );
+    assert_eq!(requests(&take(&mut line[1], ON, LATER)).len(), 1);
+    line[1].receive(BACK, &request(to, 1), LATER);
+    assert!(requests(&take(&mut line[1], ON, LATER)).is_empty());
+    assert_eq!(line[1].path_requests_waiting(), 0);
+}
+
+#[test]
+fn the_relay_passes_on_only_so_many_a_minute_in_all() {
+    let (mut line, _, _) = line(true);
+    let arrivals: Vec<InterfaceId> = (3..8).map(InterfaceId::new).collect();
+    for interface in &arrivals {
+        assert!(line[1].open_interface(*interface, 10_000_000, false, NOW));
+    }
+    let each = usize::try_from(PATH_REQUESTS_PASSED_ON_PER_MINUTE).unwrap();
+    let mut passed = 0;
+    let mut n = 0;
+    for interface in &arrivals {
+        for _ in 0..each {
+            line[1].receive(*interface, &request(unknown(n), 1), LATER);
+            n += 1;
+            passed += requests(&take(&mut line[1], ON, LATER)).len();
+        }
+    }
+    let in_all = usize::try_from(PATH_REQUESTS_PASSED_ON_IN_ALL_PER_MINUTE).unwrap();
+    assert!(arrivals.len().checked_mul(each).unwrap() > in_all);
+    assert_eq!(passed, in_all);
+}
+
+#[test]
+fn a_request_at_the_hop_limit_goes_no_further() {
+    let (mut line, _, to) = line(true);
+    let bytes = request(to, 1);
+    let at_limit = Packet {
+        hops: MAX_HOPS,
+        ..Packet::parse(&bytes, MTU).unwrap()
+    }
+    .encode(MTU)
+    .unwrap();
+    line[1].receive(BACK, &at_limit, LATER);
+    assert!(requests(&take(&mut line[1], ON, LATER)).is_empty());
+    assert_eq!(line[1].path_requests_waiting(), 0);
 }

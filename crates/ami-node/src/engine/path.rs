@@ -25,13 +25,22 @@ const PATH_REQUEST_CLASS: Priority = Priority::Control;
 /// (D31).
 const PATH_REQUEST_ROOM: usize = OUTBOUND_QUEUE_PER_CLASS / 4;
 
+/// Passed-on requests take at most half of that, so the node's own
+/// requests keep room (D46).
+const PASSED_ON_ROOM: usize = PATH_REQUEST_ROOM / 2;
+
 impl Engine {
     /// Asks every open interface with room for a path to `to`, unless it
     /// was asked for within the interval, too many requests are pending, or
     /// it is one of the node's own destinations. A transport node names
-    /// itself in the request.
+    /// itself in the request. With no interface to ask on, nothing is
+    /// recorded, so the next send asks again.
     pub(super) fn request_path(&mut self, to: &Destination, now: Millis) {
         if self.destinations.contains_key(to) {
+            return;
+        }
+        let ready = self.ready_for_requests(None, PATH_REQUEST_ROOM);
+        if ready.is_empty() || !self.path_requests.ask(*to, now) {
             return;
         }
         let mut tag = [0; PATH_REQUEST_TAG_MAX];
@@ -39,26 +48,23 @@ impl Engine {
             return;
         }
         let request = PathRequest::new(*to, self.router.transport(), tag);
-        self.send_request(&request, None, now);
+        self.push_request(&request, ready);
     }
 
-    /// Queues `request` on every open interface but `except` that has room,
-    /// unless its destination was asked for within the interval or too many
-    /// requests are pending. With no interface to ask on, nothing is
-    /// recorded, so the next attempt asks again.
-    fn send_request(&mut self, request: &PathRequest, except: Option<InterfaceId>, now: Millis) {
-        let ready: Vec<InterfaceId> = self
-            .interfaces
+    /// The open interfaces but `except` whose `control` queue holds fewer
+    /// than `room` frames.
+    fn ready_for_requests(&self, except: Option<InterfaceId>, room: usize) -> Vec<InterfaceId> {
+        self.interfaces
             .iter()
             .copied()
             .filter(|interface| {
                 Some(*interface) != except
-                    && self.outbound.queued(PATH_REQUEST_CLASS, *interface) < PATH_REQUEST_ROOM
+                    && self.outbound.queued(PATH_REQUEST_CLASS, *interface) < room
             })
-            .collect();
-        if ready.is_empty() || !self.path_requests.ask(request.destination(), now) {
-            return;
-        }
+            .collect()
+    }
+
+    fn push_request(&mut self, request: &PathRequest, ready: Vec<InterfaceId>) {
         let bytes = request.encode();
         for interface in ready {
             let _ = self
@@ -87,31 +93,53 @@ impl Engine {
             }
             return;
         }
-        let Some(transport_id) = self.router.transport() else {
+        if self.router.transport().is_none() {
             return;
-        };
+        }
         if self.knows_path(&wanted, now) {
             self.answer_for_other(&wanted, interface, now);
         } else {
-            self.pass_on(&request.relayed(transport_id), interface, now);
+            self.pass_on(&request, interface, now);
         }
     }
 
     /// Passes on a request for a destination this transport node has no
-    /// path to, on every interface but the one it came in on, and records
-    /// that interface as waiting for the answer (D46). A destination asked
-    /// for within the interval isn't asked again, whoever asks, so a request
-    /// that loops back goes no further. Each interface may have at most
-    /// [`crate::PATH_REQUESTS_PASSED_ON_PER_MINUTE`] passed on.
+    /// path to, one hop further, on every interface but the one it came in
+    /// on, and records that interface as waiting for the answer (D46). A
+    /// copy seen within the last minute came back round a loop and is
+    /// dropped. Another request for a destination already waited on joins
+    /// the wait and goes no further, and one the node asked for itself
+    /// within the interval isn't passed on. A wait is started only for a
+    /// request passed on within budget, so requests can't fill the table
+    /// faster than the budget allows.
     fn pass_on(&mut self, request: &PathRequest, arrival: InterfaceId, now: Millis) {
         let wanted = request.destination();
-        if !self.path_waits.wait_for(wanted, arrival, now)
+        if self.path_waits.seen(wanted, request.tag(), now) {
+            return;
+        }
+        if self.path_waits.join(wanted, arrival, now) {
+            self.path_waits.remember(wanted, request.tag(), now);
+            return;
+        }
+        let onward = self
+            .router
+            .transport()
+            .and_then(|transport_id| request.relayed(transport_id));
+        let ready = self.ready_for_requests(Some(arrival), PASSED_ON_ROOM);
+        let Some(onward) = onward else {
+            return;
+        };
+        if ready.is_empty()
             || !self.path_requests.may_ask(wanted, now)
             || !self.path_waits.spend(arrival, now)
         {
             return;
         }
-        self.send_request(request, Some(arrival), now);
+        // `may_ask` just allowed it, so this records it.
+        let _ = self.path_requests.ask(wanted, now);
+        self.path_waits.start(wanted, arrival, now);
+        self.path_waits.remember(wanted, request.tag(), now);
+        self.push_request(&onward, ready);
     }
 
     /// Answers the interfaces waiting for a path to `destination`, now that

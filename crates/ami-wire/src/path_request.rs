@@ -12,7 +12,7 @@
 
 use std::sync::OnceLock;
 
-use ami_types::limits::MTU;
+use ami_types::limits::{MAX_HOPS, MTU};
 use ami_types::{Aspect, Destination, TRUNCATED_HASH_LEN};
 
 use crate::naming::{NameHash, plain_destination_hash};
@@ -35,6 +35,7 @@ pub struct PathRequest {
     transport_id: Option<TransportId>,
     tag: [u8; PATH_REQUEST_TAG_MAX],
     tag_len: usize,
+    hops: u8,
 }
 
 /// Why a packet isn't a path request.
@@ -76,18 +77,22 @@ impl PathRequest {
             transport_id,
             tag,
             tag_len: PATH_REQUEST_TAG_MAX,
+            hops: 0,
         }
     }
 
-    /// The same request, passed on by the transport node `transport_id`:
-    /// the destination and tag are kept, so nodes that saw it already can
-    /// tell it is the same request (D46).
+    /// The same request, passed on by the transport node `transport_id`
+    /// one hop further: the destination and tag are kept, so nodes that saw
+    /// it already can tell it is the same request (D46). `None` past the
+    /// hop limit (spec §8).
     #[must_use]
-    pub const fn relayed(&self, transport_id: TransportId) -> Self {
-        Self {
+    pub fn relayed(&self, transport_id: TransportId) -> Option<Self> {
+        let hops = self.hops.checked_add(1).filter(|hops| *hops <= MAX_HOPS)?;
+        Some(Self {
             transport_id: Some(transport_id),
+            hops,
             ..*self
-        }
+        })
     }
 
     /// Reads a path request from `packet`.
@@ -128,6 +133,7 @@ impl PathRequest {
             transport_id,
             tag: bytes,
             tag_len: tag.len(),
+            hops: packet.hops,
         })
     }
 
@@ -141,6 +147,13 @@ impl PathRequest {
     #[must_use]
     pub const fn transport_id(&self) -> Option<TransportId> {
         self.transport_id
+    }
+
+    /// The hops the request has crossed: 0 from its sender, one more for
+    /// each transport node that passed it on. Unsigned.
+    #[must_use]
+    pub const fn hops(&self) -> u8 {
+        self.hops
     }
 
     /// The tag that tells this request apart from others.
@@ -165,7 +178,7 @@ impl PathRequest {
                 destination_type: DestinationType::Plain,
                 packet_type: PacketType::Data,
             },
-            hops: 0,
+            hops: self.hops,
             transport_id: None,
             destination: path_request_destination(),
             context: 0,
