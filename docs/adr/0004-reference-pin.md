@@ -141,10 +141,8 @@ The rig (decision register D49) ran the pinned reference against `amid` on 127.0
 
   Both directions work. *Confirmed*
 - **Path requests (D44).**
-  - A request is a plain data packet to `rnstransport.path.request` carrying the destination and a 16-byte tag.
-  - The reference answers a request for its own destination with its announce, context `0x0B`.
-
-  *Confirmed for a reference that isn't a transport node.*
+  - The reference answers Ami's request (a plain data packet to `rnstransport.path.request` carrying the destination and a 16-byte tag) for its own destination with its announce, context `0x0B`. *Confirmed for a reference that isn't a transport node*
+  - The reference's own requests weren't captured.
 - **Single packets (§9, D22).**
   - Both directions open. A 10-byte plaintext travels as 96 bytes: the ephemeral key (32), IV (16), one AES block (16) and HMAC (32).
   - The HKDF use and token layout therefore match. *Confirmed*
@@ -152,11 +150,13 @@ The rig (decision register D49) ran the pinned reference against `amid` on 127.0
   - The reference proves a single packet with an implicit proof: the 64-byte signature alone, to the packet's hash cut to 16 bytes, context 0.
   - Ami sends and reads only explicit 96-byte proofs (D47), so it ignores the reference's. Whether the reference takes Ami's explicit proofs isn't observed yet.
 - **Links (§9, D23).** *Corrected*
-  - The reference adds 3 signalling bytes to both its link request (67 bytes, seen as `20 40 00`) and its link proof (99 bytes, seen as `20 01 f4`). They appear to carry the link MTU (`0x1f4` is 500). *Inferred*
-  - The reference signs the link ID, its X25519 key, its Ed25519 key and the signalling bytes.
-  - The link ID is the hash of the request without the signalling bytes.
+  - The reference adds 3 signalling bytes to both its link request (67 bytes, seen as `20 40 00`) and its link proof (99 bytes, seen as `20 01 f4`). Read as a 3-bit field and a 21-bit MTU, they say 16,384 in the request and 500 in the proof. *Inferred*
+  - The reference signs the link ID, its X25519 key, its Ed25519 key and the signalling bytes. *Confirmed by verifying a captured proof's signature against each candidate*
+  - The link ID is the hash of the request without the signalling bytes. *Confirmed by hashing a captured request and comparing with the reference's own link ID*
   - The reference takes Ami's 64-byte request, but answers with signalling. Ami's strict parsers refuse both the longer request and the longer proof, so no link opens in either direction yet.
-- **On connecting,** the reference sends a 176-byte plain packet to `rnstransport.tunnel.synthesize`. Ami ignores it. *Observed*
+- **On connecting,** the reference sends a plain packet with a 176-byte payload to `rnstransport.tunnel.synthesize`. Ami ignores it. *Observed*
+
+The `interop_frames` test checks these sizes on every run.
 - **Still to observe:**
   - channel messages, keepalives and closes on a link;
   - a transport node's relaying and its answers for others;
@@ -166,5 +166,5 @@ The rig (decision register D49) ran the pinned reference against `amid` on 127.0
 ## Not verified
 
 - The interop rig observed only the facts listed in the previous section. Every other *inferred* and *observe* fact can still change.
-- The release notes call stamps backwards-compatible. Whether a strict parser that rejects trailing bytes (§6) accepts 1.6.0 announces is unknown until the rig runs. If the rig finds stamps where §6's rules would reject them, a spec patch must follow before `ami-wire` (item 8) is done.
+- With default settings, 1.6.0 announces carry no stamp, so the strict parser takes them. A destination that turns stamps on hasn't been observed. If its stamps sit where §6's rules would reject them, a spec patch must follow.
 - The GitHub release notes were read in summary only. The stamp plan rests on that summary.

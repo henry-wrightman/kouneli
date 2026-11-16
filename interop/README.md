@@ -13,10 +13,10 @@ This creates `target/interop/venv` with the given Python (default `python3.12`; 
 ## Run the interop tests
 
 ```sh
-AMI_INTEROP_PYTHON=$(interop/setup.sh) cargo test -p amid --test interop -- --ignored
+AMI_INTEROP_PYTHON=$(interop/setup.sh) cargo test -p amid --test interop --test interop_frames -- --ignored
 ```
 
-Each test starts `amid` listening on 127.0.0.1 and the reference as its TCP client, then checks what crossed. Without `AMI_INTEROP_PYTHON`, the tests stay ignored in `just check`.
+Each test starts `amid` listening on 127.0.0.1 and the reference as its TCP client, then checks what crossed. `interop_frames` also captures the frames and checks the sizes ADR 0004 records. The tests are `#[ignore]`d, so `just check` skips them. Run with `--ignored` but without `AMI_INTEROP_PYTHON`, they fail.
 
 ## Files
 

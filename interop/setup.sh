@@ -15,6 +15,7 @@ fi
 "$venv/bin/python" -m pip install --quiet --disable-pip-version-check \
     --require-hashes --only-binary :all: --no-deps \
     -r "$here/requirements.txt"
-"$venv/bin/python" -c "import RNS; assert RNS.__version__ == '1.6.0', RNS.__version__" 2>/dev/null \
-    || "$venv/bin/python" -m pip show rns | grep -q '^Version: 1.6.0$'
+# Every dependency is present, so the reference imports, at the pinned version.
+"$venv/bin/python" -m pip check --disable-pip-version-check > /dev/null
+"$venv/bin/python" -c "import RNS; assert RNS.__version__ == '1.6.0', RNS.__version__"
 echo "$venv/bin/python"

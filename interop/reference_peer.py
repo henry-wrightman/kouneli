@@ -10,6 +10,7 @@ Events go to stdout as JSON lines. Commands come on stdin as JSON lines:
 
     {"cmd": "announce"}
     {"cmd": "request_path", "to": HEX}
+    {"cmd": "has_path", "to": HEX}
     {"cmd": "send", "to": HEX, "app": NAME, "aspects": [..], "data": HEX}
     {"cmd": "link", "to": HEX, "app": NAME, "aspects": [..]}
     {"cmd": "quit"}

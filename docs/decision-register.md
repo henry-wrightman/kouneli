@@ -806,9 +806,9 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 ### D49. The interop rig
 
 - **Choice:**
-  - **The reference runs as its own program.** It runs only as a separate program, from a virtual environment in `target/interop/venv` that `interop/setup.sh` creates. The script installs exact versions by hash, wheels only, with no dependency resolution (ADR 0004). Python 3.12, because the pinned `cffi` and `pycparser` need 3.10 and 3.11.
+  - **The reference runs as its own program.** It runs only as a separate program, from a virtual environment in `target/interop/venv` that `interop/setup.sh` creates. The script installs exact versions by hash, wheels only, with no dependency resolution (ADR 0004). Python 3.12, because the pinned `cffi` wheels are built for it (and `pycparser` needs 3.11 or later).
   - **Ami's own driver.** `interop/reference_peer.py` uses only the reference's public API, as the manual describes it. It writes the reference's whole config: one TCP client interface to 127.0.0.1, no shared instance, no transport, no LAN discovery. So a test never reaches the network or a radio.
-  - **Rust tests drive both programs.** `crates/amid/tests/interop.rs` starts `amid` and the reference, and checks what each says it received. The tests are `#[ignore]`d, because `just check` can't assume the venv. They run with `AMI_INTEROP_PYTHON` set, and they fail rather than skip if it's missing.
+  - **Rust tests drive both programs.** `crates/amid/tests/interop.rs` starts `amid` and the reference, and checks what each says it received. `interop_frames.rs` captures the frames and checks the sizes ADR 0004 records. The tests are `#[ignore]`d, because `just check` can't assume the venv. They run with `AMI_INTEROP_PYTHON` set, and they fail rather than skip if it's missing.
   - **Captures for facts.** `interop/frame_proxy.py` records every frame between the two in hex, to confirm ADR 0004's *observe* facts.
   - **COMPAT-1 waits for links and proofs.** The four tests cover announces, path requests and single packets both ways. COMPAT-1 also needs links, which fail until Ami takes the reference's signalling bytes. So its test list waits for that change.
 - **What it doesn't do:**
