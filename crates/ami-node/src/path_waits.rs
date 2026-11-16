@@ -184,3 +184,113 @@ impl PathWaits {
         self.waiting.len()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use ami_route::Millis;
+    use ami_types::limits::PENDING_PATH_REQUESTS_MAX;
+    use ami_types::{Destination, InterfaceId};
+
+    use super::{PATH_REQUESTS_PASSED_ON_PER_MINUTE, PathWaits, SEEN_FOR, WAITING_INTERFACES_MAX};
+    use crate::path_requests::PATH_REQUEST_INTERVAL;
+
+    const TAG: &[u8] = &[1; 16];
+    const ON: InterfaceId = InterfaceId::new(1);
+
+    fn destination(n: usize) -> Destination {
+        let mut bytes = [0; 16];
+        bytes[..8].copy_from_slice(&n.to_le_bytes());
+        Destination::from_bytes(bytes)
+    }
+
+    #[test]
+    fn a_request_is_remembered_for_a_minute() {
+        assert_eq!(SEEN_FOR, Millis(60_000));
+        let mut waits = PathWaits::default();
+        waits.remember(destination(1), TAG, Millis(0));
+        let last = Millis(SEEN_FOR.0.checked_sub(1).unwrap());
+        assert!(waits.seen(destination(1), TAG, last));
+        assert!(!waits.seen(destination(1), TAG, SEEN_FOR));
+        assert!(
+            !waits.seen(destination(1), &TAG[..15], Millis(0)),
+            "another tag"
+        );
+    }
+
+    #[test]
+    fn a_full_memory_forgets_stale_requests_then_the_oldest() {
+        let mut waits = PathWaits::default();
+        for n in 0..PENDING_PATH_REQUESTS_MAX {
+            waits.remember(destination(n), TAG, Millis(u64::try_from(n).unwrap()));
+        }
+        let fresh = Millis(SEEN_FOR.0.checked_sub(1).unwrap());
+        waits.remember(destination(PENDING_PATH_REQUESTS_MAX), TAG, fresh);
+        assert!(!waits.seen(destination(0), TAG, fresh), "the oldest goes");
+        assert!(waits.seen(destination(1), TAG, fresh));
+        assert!(waits.seen(destination(PENDING_PATH_REQUESTS_MAX), TAG, fresh));
+        // Once they are stale, they make room together: a minute after the
+        // last of the first ones, only the fresh one is left.
+        let later = Millis(SEEN_FOR.0.checked_add(1_023).unwrap());
+        waits.remember(destination(0), TAG, later);
+        assert_eq!(waits.seen.len(), 2);
+    }
+
+    #[test]
+    fn a_wait_takes_each_interface_once_and_at_most_eight() {
+        let mut waits = PathWaits::default();
+        assert!(!waits.join(destination(1), ON, Millis(0)), "no wait yet");
+        waits.start(destination(1), ON, Millis(0));
+        assert!(waits.join(destination(1), ON, Millis(0)));
+        for id in 2..20 {
+            assert!(waits.join(destination(1), InterfaceId::new(id), Millis(0)));
+        }
+        let waiting = waits.take(&destination(1), Millis(0));
+        assert_eq!(waiting.len(), WAITING_INTERFACES_MAX);
+        assert_eq!(waiting[0], ON);
+        waits.start(destination(2), ON, Millis(0));
+        assert!(waits.join(destination(2), ON, Millis(0)));
+        assert_eq!(waits.take(&destination(2), Millis(0)), [ON]);
+    }
+
+    #[test]
+    fn a_wait_ends_after_the_interval() {
+        let mut waits = PathWaits::default();
+        waits.start(destination(1), ON, Millis(0));
+        assert!(!waits.join(destination(1), ON, PATH_REQUEST_INTERVAL));
+        assert!(
+            waits
+                .take(&destination(1), PATH_REQUEST_INTERVAL)
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn res_1_waits_stay_within_their_limit() {
+        let mut waits = PathWaits::default();
+        for n in 0..=PENDING_PATH_REQUESTS_MAX {
+            waits.start(destination(n), ON, Millis(0));
+        }
+        assert_eq!(waits.len(), PENDING_PATH_REQUESTS_MAX);
+        assert!(
+            waits
+                .take(&destination(PENDING_PATH_REQUESTS_MAX), Millis(0))
+                .is_empty()
+        );
+        waits.start(destination(0), ON, PATH_REQUEST_INTERVAL);
+        assert_eq!(waits.len(), 1, "stale waits make room");
+    }
+
+    #[test]
+    fn the_budget_is_per_minute_whenever_in_the_minute() {
+        let mut waits = PathWaits::default();
+        for n in 0..PATH_REQUESTS_PASSED_ON_PER_MINUTE {
+            assert!(waits.spend(ON, Millis(u64::from(n).checked_mul(1_000).unwrap())));
+        }
+        assert!(!waits.spend(ON, Millis(59_999)));
+        assert!(waits.spend(ON, Millis(60_000)));
+        assert!(
+            waits.spend(InterfaceId::new(2), Millis(60_000)),
+            "its own budget"
+        );
+    }
+}
