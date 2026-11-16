@@ -64,9 +64,23 @@ pub fn lines(from: impl Read + Send + 'static) -> Receiver<String> {
     received
 }
 
+/// How long `amid` may take to start. A first launch can be slow: macOS
+/// checks a freshly linked binary before it runs, which took about 20
+/// seconds on a development machine.
+pub const STARTUP: Duration = Duration::from_secs(60);
+
 /// The first line from `lines` within [`WAIT`] that `wanted` accepts.
-pub fn wait_for(lines: &Receiver<String>, mut wanted: impl FnMut(&str) -> bool) -> Option<String> {
-    let until = deadline();
+pub fn wait_for(lines: &Receiver<String>, wanted: impl FnMut(&str) -> bool) -> Option<String> {
+    wait_within(lines, WAIT, wanted)
+}
+
+/// The first line from `lines` within `wait` that `wanted` accepts.
+pub fn wait_within(
+    lines: &Receiver<String>,
+    wait: Duration,
+    mut wanted: impl FnMut(&str) -> bool,
+) -> Option<String> {
+    let until = Instant::now().checked_add(wait).unwrap();
     while let Some(left) = until.checked_duration_since(Instant::now()) {
         match lines.recv_timeout(left) {
             Ok(line) if wanted(&line) => return Some(line),
@@ -132,7 +146,7 @@ impl Amid {
         let said = lines(process.0.stderr.take().unwrap());
         let mut destination = String::new();
         let mut port = 0;
-        let ready = wait_for(&said, |line| {
+        let ready = wait_within(&said, STARTUP, |line| {
             if let Some(rest) = line.strip_prefix("amid: kizuna.zone is Destination(") {
                 destination = rest.trim_end_matches(')').to_owned();
             }
