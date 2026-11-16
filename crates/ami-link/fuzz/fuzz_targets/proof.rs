@@ -17,6 +17,17 @@ fuzz_target!(|data: &[u8]| {
         && let Ok(proof) = ProofPacket::from_packet(&packet)
     {
         assert!(packet.payload.len() == 64 || packet.payload.len() == PROOF_LEN);
+        // Checking never panics, whether or not the hash fits the address.
+        let signer = IdentityKeys::from_secrets(
+            X25519Secret::from_bytes([1; 32]),
+            Ed25519Secret::from_bytes(&[2; 32]),
+        );
+        let mut addressed = [0; 32];
+        for (to, from) in addressed.iter_mut().zip(packet.destination.as_bytes()) {
+            *to = *from;
+        }
+        let _ = proof.verify(&signer.public(), &addressed);
+        let _ = proof.verify(&signer.public(), &[0; 32]);
         let again = proof.packet_bytes();
         let reread = Packet::parse(&again, MTU)
             .ok()

@@ -149,7 +149,7 @@ The rig (decision register D49) ran the pinned reference against `amid` on 127.0
 - **Delivery proofs (D47).** *Corrected*
   - The reference proves a single packet with an implicit proof: the 64-byte signature alone, to the packet's hash cut to 16 bytes, context 0.
   - The signature is over the packet's full 32-byte hash. *Confirmed by verifying a captured proof*
-  - The reference takes both forms. *Confirmed: it took Ami's explicit 96-byte proofs before D52, and takes its implicit ones since.*
+  - The reference takes implicit proofs. *Confirmed by an interop test.* It also took Ami's explicit 96-byte proofs. *Observed once, by running that test against the code before D52; not in the suite.*
   - Ami used to read only explicit proofs, so it ignored the reference's. Since D52 it reads both and sends implicit ones.
 - **Links (§9, D23).** *Corrected*
   - The reference adds 3 signalling bytes to both its link request (67 bytes, seen as `20 40 00`) and its link proof (99 bytes, seen as `20 01 f4`). Read as a 3-bit field and a 21-bit MTU, they say 16,384 in the request and 500 in the proof. *Inferred*

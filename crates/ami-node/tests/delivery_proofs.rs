@@ -9,7 +9,7 @@
 mod common;
 
 use ami_core::Inbound;
-use ami_link::ProofPacket;
+use ami_link::{DeliveryProof, ProofPacket};
 use ami_node::{Engine, PROOF_WAIT, RECEIPTS_MAX};
 use ami_route::Millis;
 use ami_types::limits::MTU;
@@ -268,5 +268,37 @@ fn res_1_receipts_waiting_stay_within_their_limit_and_the_oldest_goes() {
     deliver(&mut a, &first, now);
     assert_eq!(a.deliveries_proven(), 0, "the oldest was forgotten");
     deliver(&mut a, &second, now);
+    assert_eq!(a.deliveries_proven(), 1);
+}
+
+#[test]
+fn an_explicit_proof_claiming_another_hash_spends_no_budget_at_the_sender() {
+    // It is forged, which needs no signature check to tell (D52), so a
+    // flood of them leaves the budget for the real proof, as at a relay.
+    let (mut a, mut b, to, _stream) = pair(true);
+    let (sent, proof) = sent_and_proven(&mut a, &mut b, &to);
+    let packet = Packet::parse(&sent, MTU).unwrap();
+    let explicit = ProofPacket::explicit(&DeliveryProof::for_packet(&keys(10), &packet));
+    let mut forged = explicit.packet_bytes();
+    // The claimed hash follows the header (2 bytes), destination (16) and
+    // context (1); change its last byte.
+    forged[2 + 16 + 1 + 31] ^= 1;
+    let score = a.interface_score(LINK, NOW).unwrap();
+    for _ in 0..50 {
+        a.receive(LINK, &forged, NOW);
+    }
+    assert!(a.interface_score(LINK, NOW).unwrap() < score);
+    assert_eq!(a.deliveries_proven(), 0);
+    a.receive(LINK, &proof, NOW);
+    assert_eq!(a.deliveries_proven(), 1, "the budget was left for it");
+}
+
+#[test]
+fn an_explicit_proof_of_the_right_hash_is_counted() {
+    let (mut a, mut b, to, _stream) = pair(true);
+    let (sent, _) = sent_and_proven(&mut a, &mut b, &to);
+    let packet = Packet::parse(&sent, MTU).unwrap();
+    let explicit = ProofPacket::explicit(&DeliveryProof::for_packet(&keys(10), &packet));
+    a.receive(LINK, &explicit.packet_bytes(), NOW);
     assert_eq!(a.deliveries_proven(), 1);
 }

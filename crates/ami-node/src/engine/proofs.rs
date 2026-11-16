@@ -50,12 +50,14 @@ impl Engine {
     /// anything: it spends the interface's budget and a signature check
     /// (spec §8) before it is verified against the identity the packet was
     /// sealed for. One that fails lowers the interface's score, as a bad
-    /// announce does.
+    /// announce does; an explicit one claiming another hash fails before it
+    /// spends anything (D52).
     fn take_own_proof(&mut self, proof: &ProofPacket, interface: InterfaceId, now: Millis) {
-        if !self.verification_allowed(interface, now) {
+        let forged = self.receipts.claims_other(proof);
+        if !forged && !self.verification_allowed(interface, now) {
             return;
         }
-        if !self.receipts.prove(proof, now) {
+        if forged || !self.receipts.prove(proof, now) {
             self.router.report_bad_announce(interface, now);
         }
     }

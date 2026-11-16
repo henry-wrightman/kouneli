@@ -76,6 +76,15 @@ impl Receipts {
             .is_some_and(|awaiting| awaiting.is_live(now))
     }
 
+    /// Whether `proof` is an explicit proof claiming another hash than the
+    /// packet it is addressed to: forged, which needs no signature check to
+    /// tell (D52).
+    pub(crate) fn claims_other(&self, proof: &ProofPacket) -> bool {
+        self.awaiting
+            .get(&proof.destination())
+            .is_some_and(|awaiting| proof.claims_other_than(&awaiting.hash))
+    }
+
     /// Takes `proof` if it proves an awaited packet, signed by the identity
     /// sent to, and counts the delivery. A proof that doesn't verify leaves
     /// the packet awaited, so a forged one can't cancel the real one.

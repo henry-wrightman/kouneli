@@ -203,7 +203,8 @@ fn compat_1_a_link_the_reference_closes_is_closed_at_ami_and_sends_go_on() {
 #[test]
 #[ignore = "needs the reference: AMI_INTEROP_PYTHON=$(interop/setup.sh)"]
 fn compat_1_ami_counts_the_references_implicit_proof_of_its_packet() {
-    // The reference proves every packet it receives, implicitly (D52).
+    // The rig's driver sets the reference to prove every packet it receives
+    // (`PROVE_ALL`), which it does implicitly (D52).
     let amid = Amid::start();
     let mut reference = Reference::start(amid.port);
     reference.hears(&amid);

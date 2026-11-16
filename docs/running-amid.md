@@ -19,7 +19,7 @@ amid run --data DIR [--listen ADDR]... [--connect ADDR]... [--udp BIND,BROADCAST
 `--prove-deliveries` makes the node sign a delivery proof for each single packet it hands to a stream, and send it back to the sender (D47, D52). It's off by default: each proof costs the node a signature and about 83 bytes back, which matters on LoRa.
 
 - **Proof form:** proofs are implicit, the signature alone, as the reference sends them.
-- **Reading proofs:** whether or not the flag is set, the node reads proofs of the single packets it sent, in either form. `status` counts them as `deliveries_proven`.
+- **Reading proofs:** whether or not the flag is set, the node reads proofs of the single packets it sent, in either form. `status` counts them as `deliveries_proven`: single packets this node sent whose delivery proofs verified. It shows this line whether or not the node relays.
 - **Applications:** nothing exposes deliveries to them yet (the §12 proposal is deferred).
 
 ## Relaying for others
@@ -36,8 +36,7 @@ amid run --data DIR [--listen ADDR]... [--connect ADDR]... [--udp BIND,BROADCAST
 - **In `status`:**
   - `transport on`;
   - `forwarded_remembered`: the forwarded packets it remembers, at most 16,384. This is not a running total;
-  - `relays_waiting`: the relayed announces queued;
-  - `deliveries_proven`: single packets this node sent whose delivery proofs verified (D47).
+  - `relays_waiting`: the relayed announces queued.
 
 ## Talking to a running daemon
 

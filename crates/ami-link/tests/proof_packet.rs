@@ -203,3 +203,23 @@ fn only_64_or_96_bytes_of_proof_read() {
         .collect();
     refused(&packets);
 }
+
+#[test]
+fn an_implicit_proof_readdressed_proves_nothing() {
+    // An implicit proof names its hash only by its destination, so a copy
+    // sent elsewhere must fail against the hash it really signs.
+    let recipient = IdentityKeys::generate().unwrap();
+    let delivered = packet(b"payment");
+    let hash = packet_hash(&delivered);
+    let raw = ProofPacket::implicit(&recipient, &delivered).packet_bytes();
+    let carried = parse(&raw);
+    let moved = Packet {
+        destination: Destination::from_bytes([7; 16]),
+        ..carried
+    };
+    let read = ProofPacket::from_packet(&moved).unwrap();
+    assert_eq!(
+        read.verify(&recipient.public(), &hash),
+        Err(LinkError::BadProof)
+    );
+}
