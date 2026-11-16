@@ -1,0 +1,237 @@
+//! Delivery proofs across relays (spec §10, decision register D48): a relay
+//! remembers each single packet it forwarded, and passes the destination's
+//! proof of it back the way the packet came, once the proof verifies.
+
+// Marks this file as test code, so Clippy lets it unwrap and index.
+#![cfg(test)]
+
+use ami_core::Inbound;
+use ami_link::DeliveryProof;
+use ami_node::Engine;
+use ami_route::{Millis, REVERSE_PER_INTERFACE, REVERSE_WAIT};
+use ami_types::limits::MTU;
+use ami_types::{Destination, Priority};
+use ami_wire::{Packet, PacketType, Propagation};
+
+mod chain;
+
+use chain::{
+    BACK, LATER, NOW, ON, aspect, flood, keys, node, parse, take, three, through, transport_id,
+};
+
+/// A, a relay and B, where B proves deliveries and A sends single packets
+/// only. The relay doesn't prove deliveries itself.
+fn line_of_three() -> (Vec<Engine>, Destination, Inbound) {
+    let (mut line, b_inboxes, to) = three();
+    let stream = b_inboxes.stream(to, &aspect());
+    line[0].set_open_links(false);
+    line[2].set_prove_deliveries(true);
+    (line, to, stream)
+}
+
+fn of_kind(frames: Vec<Vec<u8>>, kind: PacketType) -> Vec<Vec<u8>> {
+    frames
+        .into_iter()
+        .filter(|bytes| parse(bytes).flags.packet_type == kind)
+        .collect()
+}
+
+/// A sends one message across the relay, and B proves it. Returns A's
+/// packet and B's proof, which hasn't reached the relay yet.
+fn sent_and_proven(line: &mut [Engine], to: &Destination) -> (Vec<u8>, Vec<u8>) {
+    line[0]
+        .send(to, Priority::Payment, b"spend", LATER)
+        .unwrap();
+    let sent = of_kind(take(&mut line[0], ON, LATER), PacketType::Data);
+    line[1].receive(BACK, &sent[0], LATER);
+    let forwarded = take(&mut line[1], ON, LATER);
+    line[2].receive(BACK, &forwarded[0], LATER);
+    let back = of_kind(take(&mut line[2], BACK, LATER), PacketType::Proof);
+    assert_eq!(back.len(), 1);
+    (sent[0].clone(), back[0].clone())
+}
+
+fn at(offset: u64) -> Millis {
+    Millis(LATER.0.checked_add(offset).unwrap())
+}
+
+#[test]
+fn a_delivery_across_a_relay_is_proven() {
+    let (mut line, to, _stream) = line_of_three();
+    let (_, proof) = sent_and_proven(&mut line, &to);
+    assert_eq!(line[0].receipts_waiting(), 1);
+    assert_eq!(line[1].reverse_entries(), 1);
+    line[1].receive(ON, &proof, LATER);
+    let back = take(&mut line[1], BACK, LATER);
+    assert_eq!(back.len(), 1);
+    let packet = parse(&back[0]);
+    assert_eq!(
+        (
+            packet.flags.packet_type,
+            packet.hops,
+            packet.transport_id,
+            packet.flags.propagation
+        ),
+        (PacketType::Proof, 1, None, Propagation::Broadcast)
+    );
+    assert_eq!(line[1].reverse_entries(), 0, "forgotten once passed back");
+    line[0].receive(ON, &back[0], LATER);
+    assert_eq!(
+        (line[0].deliveries_proven(), line[0].receipts_waiting()),
+        (1, 0)
+    );
+}
+
+#[test]
+fn a_delivery_across_two_relays_is_proven() {
+    let (a, _) = node(1, false);
+    let (r1, _) = node(2, true);
+    let (r2, _) = node(4, true);
+    let (mut b, b_inboxes) = node(3, false);
+    let to = b.register(&aspect(), NOW);
+    let _stream = b_inboxes.stream(to, &aspect());
+    b.set_prove_deliveries(true);
+    let mut line = vec![a, r1, r2, b];
+    line[0].set_open_links(false);
+    flood(&mut line, NOW);
+    flood(&mut line, LATER);
+    let now = Millis(LATER.0 * 2);
+    flood(&mut line, now);
+    line[0].send(&to, Priority::Sync, b"block", now).unwrap();
+    flood(&mut line, now);
+    assert_eq!(line[0].deliveries_proven(), 1);
+    assert_eq!(
+        (line[1].reverse_entries(), line[2].reverse_entries()),
+        (0, 0)
+    );
+}
+
+#[test]
+fn a_relay_passes_back_only_a_proof_from_where_its_packet_went() {
+    let (mut line, to, _stream) = line_of_three();
+    let (_, proof) = sent_and_proven(&mut line, &to);
+    line[1].receive(BACK, &proof, LATER);
+    assert!(take(&mut line[1], BACK, LATER).is_empty());
+    assert!(take(&mut line[1], ON, LATER).is_empty());
+    line[1].receive(ON, &proof, LATER);
+    assert_eq!(take(&mut line[1], BACK, LATER).len(), 1);
+}
+
+#[test]
+fn a_relay_passes_a_proof_back_once() {
+    let (mut line, to, _stream) = line_of_three();
+    let (_, proof) = sent_and_proven(&mut line, &to);
+    line[1].receive(ON, &proof, LATER);
+    line[1].receive(ON, &proof, LATER);
+    assert_eq!(take(&mut line[1], BACK, LATER).len(), 1);
+}
+
+#[test]
+fn a_forged_proof_at_a_relay_is_dropped_and_the_real_one_still_passes() {
+    let (mut line, to, _stream) = line_of_three();
+    let (sent, proof) = sent_and_proven(&mut line, &to);
+    let forged = DeliveryProof::for_packet(&keys(99), &parse(&sent)).packet_bytes();
+    let score = line[1].interface_score(ON, LATER).unwrap();
+    line[1].receive(ON, &forged, LATER);
+    assert!(take(&mut line[1], BACK, LATER).is_empty());
+    assert_eq!(line[1].reverse_entries(), 1);
+    assert!(
+        line[1].interface_score(ON, LATER).unwrap() < score,
+        "a forged proof counts against the interface"
+    );
+    line[1].receive(ON, &proof, LATER);
+    assert_eq!(take(&mut line[1], BACK, LATER).len(), 1);
+}
+
+#[test]
+fn proofs_a_relay_has_no_entry_for_cost_nothing() {
+    // Checked before any budget, so a flood of them leaves the budget for
+    // the proof that matters.
+    let (mut line, to, _stream) = line_of_three();
+    let (_, proof) = sent_and_proven(&mut line, &to);
+    for n in 0_u32..200 {
+        let bytes = through(to, None, 0, &n.to_le_bytes());
+        let stranger = DeliveryProof::for_packet(&keys(3), &parse(&bytes));
+        line[1].receive(ON, &stranger.packet_bytes(), LATER);
+    }
+    assert!(take(&mut line[1], BACK, LATER).is_empty());
+    line[1].receive(ON, &proof, LATER);
+    assert_eq!(take(&mut line[1], BACK, LATER).len(), 1);
+}
+
+#[test]
+fn proofs_a_relay_awaits_spend_the_signature_budget() {
+    let (mut line, to, _stream) = line_of_three();
+    let (sent, proof) = sent_and_proven(&mut line, &to);
+    let forged = DeliveryProof::for_packet(&keys(99), &parse(&sent)).packet_bytes();
+    for _ in 0..50 {
+        line[1].receive(ON, &forged, LATER);
+    }
+    line[1].receive(ON, &proof, LATER);
+    assert!(
+        take(&mut line[1], BACK, LATER).is_empty(),
+        "no budget left this instant"
+    );
+    line[1].receive(ON, &proof, at(3_000));
+    assert_eq!(take(&mut line[1], BACK, at(3_000)).len(), 1);
+}
+
+#[test]
+fn a_relay_drops_a_proof_once_the_sender_stops_waiting() {
+    let (mut line, to, _stream) = line_of_three();
+    let (_, proof) = sent_and_proven(&mut line, &to);
+    line[1].receive(ON, &proof, at(REVERSE_WAIT.0));
+    assert!(take(&mut line[1], BACK, at(REVERSE_WAIT.0)).is_empty());
+    let almost = at(REVERSE_WAIT.0 - 1);
+    line[1].receive(ON, &proof, almost);
+    assert_eq!(take(&mut line[1], BACK, almost).len(), 1);
+}
+
+#[test]
+fn a_relay_remembers_only_packets_that_could_be_proven() {
+    // A link request has its own proof (D42), and the receiver opens only
+    // packets with context 0.
+    let (mut line, to, _stream) = line_of_three();
+    line[0].set_open_links(true);
+    line[0]
+        .send(&to, Priority::Payment, b"spend", LATER)
+        .unwrap();
+    for bytes in take(&mut line[0], ON, LATER) {
+        line[1].receive(BACK, &bytes, LATER);
+    }
+    assert_eq!((line[1].forwarded(), line[1].relay_links()), (2, 1));
+    let plain = through(to, Some(transport_id(2)), 0, b"other");
+    let other = Packet {
+        context: 1,
+        ..parse(&plain)
+    }
+    .encode(MTU)
+    .unwrap();
+    line[1].receive(BACK, &other, LATER);
+    assert_eq!(line[1].forwarded(), 3);
+    assert_eq!(line[1].reverse_entries(), 1);
+}
+
+#[test]
+fn closing_an_interface_forgets_the_packets_that_crossed_it() {
+    let (mut line, to, _stream) = line_of_three();
+    let (_, proof) = sent_and_proven(&mut line, &to);
+    line[1].close_interface(BACK);
+    assert_eq!(line[1].reverse_entries(), 0);
+    line[1].receive(ON, &proof, LATER);
+    assert!(take(&mut line[1], ON, LATER).is_empty());
+}
+
+#[test]
+fn res_1_a_relays_reverse_table_holds_at_most_its_share_from_one_neighbour() {
+    let (mut line, to, _stream) = line_of_three();
+    let flood = u32::try_from(REVERSE_PER_INTERFACE).unwrap() + 20;
+    for n in 0..flood {
+        let now = at(u64::from(n) * 20);
+        let bytes = through(to, Some(transport_id(2)), 0, &n.to_le_bytes());
+        line[1].receive(BACK, &bytes, now);
+        let _ = take(&mut line[1], ON, now);
+    }
+    assert_eq!(line[1].forwarded(), usize::try_from(flood).unwrap());
+    assert_eq!(line[1].reverse_entries(), REVERSE_PER_INTERFACE);
+}

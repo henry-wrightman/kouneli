@@ -1,7 +1,7 @@
-//! Delivery proofs for single packets between neighbours (spec §10, decision
-//! register D47): a node set to prove deliveries signs a proof for each
-//! single packet from a neighbour that it hands to a stream, and the sender
-//! checks it and counts the delivery.
+//! Delivery proofs for single packets (spec §10, decision register D47,
+//! D48): a node set to prove deliveries signs a proof for each single packet
+//! that it hands to a stream, and the sender checks it and counts the
+//! delivery. Relays passing proofs back are tested on their own.
 
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
@@ -146,7 +146,8 @@ fn a_proof_queues_in_bulk_whatever_class_the_message_claims() {
 }
 
 #[test]
-fn a_packet_that_crossed_a_relay_is_not_proven_yet() {
+fn a_packet_that_crossed_a_relay_is_proven_back_the_way_it_came() {
+    // The relay passes it on from there (D48).
     let (mut a, mut b, to, _stream) = pair(true);
     a.send(&to, Priority::Payment, b"spend", NOW).unwrap();
     let sent = frames(&mut a, NOW);
@@ -157,11 +158,14 @@ fn a_packet_that_crossed_a_relay_is_not_proven_yet() {
     .encode(MTU)
     .unwrap();
     b.receive(LINK, &relayed, NOW);
-    assert!(proofs(&frames(&mut b, NOW)).is_empty());
+    let back: Vec<_> = std::iter::from_fn(|| b.next_frame(NOW)).collect();
+    assert_eq!(back.len(), 1);
+    assert_eq!(back[0].0, LINK);
+    assert_eq!(kind(&back[0].1), PacketType::Proof);
 }
 
 #[test]
-fn a_send_through_a_relay_awaits_no_proof() {
+fn a_send_through_a_relay_awaits_its_proof() {
     let (mut a, _) = engine(1);
     let (mut b, _) = engine(10);
     a.set_open_links(false);
@@ -172,7 +176,7 @@ fn a_send_through_a_relay_awaits_no_proof() {
     let relayed = copy.relay([7; 16]).unwrap().encode(MTU).unwrap();
     a.receive(LINK, &relayed, NOW);
     a.send(&to, Priority::Payment, b"spend", NOW).unwrap();
-    assert_eq!(a.receipts_waiting(), 0);
+    assert_eq!(a.receipts_waiting(), 1);
 }
 
 #[test]

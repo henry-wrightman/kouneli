@@ -72,10 +72,7 @@ impl Engine {
         }
         let identity = self.router.identity(to).ok_or(SendError::NoPath)?;
         let hash = self.send_single(to, &identity, next_hop, class, payload, interface)?;
-        // Relays don't carry proofs back yet, so only a neighbour's can come.
-        if next_hop.is_none() {
-            self.receipts.expect(hash, identity, now);
-        }
+        self.receipts.expect(hash, identity, now);
         if self.open_links && !self.links.has_link_to(to) {
             self.start_link(to, &identity, route, now);
         }

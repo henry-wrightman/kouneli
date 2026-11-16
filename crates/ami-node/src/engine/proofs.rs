@@ -1,12 +1,14 @@
-//! Delivery proofs for single packets (spec §10, decision register D47).
-//! A node set to prove deliveries signs a proof for each single packet from
-//! a neighbour that it hands to a stream, and sends it back on the interface
-//! the packet came in on, in `bulk`. A sender checks proofs of the packets
-//! it sent to neighbours against the identity it sealed them for, and
+//! Delivery proofs for single packets (spec §10, decision register D47,
+//! D48). A node set to prove deliveries signs a proof for each single packet
+//! that it hands to a stream, and sends it back on the interface the packet
+//! came in on, in `bulk`. A relay passes a proof of a packet it forwarded
+//! back the way the packet came, once it verifies. A sender checks proofs
+//! of the packets it sent against the identity it sealed them for, and
 //! counts each one proven.
 
 use ami_link::DeliveryProof;
 use ami_route::Millis;
+use ami_types::limits::{MAX_HOPS, MTU};
 use ami_types::{InterfaceId, Priority};
 use ami_wire::Packet;
 
@@ -19,15 +21,10 @@ const PROOF_CLASS: Priority = Priority::Bulk;
 
 impl Engine {
     /// Sends a proof of `packet`, just handed to a stream, back on
-    /// `interface`, if this node proves deliveries and the packet came
-    /// straight from its sender: relays don't carry proofs back yet. With
-    /// no room in the queue nothing is signed; the message is delivered
-    /// either way.
+    /// `interface`, if this node proves deliveries. With no room in the
+    /// queue nothing is signed; the message is delivered either way.
     pub(super) fn prove_delivery(&mut self, packet: &Packet<'_>, interface: InterfaceId) {
-        if !self.prove_deliveries
-            || packet.hops != 0
-            || !self.outbound.has_room(PROOF_CLASS, interface)
-        {
+        if !self.prove_deliveries || !self.outbound.has_room(PROOF_CLASS, interface) {
             return;
         }
         let bytes = DeliveryProof::for_packet(&self.keys, packet).packet_bytes();
@@ -36,23 +33,74 @@ impl Engine {
         }
     }
 
-    /// Takes a delivery proof that arrived on `interface`. Only a proof of a
-    /// packet this node sent and still awaits costs anything: it spends the
-    /// interface's budget and a signature check (spec §8) before it is
-    /// verified against the identity the packet was sealed for. One that
-    /// fails lowers the interface's score, as a bad announce does.
+    /// Takes a delivery proof that arrived on `interface`: of a packet this
+    /// node sent, or else of one it forwarded.
     pub(super) fn take_proof(&mut self, packet: &Packet<'_>, interface: InterfaceId, now: Millis) {
         let Ok(proof) = DeliveryProof::from_packet(packet) else {
             return;
         };
-        if !self.receipts.awaits(&proof.destination(), now)
-            || !self.budget.allow(interface, now)
-            || !self.router.admit_for_verification(interface, now)
+        if self.receipts.awaits(&proof.destination(), now) {
+            self.take_own_proof(&proof, interface, now);
+        } else {
+            self.pass_proof_back(packet, &proof, interface, now);
+        }
+    }
+
+    /// Only a proof of a packet this node sent and still awaits costs
+    /// anything: it spends the interface's budget and a signature check
+    /// (spec §8) before it is verified against the identity the packet was
+    /// sealed for. One that fails lowers the interface's score, as a bad
+    /// announce does.
+    fn take_own_proof(&mut self, proof: &DeliveryProof, interface: InterfaceId, now: Millis) {
+        if !self.verification_allowed(interface, now) {
+            return;
+        }
+        if !self.receipts.prove(proof, now) {
+            self.router.report_bad_announce(interface, now);
+        }
+    }
+
+    /// Passes a proof of a packet this node forwarded back on the interface
+    /// the packet came in on, one hop further (D48). It must arrive where
+    /// the packet went out, and costs nothing until then. It must verify
+    /// against the destination's identity, within the interface's budget
+    /// and a signature check, so junk can't spend the entry before the real
+    /// proof comes. One that fails lowers the interface's score.
+    fn pass_proof_back(
+        &mut self,
+        packet: &Packet<'_>,
+        proof: &DeliveryProof,
+        arrival: InterfaceId,
+        now: Millis,
+    ) {
+        let key = proof.destination();
+        let Some(reverse) = self.reverses.find(&key, arrival, now) else {
+            return;
+        };
+        let back = reverse.back();
+        let Some(hops) = packet.hops.checked_add(1).filter(|hops| *hops <= MAX_HOPS) else {
+            return;
+        };
+        if !self.interfaces.contains(&back)
+            || !self.outbound.has_room(PROOF_CLASS, back)
+            || !self.verification_allowed(arrival, now)
         {
             return;
         }
-        if !self.receipts.prove(&proof, now) {
-            self.router.report_bad_announce(interface, now);
+        if proof.verify(&reverse.signer(), &reverse.hash()).is_err() {
+            self.router.report_bad_announce(arrival, now);
+            return;
         }
+        let onward = Packet { hops, ..*packet }.encode(MTU);
+        if let Ok(bytes) = onward
+            && self.outbound.push(PROOF_CLASS, (back, bytes))
+        {
+            self.reverses.remove(&key);
+        }
+    }
+
+    /// Spends `interface`'s inbound budget and a signature check.
+    fn verification_allowed(&mut self, interface: InterfaceId, now: Millis) -> bool {
+        self.budget.allow(interface, now) && self.router.admit_for_verification(interface, now)
     }
 }

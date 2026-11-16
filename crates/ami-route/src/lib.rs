@@ -14,6 +14,7 @@ mod config;
 mod lru;
 mod outbound;
 mod paths;
+mod reverse;
 mod router;
 mod seen;
 mod time;
@@ -26,5 +27,6 @@ pub use config::{
 };
 pub use outbound::Medium;
 pub use paths::Path;
+pub use reverse::{REVERSE_PER_INTERFACE, REVERSE_TABLE_MAX, REVERSE_WAIT, Reverse, ReverseTable};
 pub use router::{AnnounceOutcome, Router};
 pub use time::Millis;
