@@ -402,7 +402,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **The acceptor and routing.** Routing tracks 64 interfaces with admission state by default and at most 256 (D8, D20), counting configured ones; the 16 accepted connections leave room for them.
   - **No reconnection here.** A dialled TCP interface that closes stays closed; `amid` decides when to dial again. That keeps retry policy with configuration.
 - **What it doesn't give:** reconnection with backoff, eviction of a poor peer to make room for a new one, interface access codes (D12), TLS, and IPv6 multicast discovery. A peer that sends one valid frame within each idle period keeps its slot; per-interface scoring in `ami-core` closes interfaces whose packets keep failing.
-- **Revisit when:** `amid` and the interop rig run the drivers against the reference, or the queues or timeouts drop traffic under normal load.
+- **Revisit when:** `amid` and the interop rig run the drivers against the reference, or the queues or timeouts drop traffic under normal load. (The rig runs both against the reference over TCP and UDP on 127.0.0.1: ADR 0004.)
 
 ### D29. The core and its backend
 
@@ -813,7 +813,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **COMPAT-1 waits for links and proofs.** The four tests cover announces, path requests and single packets both ways. COMPAT-1 also needs links, which fail until Ami takes the reference's signalling bytes. So its test list waits for that change. Links open and carry messages since D50, so the list follows them.
 - **What it doesn't do:**
   - **Run in CI.** A nightly job is a harness change for the human.
-  - **UDP, relays, links over channels and stamps.** Later tests cover them.
+  - **Relays and stamps.** Later tests cover them. Links over channels have tests since D51, and UDP has its own (`interop_udp`).
 - **Revisit when:** the pin moves (new hashes and a rerun), or the suite (Phase 1 item 14) needs relays or UDP.
 
 ### D50. Link signalling bytes

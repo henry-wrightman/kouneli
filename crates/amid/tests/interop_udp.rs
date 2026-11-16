@@ -1,0 +1,119 @@
+//! Interop with the pinned reference Reticulum over UDP (spec §7, invariant
+//! COMPAT-1, decision register D28, D49): `amid` and the reference each with
+//! one UDP interface on 127.0.0.1, sending to the other's port. A datagram
+//! carries one packet, with no framing.
+//!
+//! UDP has no connection, so neither side announces when the other appears:
+//! a test asks for the path it needs, as a node joining a quiet network
+//! would. Ignored by default, like the other interop tests:
+//!
+//! ```text
+//! AMI_INTEROP_PYTHON=$(interop/setup.sh) cargo test -p amid --test interop_udp -- --ignored
+//! ```
+
+// Marks this file as test code, so Clippy lets it unwrap and index.
+#![cfg(test)]
+
+#[expect(dead_code, reason = "each interop test file uses part of the rig")]
+mod rig;
+
+use std::time::{Duration, Instant};
+
+use rig::{Amid, Reference, field, free_udp_ports, hex, wait_for};
+
+/// `amid` and the reference, each on its own UDP port.
+fn pair() -> (Amid, Reference) {
+    let (ami_port, reference_port) = free_udp_ports();
+    let amid = Amid::start_udp(ami_port, reference_port, &[]);
+    let reference = Reference::start_udp(reference_port, ami_port);
+    (amid, reference)
+}
+
+/// Asks the reference to find `amid`'s destination, and waits until it has.
+fn reference_finds(reference: &mut Reference, amid: &Amid) {
+    let until = Instant::now().checked_add(Duration::from_secs(15)).unwrap();
+    let ask = format!(r#"{{"cmd": "request_path", "to": "{}"}}"#, amid.destination);
+    let check = format!(r#"{{"cmd": "has_path", "to": "{}"}}"#, amid.destination);
+    reference.command(&ask);
+    while Instant::now() < until {
+        reference.command(&check);
+        let known = reference.wait("has_path").unwrap();
+        if known.contains("\"value\": true") {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    panic!("the reference never found Ami's destination");
+}
+
+#[test]
+#[ignore = "needs the reference: AMI_INTEROP_PYTHON=$(interop/setup.sh)"]
+fn compat_1_over_udp_a_single_packet_from_ami_opens_at_the_reference() {
+    let (amid, mut reference) = pair();
+    reference.command(r#"{"cmd": "announce"}"#);
+    assert!(amid.send_when_known(&reference.destination, "over udp"));
+    let got = reference
+        .wait("packet")
+        .expect("no packet at the reference");
+    assert_eq!(field(&got, "data"), hex(b"\x04over udp"));
+}
+
+#[test]
+#[ignore = "needs the reference: AMI_INTEROP_PYTHON=$(interop/setup.sh)"]
+fn compat_1_over_udp_the_reference_finds_ami_and_reaches_its_stream() {
+    // The reference asks for Ami's path, and Ami answers it (D44).
+    let (amid, mut reference) = pair();
+    let (_subscriber, messages) = amid.subscribe();
+    reference_finds(&mut reference, &amid);
+    reference.send_to(&amid, b"\x02over udp");
+    let got = wait_for(&messages, |_| true).expect("nothing reached the stream");
+    assert_eq!(got, r#"Payment text "over udp""#);
+}
+
+#[test]
+#[ignore = "needs the reference: AMI_INTEROP_PYTHON=$(interop/setup.sh)"]
+fn compat_1_over_udp_links_open_and_carry_messages_both_ways() {
+    let (amid, mut reference) = pair();
+    let (_subscriber, messages) = amid.subscribe();
+    // Ami's link: its first send starts it, its second goes on it.
+    reference.command(r#"{"cmd": "announce"}"#);
+    assert!(amid.send_when_known(&reference.destination, "opens"));
+    assert!(reference.wait("link_established").is_some());
+    assert!(amid.send(&reference.destination, "on it").status.success());
+    let got = reference
+        .wait("channel_message")
+        .expect("nothing on Ami's link");
+    assert_eq!(field(&got, "data"), hex(b"\x00\x04on it"));
+    // The reference's link, and a message Ami acknowledges.
+    reference_finds(&mut reference, &amid);
+    reference.link_to(&amid);
+    assert!(reference.wait("link_established").is_some());
+    reference.channel_send(1, b"\x00\x01vote");
+    let got = wait_for(&messages, |_| true).expect("nothing on the reference's link");
+    assert_eq!(got, r#"Consensus text "vote""#);
+    assert!(reference.wait("channel_delivered").is_some());
+}
+
+#[test]
+#[ignore = "needs the reference: AMI_INTEROP_PYTHON=$(interop/setup.sh)"]
+fn compat_1_over_udp_delivery_proofs_cross_both_ways() {
+    let (ami_port, reference_port) = free_udp_ports();
+    let amid = Amid::start_udp(ami_port, reference_port, &["--prove-deliveries"]);
+    let mut reference = Reference::start_udp(reference_port, ami_port);
+    let (_subscriber, messages) = amid.subscribe();
+    reference.command(r#"{"cmd": "announce"}"#);
+    assert!(amid.send_when_known(&reference.destination, "prove it"));
+    let until = Instant::now().checked_add(Duration::from_secs(15)).unwrap();
+    while !amid
+        .status()
+        .lines()
+        .any(|line| line == "deliveries_proven 1")
+    {
+        assert!(Instant::now() < until, "{}", amid.status());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    reference_finds(&mut reference, &amid);
+    reference.send_to(&amid, b"\x04prove me");
+    assert!(wait_for(&messages, |_| true).is_some());
+    assert!(reference.wait("delivered").is_some(), "no proof from Ami");
+}
