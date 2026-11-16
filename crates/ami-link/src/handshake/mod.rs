@@ -2,10 +2,12 @@
 //! D23).
 //!
 //! 1. **Request**, initiator to destination: a fresh X25519 key, then a
-//!    fresh Ed25519 key. The link ID is the request's truncated hash.
+//!    fresh Ed25519 key, then, from the reference, 3 signalling bytes (D50).
+//!    The link ID is the request's truncated hash, without the signalling.
 //! 2. **Proof**, responder to link: an Ed25519 signature by the destination's
 //!    identity over the link ID, the responder's fresh X25519 key and the
-//!    identity's Ed25519 key, then that X25519 key.
+//!    identity's Ed25519 key and any signalling, then that X25519 key and
+//!    the signalling: Ami's own if the request carried some.
 //! 3. **RTT**, initiator to link: the measured round trip, sealed on the link.
 //!
 //! Both ends derive the link key with HKDF-SHA256 over the shared secret of
@@ -17,16 +19,20 @@
 //! the responder with its identity key, the initiator with the fresh Ed25519
 //! key it sent in the request.
 
-use ami_crypto::{
-    Ed25519Public, Ed25519Secret, KEY_LEN, SIGNATURE_LEN, SharedKey, Signature, TokenKey,
-    X25519Public, X25519Secret,
-};
+mod parts;
+mod signalling;
+
+use ami_crypto::{Ed25519Secret, KEY_LEN, SIGNATURE_LEN, SharedKey, TokenKey, X25519Secret};
 use ami_types::Destination;
 use ami_wire::{DestinationType, IdentityKeys, IdentityPublic, Packet, PacketType};
 
 use crate::packet::{CONTEXT_LINK_PROOF, CONTEXT_NONE, is_addressed, unrouted};
 use crate::session::LinkKeys;
 use crate::{Link, LinkError, LinkId, LinkPacket};
+use parts::{InitiatorKeys, parse_request, signed_by_proof, split_proof};
+use signalling::OWN;
+pub use signalling::SIGNALLING_LEN;
+pub(crate) use signalling::without_signalling;
 
 /// Length of a link request's payload: two public keys.
 pub const LINK_REQUEST_LEN: usize = 2 * KEY_LEN;
@@ -182,10 +188,13 @@ impl PendingLink {
         if !addressed {
             return Err(LinkError::Malformed);
         }
-        let (signature, key) = split_proof(proof.payload)?;
+        let (signature, key, signalling) = split_proof(proof.payload)?;
         let signer = self.identity.ed25519();
         signer
-            .verify(&signed_by_proof(self.id, &key, signer), &signature)
+            .verify(
+                &signed_by_proof(self.id, &key, signer, signalling),
+                &signature,
+            )
             .map_err(|_| LinkError::BadProof)?;
         let shared = secret
             .diffie_hellman(&key)
@@ -211,12 +220,12 @@ pub fn proves_link(id: LinkId, identity: &IdentityPublic, proof: &Packet<'_>) ->
     if !addressed {
         return false;
     }
-    let Ok((signature, key)) = split_proof(proof.payload) else {
+    let Ok((signature, key, signalling)) = split_proof(proof.payload) else {
         return false;
     };
     let signer = identity.ed25519();
     signer
-        .verify(&signed_by_proof(id, &key, signer), &signature)
+        .verify(&signed_by_proof(id, &key, signer, signalling), &signature)
         .is_ok()
 }
 
@@ -274,10 +283,14 @@ fn answer(
         .map_err(|_| LinkError::InvalidKey)?;
     let key = secret.public_key();
     let signer = keys.ed25519();
-    let signature = signer.sign(&signed_by_proof(id, &key, &signer.public_key()));
-    let mut payload = Vec::with_capacity(LINK_PROOF_LEN);
+    // A request with signalling is answered with Ami's own (D50).
+    let signalling = initiator.signalling.map(|_| OWN);
+    let signed = signed_by_proof(id, &key, &signer.public_key(), signalling);
+    let signature = signer.sign(&signed);
+    let mut payload = Vec::with_capacity(LINK_PROOF_LEN.saturating_add(SIGNALLING_LEN));
     payload.extend_from_slice(&signature.to_bytes());
     payload.extend_from_slice(key.as_bytes());
+    payload.extend_from_slice(signalling.as_ref().map_or(&[][..], |own| &own[..]));
     let link_keys = LinkKeys {
         token: link_key(&shared, id)?,
         signing: Ed25519Secret::from_bytes(&signer.to_bytes()),
@@ -302,55 +315,6 @@ const fn request_packet(destination: Destination, payload: &[u8]) -> Packet<'_> 
         CONTEXT_NONE,
         payload,
     )
-}
-
-/// The initiator's public keys from a request.
-#[derive(Debug)]
-struct InitiatorKeys {
-    x25519: X25519Public,
-    ed25519: Ed25519Public,
-}
-
-/// The initiator's keys from a request, after checking the length and both
-/// keys' encodings.
-fn parse_request(payload: &[u8]) -> Result<InitiatorKeys, LinkError> {
-    let (encryption, signing) = payload
-        .split_first_chunk::<KEY_LEN>()
-        .ok_or(LinkError::Malformed)?;
-    let signing: &[u8; KEY_LEN] = signing.try_into().map_err(|_| LinkError::Malformed)?;
-    let encryption = X25519Public::from_bytes(*encryption);
-    if !encryption.is_canonical() {
-        return Err(LinkError::Malformed);
-    }
-    let signing = Ed25519Public::from_bytes(*signing).map_err(|_| LinkError::Malformed)?;
-    Ok(InitiatorKeys {
-        x25519: encryption,
-        ed25519: signing,
-    })
-}
-
-/// The signature and responder key from a proof, after checking the length
-/// and the key's encoding.
-fn split_proof(payload: &[u8]) -> Result<(Signature, X25519Public), LinkError> {
-    let (signature, key) = payload
-        .split_first_chunk::<SIGNATURE_LEN>()
-        .ok_or(LinkError::Malformed)?;
-    let key: &[u8; KEY_LEN] = key.try_into().map_err(|_| LinkError::Malformed)?;
-    let key = X25519Public::from_bytes(*key);
-    if !key.is_canonical() {
-        return Err(LinkError::Malformed);
-    }
-    Ok((Signature::from_bytes(*signature), key))
-}
-
-/// What a link proof signs (*observe*): 80 bytes, a length no other Ami
-/// signature has, so a proof can't be passed off as anything else.
-fn signed_by_proof(id: LinkId, key: &X25519Public, signer: &Ed25519Public) -> Vec<u8> {
-    let mut signed = Vec::with_capacity(id.as_bytes().len().saturating_add(2 * KEY_LEN));
-    signed.extend_from_slice(id.as_bytes());
-    signed.extend_from_slice(key.as_bytes());
-    signed.extend_from_slice(&signer.to_bytes());
-    signed
 }
 
 fn link_key(shared: &SharedKey, id: LinkId) -> Result<TokenKey, LinkError> {

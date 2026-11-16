@@ -262,7 +262,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 ### D23. The link handshake
 
 - **Choice:**
-  - **Packets.** These match ADR 0004's sizes: an 83-byte request, a 115-byte proof, and an RTT packet. The layouts, context values (0xFF for the proof, 0xFE for the RTT) and the link ID's inputs are *observe*.
+  - **Packets.** These match ADR 0004's sizes: an 83-byte request, a 115-byte proof, and an RTT packet. D50 adds the reference's 3 signalling bytes to both. The layouts, context values (0xFF for the proof, 0xFE for the RTT) and the link ID's inputs are *observe*.
     - **Request:** the initiator's fresh X25519 key, then a fresh Ed25519 key, 64 bytes exactly.
     - **Proof:** the destination identity's Ed25519 signature, then the responder's fresh X25519 key.
     - **RTT:** the initiator's measured round trip, sealed on the link.
@@ -815,6 +815,22 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Run in CI.** A nightly job is a harness change for the human.
   - **UDP, relays, links over channels and stamps.** Later tests cover them.
 - **Revisit when:** the pin moves (new hashes and a rerun), or the suite (Phase 1 item 14) needs relays or UDP.
+
+### D50. Link signalling bytes
+
+- **Choice:**
+  - **What they are.** The reference appends 3 signalling bytes to its link requests and proofs (ADR 0004, observed): a 3-bit mode, then a 21-bit MTU, big-endian (*inferred*). The rig saw mode 1 in both, with an MTU of 16,384 in a request and 500 in a proof.
+  - **Ami takes them.** A request may be 64 or 67 bytes, and a proof 96 or 99. Any other length is still refused (§6).
+  - **What Ami accepts in them.** Mode 1 only, the token format Ami speaks (§9), and an MTU of at least 500. Ami's links keep a 500-byte MTU (`LINK_MDU`, D23), so an MTU above 500 is only an offer Ami doesn't take up. A smaller one would make Ami's packets too big for the peer, so that link is refused.
+  - **The link ID leaves them out.** It is the hash of the request without the signalling bytes. The rig confirmed this against the reference's own link ID. So the same keys with and without signalling name one link, and the D23 rule against replayed requests covers both forms.
+  - **The proof's signature covers them.** It signs the link ID, the responder's X25519 key, the identity's Ed25519 key and then the signalling bytes. The rig confirmed this by checking a captured proof. So a relay or an attacker can't change the MTU a responder stated.
+  - **Ami answers in kind.** A request with signalling gets a proof with Ami's own: mode 1, MTU 500 (`20 01 f4`). A request without gets a 96-byte proof, as before.
+  - **Ami's own requests stay 64 bytes.** The reference takes them, and Ami offers nothing beyond 500 bytes. This leaves one less thing to verify.
+  - **Relays (D42)** check proofs the same way, so links across them carry the reference's proofs too.
+- **What it doesn't do:**
+  - **Link MTU discovery.** Links stay at 500 bytes.
+  - **Other modes.** If the reference adds encryption modes, Ami refuses them until it supports them.
+- **Revisit when:** the rig shows other modes or MTUs below 500, or Ami needs links above 500 bytes (for example on TCP, for chunked transfers).
 
 ## Deferred past the MVP
 

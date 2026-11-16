@@ -6,6 +6,8 @@
 use ami_types::{Destination, TRUNCATED_HASH_LEN};
 use ami_wire::{DestinationType, Flags, Packet, PacketType, Propagation, packet_hash};
 
+use crate::handshake::{LINK_REQUEST_LEN, without_signalling};
+
 /// Context byte of a link proof, the handshake's second packet (*observe*).
 pub const CONTEXT_LINK_PROOF: u8 = 0xFF;
 
@@ -20,11 +22,17 @@ pub(crate) const CONTEXT_NONE: u8 = 0;
 pub struct LinkId([u8; TRUNCATED_HASH_LEN]);
 
 impl LinkId {
-    /// The ID of the link a request opens: the request's packet hash,
-    /// truncated (*observe*). Relays change neither, so both ends agree.
+    /// The ID of the link a request opens: the request's packet hash
+    /// without any signalling bytes (D50), truncated. Relays change
+    /// neither, so both ends agree. The interop rig confirmed this against
+    /// the reference's own link ID.
     #[must_use]
     pub fn of_request(request: &Packet<'_>) -> Self {
-        let hash = packet_hash(request);
+        let payload = without_signalling(request.payload, LINK_REQUEST_LEN);
+        let hash = packet_hash(&Packet {
+            payload,
+            ..*request
+        });
         let mut id = [0; TRUNCATED_HASH_LEN];
         for (to, from) in id.iter_mut().zip(hash.iter()) {
             *to = *from;

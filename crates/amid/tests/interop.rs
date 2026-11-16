@@ -82,3 +82,41 @@ fn compat_1_the_reference_answers_amis_path_request() {
     assert!(amid.send_when_known(&reference.destination, "after the answer"));
     assert!(reference.wait("packet").is_some());
 }
+
+#[test]
+#[ignore = "needs the reference: AMI_INTEROP_PYTHON=$(interop/setup.sh)"]
+fn compat_1_a_link_from_ami_opens_at_the_reference() {
+    // Ami's first send to a neighbour starts a link (D31). The reference
+    // opens its side once Ami's RTT packet arrives, after Ami checked the
+    // reference's proof with its signalling bytes (D50).
+    let amid = Amid::start();
+    let mut reference = Reference::start(amid.port);
+    reference.hears(&amid);
+    reference.command(r#"{"cmd": "announce"}"#);
+    assert!(amid.send_when_known(&reference.destination, "open a link"));
+    let opened = reference
+        .wait("link_established")
+        .expect("no link at the reference");
+    assert_eq!(field(&opened, "side"), "responder");
+}
+
+#[test]
+#[ignore = "needs the reference: AMI_INTEROP_PYTHON=$(interop/setup.sh)"]
+fn compat_1_a_link_from_the_reference_opens_with_ami() {
+    // The reference's request carries signalling bytes, and its link opens
+    // once Ami's proof, with Ami's own signalling, verifies (D50).
+    let amid = Amid::start();
+    let mut reference = Reference::start(amid.port);
+    reference.hears(&amid);
+    let link = format!(
+        r#"{{"cmd": "link", "to": "{}", "app": "kizuna", "aspects": ["zone"]}}"#,
+        amid.destination
+    );
+    reference.command(&link);
+    let requested = reference.wait("link_requested").unwrap();
+    let opened = reference
+        .wait("link_established")
+        .expect("no link from Ami's proof");
+    assert_eq!(field(&opened, "side"), "initiator");
+    assert_eq!(field(&opened, "link"), field(&requested, "link"));
+}
