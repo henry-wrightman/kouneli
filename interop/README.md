@@ -13,15 +13,15 @@ This creates `target/interop/venv` with the given Python (default `python3.12`; 
 ## Run the interop tests
 
 ```sh
-AMI_INTEROP_PYTHON=$(interop/setup.sh) cargo test -p amid --test interop --test interop_frames -- --ignored
+AMI_INTEROP_PYTHON=$(interop/setup.sh) cargo test -p amid --test 'interop*' -- --ignored
 ```
 
-Each test starts `amid` listening on 127.0.0.1 and the reference as its TCP client, then checks what crossed. `interop_frames` also captures the frames and checks the sizes ADR 0004 records. The tests are `#[ignore]`d, so `just check` skips them. Run with `--ignored` but without `AMI_INTEROP_PYTHON`, they fail.
+Each test starts `amid` listening on 127.0.0.1 and the reference as its TCP client, then checks what crossed. `interop_frames` also captures the frames and checks the sizes ADR 0004 records. `interop_udp` gives each side a UDP socket on 127.0.0.1 instead. The tests are `#[ignore]`d, so `just check` skips them. Run with `--ignored` but without `AMI_INTEROP_PYTHON`, they fail.
 
 ## Files
 
 - **`reference_peer.py`:** Ami's own driver for the reference, written against its public API.
-  - It writes the reference's config: one TCP client interface, no shared instance, no transport and no LAN discovery.
+  - It writes the reference's config: one TCP client or UDP interface on 127.0.0.1, no shared instance, no transport and no LAN discovery.
   - It prints events as JSON lines and takes commands on stdin. The list is in the file.
 - **`frame_proxy.py`:** a TCP proxy that sits between two peers and writes every frame it sees, in hex, to a JSON lines file. Use it to capture what the reference sends, for example to confirm a fact ADR 0004 marks *observe*:
 

@@ -52,7 +52,7 @@ interop python="python3.12":
     #!/bin/sh
     set -eu
     python="$(sh interop/setup.sh {{python}})"
-    AMI_INTEROP_PYTHON="$python" cargo test -p amid --test interop --test interop_frames --locked -- --ignored
+    AMI_INTEROP_PYTHON="$python" cargo test -p amid --test 'interop*' --locked -- --ignored
 
 # Format the code.
 fmt:

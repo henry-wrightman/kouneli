@@ -14,6 +14,7 @@
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
 
+#[expect(dead_code, reason = "each interop test file uses part of the rig")]
 mod rig;
 
 use std::time::Duration;

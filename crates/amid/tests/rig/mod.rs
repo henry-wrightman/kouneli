@@ -114,7 +114,24 @@ pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// An `amid` daemon listening on 127.0.0.1, with [`ASPECT`] registered.
+/// Held while UDP tests pick ports and start both sides, so parallel tests
+/// can't take each other's ports between the pick and the bind.
+pub static UDP_PORTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Two free UDP ports on 127.0.0.1, for `amid` and the reference. Another
+/// program could still take one before they bind it, which fails the test
+/// at startup, never silently. Pick them while holding [`UDP_PORTS`].
+pub fn free_udp_ports() -> (u16, u16) {
+    let first = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let second = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    (
+        first.local_addr().unwrap().port(),
+        second.local_addr().unwrap().port(),
+    )
+}
+
+/// An `amid` daemon on 127.0.0.1, listening for TCP (`port`) or with one
+/// UDP interface (`port` 0), with [`ASPECT`] registered.
 pub struct Amid {
     // Fields drop in order: the process stops before its directory goes.
     _process: Running,
@@ -132,18 +149,25 @@ impl Amid {
 
     /// `amid` with `extra` flags after the usual ones.
     pub fn start_with(extra: &[&str]) -> Self {
+        let amid = Self::spawn(&["--listen", "127.0.0.1:0"], extra);
+        assert_ne!(amid.port, 0, "amid isn't listening");
+        amid
+    }
+
+    /// `amid` with one UDP interface on 127.0.0.1:`own`, sending to
+    /// 127.0.0.1:`peer` (D28), and `extra` flags.
+    pub fn start_udp(own: u16, peer: u16, extra: &[&str]) -> Self {
+        let udp = format!("127.0.0.1:{own},127.0.0.1:{peer}");
+        Self::spawn(&["--udp", &udp], extra)
+    }
+
+    fn spawn(interface: &[&str], extra: &[&str]) -> Self {
         let data = Dir::new("amid");
         let mut process = Running(
             Command::new(AMID)
-                .args([
-                    "run",
-                    "--listen",
-                    "127.0.0.1:0",
-                    "--aspect",
-                    ASPECT,
-                    "--data",
-                ])
+                .args(["run", "--aspect", ASPECT, "--data"])
                 .arg(&data.0)
+                .args(interface)
                 .args(extra)
                 .stderr(Stdio::piped())
                 .spawn()
@@ -161,7 +185,7 @@ impl Amid {
             }
             line.starts_with("amid: running as")
         });
-        assert!(ready.is_some() && port != 0, "amid didn't start");
+        assert!(ready.is_some(), "amid didn't start");
         Self {
             _process: process,
             _said: said,
@@ -218,7 +242,7 @@ impl Amid {
     }
 }
 
-/// The reference, as a TCP client of `amid`, with its own destination
+/// The reference, as a TCP client of `amid` or on a UDP socket, with its own destination
 /// `kizuna.ref`, which proves every packet it receives.
 pub struct Reference {
     _process: Running,
@@ -231,6 +255,16 @@ pub struct Reference {
 impl Reference {
     /// The reference, connecting to `port` on 127.0.0.1.
     pub fn start(port: u16) -> Self {
+        Self::start_on(&port.to_string())
+    }
+
+    /// The reference with a UDP interface on 127.0.0.1:`own`, sending to
+    /// 127.0.0.1:`peer`.
+    pub fn start_udp(own: u16, peer: u16) -> Self {
+        Self::start_on(&format!("udp:{own}:{peer}"))
+    }
+
+    fn start_on(interface: &str) -> Self {
         let python = std::env::var_os("AMI_INTEROP_PYTHON").expect(NEEDS);
         let script = interop("reference_peer.py");
         let config = Dir::new("reference");
@@ -238,14 +272,15 @@ impl Reference {
             Command::new(python)
                 .arg(script)
                 .arg(&config.0)
-                .args([&port.to_string(), "kizuna", "ref"])
+                .args([interface, "kizuna", "ref"])
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .spawn()
                 .unwrap(),
         );
         let events = lines(process.0.stdout.take().unwrap());
-        let ready = wait_for(&events, |line| line.contains("\"event\": \"ready\"")).unwrap();
+        let ready = wait_for(&events, |line| line.contains("\"event\": \"ready\""))
+            .expect("the reference didn't start: is its port free?");
         Self {
             destination: field(&ready, "destination"),
             events,

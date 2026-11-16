@@ -154,9 +154,9 @@ tests = [
 [[invariant]]
 id = "COMPAT-1"
 text = "In compatibility mode, Ami interoperates with the pinned reference Reticulum version for announces, links and single-packet delivery."
-# The interop tests run by hand or nightly (`just interop`), over TCP on
-# 127.0.0.1 only. Not covered: UDP, relays, and answering the
-# reference's keepalives (decision register D49, D51).
+# The interop tests run by hand or nightly (`just interop`), over TCP and
+# UDP unicast on 127.0.0.1. Not covered: UDP broadcast, relays, and
+# answering the reference's keepalives (decision register D49, D51).
 tests = [
     "amid::interop::compat_1_the_reference_takes_amis_announce",
     "amid::interop::compat_1_ami_takes_the_references_announce_and_its_single_packet_opens_there",
@@ -171,4 +171,9 @@ tests = [
     "amid::interop::compat_1_the_reference_takes_amis_implicit_proof",
     "amid::interop_frames::compat_1_the_frames_have_the_sizes_adr_0004_records",
     "amid::interop_frames::compat_1_each_side_takes_the_others_link_acknowledgements",
+    "amid::interop_udp::compat_1_over_udp_a_single_packet_from_ami_opens_at_the_reference",
+    "amid::interop_udp::compat_1_over_udp_the_reference_finds_ami_and_reaches_its_stream",
+    "amid::interop_udp::compat_1_over_udp_links_open_and_carry_messages_both_ways",
+    "amid::interop_udp::compat_1_over_udp_delivery_proofs_cross_both_ways",
+    "amid::interop_udp::compat_1_over_udp_the_reference_answers_amis_path_request",
 ]

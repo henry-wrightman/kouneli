@@ -402,7 +402,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **The acceptor and routing.** Routing tracks 64 interfaces with admission state by default and at most 256 (D8, D20), counting configured ones; the 16 accepted connections leave room for them.
   - **No reconnection here.** A dialled TCP interface that closes stays closed; `amid` decides when to dial again. That keeps retry policy with configuration.
 - **What it doesn't give:** reconnection with backoff, eviction of a poor peer to make room for a new one, interface access codes (D12), TLS, and IPv6 multicast discovery. A peer that sends one valid frame within each idle period keeps its slot; per-interface scoring in `ami-core` closes interfaces whose packets keep failing.
-- **Revisit when:** `amid` and the interop rig run the drivers against the reference, or the queues or timeouts drop traffic under normal load.
+- **Revisit when:** `amid` and the interop rig run the drivers against the reference, or the queues or timeouts drop traffic under normal load. (The rig runs both against the reference over TCP, and UDP unicast, on 127.0.0.1: ADR 0004. UDP broadcast and self-heard packets are untested.)
 
 ### D29. The core and its backend
 
@@ -807,14 +807,14 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 
 - **Choice:**
   - **The reference runs as its own program.** It runs only as a separate program, from a virtual environment in `target/interop/venv` that `interop/setup.sh` creates. The script installs exact versions by hash, wheels only, with no dependency resolution (ADR 0004). Python 3.12, because the pinned `cffi` wheels are built for it (and `pycparser` needs 3.11 or later).
-  - **Ami's own driver.** `interop/reference_peer.py` uses only the reference's public API, as the manual describes it. It writes the reference's whole config: one TCP client interface to 127.0.0.1, no shared instance, no transport, no LAN discovery. So a test never reaches the network or a radio.
-  - **Rust tests drive both programs.** `crates/amid/tests/interop.rs` starts `amid` and the reference, and checks what each says it received. `interop_frames.rs` captures the frames and checks the sizes ADR 0004 records. The tests are `#[ignore]`d, because `just check` can't assume the venv. They run with `AMI_INTEROP_PYTHON` set, and they fail rather than skip if it's missing.
+  - **Ami's own driver.** `interop/reference_peer.py` uses only the reference's public API, as the manual describes it. It writes the reference's whole config: one interface on 127.0.0.1, a TCP client or a UDP socket, no shared instance, no transport, no LAN discovery. So a test never reaches the network or a radio.
+  - **Rust tests drive both programs.** `crates/amid/tests/interop.rs` starts `amid` and the reference, and checks what each says it received. `interop_frames.rs` captures the frames and checks the sizes ADR 0004 records, and `interop_udp.rs` runs both over UDP. The tests are `#[ignore]`d, because `just check` can't assume the venv. They run with `AMI_INTEROP_PYTHON` set, and they fail rather than skip if it's missing.
   - **Captures for facts.** `interop/frame_proxy.py` records every frame between the two in hex, to confirm ADR 0004's *observe* facts.
   - **COMPAT-1 waits for links and proofs.** The four tests cover announces, path requests and single packets both ways. COMPAT-1 also needs links, which fail until Ami takes the reference's signalling bytes. So its test list waits for that change. Links open and carry messages since D50, so the list follows them.
 - **What it doesn't do:**
   - **Run in CI.** A nightly job is a harness change for the human.
-  - **UDP, relays, links over channels and stamps.** Later tests cover them.
-- **Revisit when:** the pin moves (new hashes and a rerun), or the suite (Phase 1 item 14) needs relays or UDP.
+  - **Relays and stamps.** Later tests cover them. Links over channels have tests since D51, and UDP has its own (`interop_udp`).
+- **Revisit when:** the pin moves (new hashes and a rerun), or the suite (Phase 1 item 14) needs relays or UDP broadcast.
 
 ### D50. Link signalling bytes
 

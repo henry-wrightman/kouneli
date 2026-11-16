@@ -2,9 +2,9 @@
 
 Ami's own code. It uses only the reference's public API as the manual
 describes it, and runs the reference as a separate program (spec §4, ADR
-0004). It writes its own config: one TCP client interface to 127.0.0.1, no
-shared instance, no transport, and nothing else, so the reference never
-discovers or reaches anything on the LAN.
+0004). It writes its own config: one interface on 127.0.0.1, a TCP client or a
+UDP socket, no shared instance, no transport, and nothing else, so the
+reference never discovers or reaches anything on the LAN.
 
 Events go to stdout as JSON lines. Commands come on stdin as JSON lines:
 
@@ -17,6 +17,9 @@ Events go to stdout as JSON lines. Commands come on stdin as JSON lines:
     {"cmd": "quit"}
 
 Usage: reference_peer.py CONFIG_DIR PORT APP [ASPECT ...]
+
+PORT is a TCP port to connect to, or `udp:LISTEN:FORWARD` for a UDP
+interface listening on 127.0.0.1:LISTEN and sending to 127.0.0.1:FORWARD.
 """
 
 import json
@@ -69,6 +72,26 @@ def emit(event, **fields):
         print(json.dumps({"event": event, **fields}), flush=True)
 
 
+def interface_config(port):
+    """The one interface's config lines, all on 127.0.0.1."""
+    if port.startswith("udp:"):
+        _, listen, forward = port.split(":")
+        return (
+            "    type = UDPInterface\n"
+            "    enabled = yes\n"
+            "    listen_ip = 127.0.0.1\n"
+            f"    listen_port = {int(listen)}\n"
+            "    forward_ip = 127.0.0.1\n"
+            f"    forward_port = {int(forward)}\n"
+        )
+    return (
+        "    type = TCPClientInterface\n"
+        "    enabled = yes\n"
+        "    target_host = 127.0.0.1\n"
+        f"    target_port = {int(port)}\n"
+    )
+
+
 def write_config(config_dir, port):
     os.makedirs(config_dir, exist_ok=True)
     with open(os.path.join(config_dir, "config"), "w", encoding="utf-8") as config:
@@ -82,11 +105,7 @@ def write_config(config_dir, port):
             "  loglevel = 7\n"
             "\n"
             "[interfaces]\n"
-            "  [[Ami]]\n"
-            "    type = TCPClientInterface\n"
-            "    enabled = yes\n"
-            "    target_host = 127.0.0.1\n"
-            f"    target_port = {port}\n"
+            "  [[Ami]]\n" + interface_config(port)
         )
 
 
@@ -179,7 +198,7 @@ def handle(command, inbound):
 
 
 def main():
-    config_dir, port, app, aspects = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4:]
+    config_dir, port, app, aspects = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
     write_config(config_dir, port)
     RNS.Reticulum(configdir=config_dir, logdest=RNS.LOG_FILE)
     identity = RNS.Identity()
