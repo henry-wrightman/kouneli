@@ -154,4 +154,19 @@ tests = [
 [[invariant]]
 id = "COMPAT-1"
 text = "In compatibility mode, Ami interoperates with the pinned reference Reticulum version for announces, links and single-packet delivery."
-tests = []
+# The interop tests run by hand or nightly (`just interop`), over TCP on
+# 127.0.0.1 only. Not covered: UDP, relays, and answering the
+# reference's keepalives (decision register D49, D51).
+tests = [
+    "amid::interop::compat_1_the_reference_takes_amis_announce",
+    "amid::interop::compat_1_ami_takes_the_references_announce_and_its_single_packet_opens_there",
+    "amid::interop::compat_1_a_single_packet_from_the_reference_reaches_an_ami_stream",
+    "amid::interop::compat_1_the_reference_answers_amis_path_request",
+    "amid::interop::compat_1_a_link_from_ami_opens_at_the_reference",
+    "amid::interop::compat_1_a_link_from_the_reference_opens_with_ami",
+    "amid::interop::compat_1_a_message_on_amis_link_reaches_the_reference",
+    "amid::interop::compat_1_a_message_on_the_references_link_reaches_an_ami_stream",
+    "amid::interop::compat_1_a_link_the_reference_closes_is_closed_at_ami_and_sends_go_on",
+    "amid::interop_frames::compat_1_the_frames_have_the_sizes_adr_0004_records",
+    "amid::interop_frames::compat_1_each_side_takes_the_others_link_acknowledgements",
+]

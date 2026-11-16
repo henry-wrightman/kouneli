@@ -315,7 +315,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Signing cost.** A replay of a message within a window of the next expected one costs a signature and a proof packet. Older replays cost a decryption only. `ami-core` rate-limits link packets per interface (D23).
   - **Adaptive windows and loss figures.** The window is fixed, and loss for `link_quality` (D14) is counted by `ami-core` from retries.
 - **Not yet:** keepalives, closing a link and the link table (D25).
-- **Revisit when:** the interop rig exchanges channel messages with the reference, or the simulator shows the window or timeouts hurt LoRa links.
+- **Revisit when:** the interop rig exchanges channel messages with the reference, or the simulator shows the window or timeouts hurt LoRa links. (The rig confirmed the envelope, context 0x0E and the 96-byte acknowledgement both ways: ADR 0004.)
 
 ### D25. The link table
 
@@ -333,7 +333,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **What it doesn't give:**
   - **Who the initiator is.** Inbound links are known by ID only, until links can identify their initiator.
   - **Fair shares between peers.** One peer may hold all the links peers can start. Per-identity limits need the initiator's identity; until then `ami-core` limits link requests per interface (D23).
-- **Revisit when:** the interop rig keeps a link open and closes it with the reference, or field data shows the timeouts hurt LoRa links.
+- **Revisit when:** the interop rig keeps a link open and closes it with the reference, or field data shows the timeouts hurt LoRa links. (The rig confirmed the close in 0xFC both ways. The reference's keepalives are one clear byte, and it closes quiet links far sooner than 720 seconds on fast networks: ADR 0004, D51.)
 
 ### D26. Chunked transfer
 
@@ -810,7 +810,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Ami's own driver.** `interop/reference_peer.py` uses only the reference's public API, as the manual describes it. It writes the reference's whole config: one TCP client interface to 127.0.0.1, no shared instance, no transport, no LAN discovery. So a test never reaches the network or a radio.
   - **Rust tests drive both programs.** `crates/amid/tests/interop.rs` starts `amid` and the reference, and checks what each says it received. `interop_frames.rs` captures the frames and checks the sizes ADR 0004 records. The tests are `#[ignore]`d, because `just check` can't assume the venv. They run with `AMI_INTEROP_PYTHON` set, and they fail rather than skip if it's missing.
   - **Captures for facts.** `interop/frame_proxy.py` records every frame between the two in hex, to confirm ADR 0004's *observe* facts.
-  - **COMPAT-1 waits for links and proofs.** The four tests cover announces, path requests and single packets both ways. COMPAT-1 also needs links, which fail until Ami takes the reference's signalling bytes. So its test list waits for that change.
+  - **COMPAT-1 waits for links and proofs.** The four tests cover announces, path requests and single packets both ways. COMPAT-1 also needs links, which fail until Ami takes the reference's signalling bytes. So its test list waits for that change. Links open and carry messages since D50, so the list follows them.
 - **What it doesn't do:**
   - **Run in CI.** A nightly job is a harness change for the human.
   - **UDP, relays, links over channels and stamps.** Later tests cover them.
@@ -834,6 +834,25 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Link MTU discovery.** Links stay at 500 bytes.
   - **Other modes.** If the reference adds encryption modes, Ami refuses them until it supports them.
 - **Revisit when:** the rig shows other modes or MTUs below 500, or Ami needs links above 500 bytes (for example on TCP, for chunked transfers).
+
+### D51. Link keepalives with the reference
+
+- **Choice: Ami keeps its own keepalives (D25), and doesn't answer the reference's yet.**
+  - **What the rig showed (ADR 0004).** The reference asks with one unauthenticated byte, after about 205 round trips and at least 5 seconds. It closes a link about two intervals and 5 seconds after it last heard anything: 15 seconds on 127.0.0.1, about 34 at a 69 ms round trip. If the interval also stops at 360 seconds, links with round trips over about 1.75 seconds close after about 12 minutes. That last part is *inferred*: the rig saw no keepalive within 95 seconds at 1 and 3 seconds.
+  - **What it costs.**
+    - **Links the reference opens to Ami** close after that time unless messages flow.
+    - **Links Ami opens to the reference** close the same way, because Ami's sealed keepalives come only after 6 minutes.
+    - **What is lost: no more than D31 already allows.** Ami takes the reference's close packet (tested), so its next send goes as a single packet and opens a new link. The cost is a 3-packet handshake per send after a quiet spell on a fast link. Messages are lost as D31 says unacknowledged ones are when a link closes:
+      - a message Ami sends while the reference closes is lost;
+      - the close packet itself isn't acknowledged. If it's lost, on UDP or LoRa, Ami sends on a dead link until its five tries fail, and those messages are lost too.
+
+      Kizuna confirms delivery end to end.
+    - **On LoRa,** by the inferred interval, a round trip over about 1.45 seconds gives the reference longer than the 6 minutes Ami keeps an idle link (D43). Faster LoRa settings close sooner, as on a fast network.
+  - **Why not adopt them now.**
+    - **Unauthenticated traffic.** Answering the reference's clear asks, and sending them at its interval, adds a path in `ami-link` that answers unauthenticated packets.
+    - **Activity.** Keeping D25's rule, that only authenticated packets count as activity, would still need care.
+    - **No caller needs it.** Kizuna's nodes all run Ami, so no MVP traffic crosses a reference link long enough to matter.
+- **Revisit when:** Ami nodes must keep links open with reference nodes on fast networks, for example a relay mesh mixing both.
 
 ## Deferred past the MVP
 
