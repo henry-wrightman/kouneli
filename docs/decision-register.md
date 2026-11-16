@@ -732,7 +732,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
     - both tables hold at most 1,024 entries (the D8 pending path request limit). Entries older than their interval make room; while all are younger, new ones are refused.
   - **No budget spent.** Requests aren't decrypted and answers aren't signed, so they don't draw on the interface's inbound budget (D30).
 - **What it doesn't do:**
-  - **Across relays.** A transport node doesn't answer from its path table or pass on requests it can't answer, so a sender beyond a relay still waits for the next announce. That is its own change, and needs the relay to keep each destination's announce to answer with.
+  - **Across relays.** A transport node doesn't answer from its path table or pass on requests it can't answer, so a sender beyond a relay still waits for the next announce. D45 adds answers from the path table.
   - **Move a path stuck on a closed interface.** A node that heard the destination's round on two interfaces keeps its path on the first. If that interface closes, the answer on the other is the same announce, a duplicate, so the path stays on the closed interface and sends get `NoPath` until the next round, up to 10 minutes. Letting the router forget paths and their seen announces when an interface closes would fix this; it changes the replay rule (D20), so it is its own change.
   - **Revive a path the requester has seen.** The router never brings back an expired path from a copy of an announce it has already seen (D20). A node whose path expired after 7 days, but which still remembers that announce, gets nothing from the answer and waits for the next announce. A node that restarted remembers nothing, so the answer gives it the path.
   - **Retries.** The node asks once per interval, and only when an application sends. A request lost on the way is asked again only when a send after the interval finds no path; an answer lost on the way is sent again only after a minute.
@@ -740,6 +740,19 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Bandwidth on slow links.** An application sending to many unknown destinations can fill a slow interface's quarter of `control` with requests, about 51 bytes each.
 - **Kizuna:** `NoPath` now means "no path yet; one has been asked for". Retrying the send after a few seconds is enough between neighbours.
 - **Revisit when:** the interop rig shows the reference's request format, its response context and whether it rebroadcasts path responses, or relays start answering requests.
+
+### D45. Relays answer path requests
+
+- **Choice:**
+  - **A transport node answers for destinations it has a path to.** A path request for a destination that isn't the node's own is answered on the interface it came in on with the relayed copy of the announce the path came from: one hop more, with this node's transport ID, marked as a path response (D44). The requester then sends through this node, which forwards as before (D39).
+  - **Its own relayed copy.** Routing keeps, for each path, the copy of its announce that it rebroadcast, or would have: a shorter copy of the current announce and a path response set a path without being rebroadcast, and they are kept too. Neighbours that heard the rebroadcast take the answer as a duplicate, so answering spends none of the destination's announce rate there (D20). A copy past the hop limit isn't kept, and an answer is given only when the kept copy is of the announce the path now comes from, so it never offers an older route than the path holds.
+  - **Within the announce budget.** Answers queue with the relayed announces on their interface, within its 2% share and queue limit (D21). A relay already queued there for that destination is left in place: it answers the request, and stays a normal relay that those who hear it pass on. A full queue answers nothing.
+  - **Not back along the path.** A request that arrives on the interface the path leaves by gets no answer: the requester is on the destination's side, and sending through this node would only bounce. On a one-radio relay, where both are the same interface, this means no answers; that waits with links over one radio (D42).
+  - **Limits (*provisional*):** each destination is answered for at most once a minute on each interface, in a table of at most 1,024 kept apart from the node's answers for its own destinations (D44). Nothing is recorded for a request the node can't answer, so requests for unknown destinations can't fill it. Kept copies are bounded by the path table limit, least recently kept forgotten first: up to about 8 MB of announces on a transport node at the hard cap of 16,384.
+- **What it doesn't do:**
+  - **Pass requests on.** A transport node with no path drops the request, so a sender two relays from the destination, whose nearer relay missed the announce too, still waits for the next announce. Passing requests on, and the answers back, floods every relay and needs its own limits; it is its own change.
+  - **Interop.** The reference may delay its answers or answer only on some interfaces (*observe*).
+- **Revisit when:** the interop rig shows how the reference's transport nodes answer, or relays need to pass requests on.
 
 ## Deferred past the MVP
 

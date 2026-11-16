@@ -1,9 +1,11 @@
 //! The path requests a node has sent and answered lately (spec §8,
-//! decision register D44). Each destination is asked for at most once an
-//! interval, and each of the node's destinations answered for at most once
-//! a longer interval on each interface. Both tables are bounded: entries
-//! older than their interval make room, and while every entry is younger
-//! the table refuses new ones.
+//! decision register D44, D45). Each destination is asked for at most once
+//! an interval, and each destination answered for at most once a longer
+//! interval on each interface. Answers for the node's own destinations and,
+//! on a transport node, for others are counted apart, so requests about
+//! others can't use up the room its own answers need. Every table is
+//! bounded: entries older than their interval make room, and while every
+//! entry is younger the table refuses new ones.
 
 use std::collections::BTreeMap;
 
@@ -61,6 +63,7 @@ impl<K: Ord> Recent<K> {
 pub(crate) struct PathRequests {
     asked: Recent<Destination>,
     answered: Recent<(Destination, InterfaceId)>,
+    relayed: Recent<(Destination, InterfaceId)>,
 }
 
 impl PathRequests {
@@ -68,6 +71,7 @@ impl PathRequests {
         Self {
             asked: Recent::new(PATH_REQUEST_INTERVAL),
             answered: Recent::new(PATH_ANSWER_INTERVAL),
+            relayed: Recent::new(PATH_ANSWER_INTERVAL),
         }
     }
 
@@ -86,5 +90,16 @@ impl PathRequests {
         now: Millis,
     ) -> bool {
         self.answered.mark((destination, interface), now)
+    }
+
+    /// Whether a transport node is to answer a request for `destination`,
+    /// another node's, on `interface` at `now`; if so, it is recorded.
+    pub(crate) fn answer_for_other(
+        &mut self,
+        destination: Destination,
+        interface: InterfaceId,
+        now: Millis,
+    ) -> bool {
+        self.relayed.mark((destination, interface), now)
     }
 }

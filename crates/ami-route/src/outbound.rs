@@ -139,6 +139,35 @@ impl Relays {
         }
     }
 
+    /// Queues `bytes`, an answer to a path request for `destination`, on
+    /// `id` alone (D45). A relay already queued there for `destination`
+    /// stays as it is: it answers the request too, and is still relayed on
+    /// by those who hear it. Returns whether `id` has one or the other
+    /// queued; a full queue keeps what it has.
+    pub(crate) fn enqueue_on(
+        &mut self,
+        id: InterfaceId,
+        destination: Destination,
+        bytes: &Arc<[u8]>,
+        now: Millis,
+    ) -> bool {
+        let Some(outbound) = self.interfaces.get_mut(&id) else {
+            return false;
+        };
+        if outbound.queue.iter().any(|q| q.destination == destination) {
+            return true;
+        }
+        if outbound.queue.len() >= self.queue_max {
+            return false;
+        }
+        outbound.queue.push_back(Queued {
+            destination,
+            enqueued: now,
+            bytes: Arc::clone(bytes),
+        });
+        true
+    }
+
     /// The oldest queued relay for `id` that hasn't gone stale, if the budget
     /// covers it at `now`. Stale relays are dropped: sent late, they would act
     /// as replays.

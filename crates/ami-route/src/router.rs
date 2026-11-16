@@ -5,14 +5,13 @@ use std::sync::Arc;
 
 use ami_types::limits::{MAX_HOPS, MTU};
 use ami_types::{Destination, InterfaceId};
-use ami_wire::{
-    CONTEXT_PATH_RESPONSE, IdentityPublic, RANDOM_HASH_LEN, TransportId, VerifiedAnnounce,
-};
+use ami_wire::{CONTEXT_PATH_RESPONSE, IdentityPublic, TransportId, VerifiedAnnounce};
 
 use crate::admission::Admission;
+use crate::answers::Answers;
 use crate::lru::LruMap;
 use crate::outbound::{Medium, Relays};
-use crate::paths::PathTable;
+use crate::paths::{PathTable, decide};
 use crate::seen::SeenAnnounces;
 use crate::{ConfigError, Millis, Path, RouterConfig};
 
@@ -50,6 +49,7 @@ pub struct Router {
     seen: SeenAnnounces,
     admission: Admission,
     relays: Relays,
+    answers: Answers,
 }
 
 impl Router {
@@ -66,6 +66,7 @@ impl Router {
             seen: SeenAnnounces::new(config.announce_cache_max),
             admission: Admission::new(config.admission),
             relays: Relays::new(&config),
+            answers: Answers::new(config.path_table_max),
             config,
         })
     }
@@ -112,9 +113,7 @@ impl Router {
             return outcome;
         };
         self.paths.insert(destination, path);
-        if outcome != AnnounceOutcome::Shortened {
-            self.relay(announce, interface, now);
-        }
+        self.relay(announce, interface, outcome, now);
         outcome
     }
 
@@ -147,30 +146,81 @@ impl Router {
         }
     }
 
-    /// Queues a fresh announce for rebroadcast on the open interfaces, if this
-    /// node is a transport node and the relayed copy stays within the hop
-    /// limit (spec §8, decision register D21). The context byte is copied as
-    /// received (*observe*). A path response answers one requester, so it
-    /// isn't relayed (D44, *observe*).
-    fn relay(&mut self, announce: &VerifiedAnnounce<'_>, arrival: InterfaceId, now: Millis) {
+    /// Keeps the relayed copy of an announce that set a path, to answer
+    /// path requests with (D45), and queues a fresh one for rebroadcast on
+    /// the open interfaces, if this node is a transport node and the copy
+    /// stays within the hop limit (spec §8, decision register D21). The
+    /// context byte is copied as received (*observe*). A shorter copy of the
+    /// current announce isn't rebroadcast, and nor is a path response, which
+    /// answers one requester (D44, *observe*).
+    fn relay(
+        &mut self,
+        announce: &VerifiedAnnounce<'_>,
+        arrival: InterfaceId,
+        outcome: AnnounceOutcome,
+        now: Millis,
+    ) {
         let Some(transport_id) = self.config.transport else {
             return;
         };
-        if announce.context() == CONTEXT_PATH_RESPONSE {
-            return;
-        }
         let Some(packet) = announce.relay(transport_id) else {
             return;
         };
-        if packet.hops > MAX_HOPS {
+        // Can't fail to encode: MAX_PAYLOAD leaves room for the transport ID.
+        let Some(bytes) = (packet.hops <= MAX_HOPS)
+            .then(|| packet.encode(MTU).ok())
+            .flatten()
+        else {
             return;
+        };
+        let bytes: Arc<[u8]> = bytes.into();
+        let destination = announce.destination();
+        self.answers
+            .keep(destination, announce.random_hash(), &bytes, now);
+        if outcome != AnnounceOutcome::Shortened && announce.context() != CONTEXT_PATH_RESPONSE {
+            self.relays.enqueue(arrival, destination, &bytes, now);
         }
-        // Can't fail: MAX_PAYLOAD leaves room for the transport ID.
-        if let Ok(bytes) = packet.encode(MTU) {
-            let bytes: Arc<[u8]> = bytes.into();
-            self.relays
-                .enqueue(arrival, announce.destination(), &bytes, now);
+    }
+
+    /// Queues an answer to a path request for `destination` that arrived on
+    /// `interface`: the relayed copy of the announce its path came from,
+    /// marked as a path response, within the interface's announce budget
+    /// (D45). Only a transport node with a live path that doesn't leave by
+    /// `interface` answers. Returns whether an answer, or a relay for
+    /// `destination` that serves as one, is queued there.
+    pub fn answer_path_request(
+        &mut self,
+        destination: &Destination,
+        interface: InterfaceId,
+        now: Millis,
+    ) -> bool {
+        let Some(path) = self.path(destination, now).copied() else {
+            return false;
+        };
+        if path.interface == interface {
+            return false;
         }
+        self.answers
+            .response(destination, path.random_hash)
+            .is_some_and(|bytes| self.relays.enqueue_on(interface, *destination, &bytes, now))
+    }
+
+    /// Whether [`Router::answer_path_request`] would have an answer for
+    /// `destination` on `interface` at `now`, without queuing it.
+    #[must_use]
+    pub fn can_answer_path_request(
+        &self,
+        destination: &Destination,
+        interface: InterfaceId,
+        now: Millis,
+    ) -> bool {
+        self.path(destination, now).is_some_and(|path| {
+            path.interface != interface
+                && self
+                    .answers
+                    .response(destination, path.random_hash)
+                    .is_some()
+        })
     }
 
     /// The path to `destination`, unless there is none or it has expired at
@@ -285,6 +335,12 @@ impl Router {
         self.paths.len()
     }
 
+    /// Relayed announce copies kept to answer path requests with (D45).
+    #[must_use]
+    pub fn answer_count(&self) -> usize {
+        self.answers.len()
+    }
+
     /// Destinations whose keys are known.
     #[must_use]
     pub fn identity_count(&self) -> usize {
@@ -307,37 +363,6 @@ impl Router {
     #[must_use]
     pub fn rate_limit_count(&self) -> usize {
         self.admission.rate_limit_count()
-    }
-}
-
-/// What an announce should do, given the current path for its destination.
-fn decide(
-    current: Option<&Path>,
-    seen: bool,
-    random_hash: [u8; RANDOM_HASH_LEN],
-    hops: u8,
-    now: Millis,
-) -> AnnounceOutcome {
-    let Some(current) = current else {
-        // A replay never brings back a path that expired or was evicted.
-        return if seen {
-            AnnounceOutcome::Duplicate
-        } else {
-            AnnounceOutcome::New
-        };
-    };
-    let live = current.expires > now;
-    if seen || random_hash == current.random_hash {
-        return if live && hops < current.hops {
-            AnnounceOutcome::Shortened
-        } else {
-            AnnounceOutcome::Duplicate
-        };
-    }
-    if !live || hops <= current.hops {
-        AnnounceOutcome::Replaced
-    } else {
-        AnnounceOutcome::Kept
     }
 }
 

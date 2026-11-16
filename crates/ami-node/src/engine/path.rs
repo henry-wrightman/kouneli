@@ -1,7 +1,8 @@
-//! Path requests (spec §8, decision register D44): a send that finds no path
-//! asks every open interface for one, and a request for one of the node's
+//! Path requests (spec §8, decision register D44, D45): a send that finds no
+//! path asks every open interface for one. A request for one of the node's
 //! own destinations is answered with its latest announce on the interface it
-//! came in on, marked as a path response. Asking is limited to once an
+//! came in on, marked as a path response; a transport node answers for
+//! others it has a path to with its relayed copy of their announce. Asking is limited to once an
 //! interval per destination and answering to once a longer interval per
 //! destination and interface, and requests take at most a quarter of an
 //! interface's `control` queue, so they never crowd out link handshakes.
@@ -55,9 +56,9 @@ impl Engine {
         }
     }
 
-    /// Answers a path request for one of the node's destinations with its
-    /// latest announce on the interface it arrived on. Requests for anything
-    /// else are ignored: only transport nodes answer for others.
+    /// Answers a path request on the interface it arrived on: for one of
+    /// the node's destinations with its latest announce there, or, on a
+    /// transport node, for another destination it has a path to.
     pub(super) fn take_path_request(
         &mut self,
         packet: &Packet<'_>,
@@ -69,10 +70,25 @@ impl Engine {
         };
         let wanted = request.destination();
         let Some(&name) = self.destinations.get(&wanted) else {
+            self.answer_for_other(&wanted, interface, now);
             return;
         };
         if self.path_requests.answer(wanted, interface, now) {
             self.announce_latest(name, interface, CONTEXT_PATH_RESPONSE);
+        }
+    }
+
+    /// Answers for another node's destination from the path table, at most
+    /// once a minute on each interface (D45). Routing queues the answer
+    /// within the interface's announce budget, and answers only on a
+    /// transport node, with a live path that doesn't lead back out the
+    /// interface the request came in on. Nothing is recorded unless it can
+    /// answer, so requests for destinations it has no path to fill nothing.
+    fn answer_for_other(&mut self, wanted: &Destination, interface: InterfaceId, now: Millis) {
+        if self.router.can_answer_path_request(wanted, interface, now)
+            && self.path_requests.answer_for_other(*wanted, interface, now)
+        {
+            self.router.answer_path_request(wanted, interface, now);
         }
     }
 }
