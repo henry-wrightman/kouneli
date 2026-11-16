@@ -14,6 +14,12 @@ use std::time::Duration;
 
 const AMID: &str = env!("CARGO_BIN_EXE_amid");
 
+/// How long a daemon may take to say it started. A first launch can be
+/// slow: macOS checks a freshly linked binary before it runs, which took
+/// about 20 seconds on a development machine. The test is about what the
+/// daemon says, not how fast it starts.
+const STARTUP: Duration = Duration::from_secs(60);
+
 /// A fresh data directory with `mode`, removed when dropped.
 struct Data(PathBuf);
 
@@ -112,7 +118,7 @@ fn a_daemon_reports_what_it_set_up_and_runs_until_stopped() {
         }
     });
     let mut seen = Vec::new();
-    while let Ok(line) = received.recv_timeout(Duration::from_secs(10)) {
+    while let Ok(line) = received.recv_timeout(STARTUP) {
         let done = line.starts_with("amid: running as");
         seen.push(line);
         if done {
@@ -121,6 +127,7 @@ fn a_daemon_reports_what_it_set_up_and_runs_until_stopped() {
     }
     assert!(child.0.try_wait().unwrap().is_none(), "still running");
     drop(child);
+    assert_eq!(seen.len(), 3, "the daemon said too little: {seen:?}");
     assert!(
         seen[0].starts_with("amid: kizuna.zone is Destination("),
         "{seen:?}"
