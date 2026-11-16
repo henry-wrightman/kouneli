@@ -11,6 +11,7 @@ mod links;
 mod outbound;
 mod path_requests;
 mod path_waits;
+mod receipts;
 mod relay_links;
 mod seen;
 
@@ -25,4 +26,5 @@ pub use path_requests::{PATH_ANSWER_INTERVAL, PATH_REQUEST_INTERVAL};
 pub use path_waits::{
     PATH_REQUESTS_PASSED_ON_IN_ALL_PER_MINUTE, PATH_REQUESTS_PASSED_ON_PER_MINUTE,
 };
+pub use receipts::{PROOF_WAIT, RECEIPTS_MAX};
 pub use relay_links::{RELAY_LINKS_MAX, RELAY_LINKS_PER_INTERFACE};

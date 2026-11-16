@@ -2,10 +2,18 @@
 //! packet's hash with its identity key, so the sender can prove delivery.
 //!
 //! Layout, *observe*: the 32-byte packet hash, then the 64-byte Ed25519
-//! signature over it.
+//! signature over it. On the wire (D47, *observe*) a proof goes in a proof
+//! packet to a single destination that is the proven packet's hash cut to
+//! 16 bytes, with no transport ID and context 0. The reference may send
+//! implicit proofs, the signature alone; the interop rig will tell.
 
 use ami_crypto::{Ed25519Public, Ed25519Secret, SHA256_LEN, SIGNATURE_LEN, Signature};
-use ami_wire::{IdentityKeys, IdentityPublic, Packet, packet_hash};
+use ami_types::limits::MTU;
+use ami_types::{Destination, TRUNCATED_HASH_LEN};
+use ami_wire::{
+    DestinationType, Flags, IdentityKeys, IdentityPublic, Packet, PacketType, Propagation,
+    packet_hash,
+};
 
 use crate::LinkError;
 
@@ -52,6 +60,59 @@ impl DeliveryProof {
             packet_hash: *packet_hash,
             signature: Signature::from_bytes(signature),
         })
+    }
+
+    /// Reads a proof from a proof packet (D47). The packet's destination
+    /// must be the hash the proof claims, cut to 16 bytes. Nothing is
+    /// trusted until [`DeliveryProof::verify`].
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError::Malformed`] for any other packet.
+    pub fn from_packet(packet: &Packet<'_>) -> Result<Self, LinkError> {
+        let shaped = packet.flags.packet_type == PacketType::Proof
+            && packet.flags.destination_type == DestinationType::Single
+            && packet.transport_id.is_none()
+            && packet.context == 0;
+        if !shaped {
+            return Err(LinkError::Malformed);
+        }
+        let proof = Self::parse(packet.payload)?;
+        if packet.destination != proof.destination() {
+            return Err(LinkError::Malformed);
+        }
+        Ok(proof)
+    }
+
+    /// The proof packet that carries this proof back to the sender (D47).
+    #[must_use]
+    pub fn packet_bytes(&self) -> Vec<u8> {
+        let payload = self.to_bytes();
+        let packet = Packet {
+            flags: Flags {
+                context_flag: false,
+                propagation: Propagation::Broadcast,
+                destination_type: DestinationType::Single,
+                packet_type: PacketType::Proof,
+            },
+            hops: 0,
+            transport_id: None,
+            destination: self.destination(),
+            context: 0,
+            payload: &payload,
+        };
+        // 96 bytes of payload, far within the MTU.
+        packet.encode(MTU).unwrap_or_default()
+    }
+
+    /// Where a proof is sent: the proven packet's hash cut to 16 bytes.
+    #[must_use]
+    pub fn destination(&self) -> Destination {
+        let mut bytes = [0; TRUNCATED_HASH_LEN];
+        for (to, from) in bytes.iter_mut().zip(self.packet_hash) {
+            *to = from;
+        }
+        Destination::from_bytes(bytes)
     }
 
     /// The proof's wire bytes: the packet hash, then the signature.

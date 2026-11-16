@@ -41,7 +41,7 @@ impl Engine {
                 self.take_link_request(&packet, interface, now);
             }
             PacketType::LinkRequest => self.forward(&packet, interface, now),
-            PacketType::Proof => {}
+            PacketType::Proof => self.take_proof(&packet, interface, now),
         }
     }
 
@@ -90,6 +90,7 @@ impl Engine {
         };
         self.inboxes
             .deliver(&packet.destination, None, class, payload);
+        self.prove_delivery(packet, class, interface);
     }
 
     /// Answers a request for a link to one of the node's destinations,
