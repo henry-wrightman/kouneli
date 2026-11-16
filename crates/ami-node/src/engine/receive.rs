@@ -55,6 +55,7 @@ impl Engine {
             Ok(announce) if self.destinations.contains_key(&announce.destination()) => {}
             Ok(announce) => {
                 self.router.on_announce(&announce, interface, now);
+                self.answer_waiting(&announce.destination(), now);
             }
             Err(_) => self.router.report_bad_announce(interface, now),
         }

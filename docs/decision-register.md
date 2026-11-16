@@ -750,10 +750,27 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Not back along the path.** A request that arrives on the interface the path leaves by gets no answer: the requester is on the destination's side, and sending through this node would only bounce. On a one-radio relay, where both are the same interface, this means no answers; that waits with links over one radio (D42).
   - **Limits (*provisional*):** each destination is answered for at most once a minute on each interface, in a table of at most 1,024 kept apart from the node's answers for its own destinations (D44). An answer is recorded only once it is queued, so requests the node can't answer, or has no room to, fill nothing. Kept copies are bounded by the path table limit, least recently kept forgotten first: up to about 8 MB of announces on a transport node at the hard cap of 16,384. Copies for paths that have expired stay until pushed out, but are never answered with, since an answer needs a live path.
 - **What it doesn't do:**
-  - **Pass requests on.** A transport node with no path drops the request, so a sender two relays from the destination, whose nearer relay missed the announce too, still waits for the next announce. Passing requests on, and the answers back, floods every relay and needs its own limits; it is its own change.
+  - **Pass requests on.** A transport node with no path drops the request. D46 passes it on.
   - **Stop requests filling the answer share.** Anyone can keep an interface's quarter of the relay queue full of answers by asking for 16 known destinations a minute; on a slow link that delays answers to honest requests, though not relays.
   - **Interop.** The reference may delay its answers or answer only on some interfaces (*observe*).
 - **Revisit when:** the interop rig shows how the reference's transport nodes answer, or relays need to pass requests on.
+
+### D46. Relays pass path requests on
+
+- **Choice:**
+  - **A transport node with no path passes the request on.** A request for a destination that isn't the node's own, and that it has no path to on an open interface, goes out on every other open interface, one hop further. The destination and the tag stay the same, and the transport ID becomes this node's. A request past the 128-hop limit goes no further. A path through a closed interface counts as none, so the node passes the request on rather than answering with a route it can't forward on (this also tightens D45).
+  - **The asker's interface waits.** The node records the interface the request came in on as waiting for that destination. When an announce later gives it a path, whether a path response from further on or an ordinary announce, it answers each waiting interface as in D45: with its relayed copy, within the announce budget and the quarter of the relay queue, at most once a minute per destination and interface, and never back along the path.
+  - **Each request once.** The node remembers the destination and tag of each request it passed on or joined to a wait, for a minute. A copy that comes back, round a loop or by another route, is dropped, and adds no wait. A different request for a destination already waited on joins the wait and goes no further. A destination the node asked for itself within the 15-second interval (D44) isn't passed on, and the request isn't recorded as waiting; its sender asks again after the interval.
+  - **Budget.** Each interface may have at most 30 requests a minute passed on, and the node at most 120 in all, so connecting afresh, with a new interface's budget, can't add up (*provisional*). A wait is started only for a request passed on within budget, so requests can't fill the table of waits faster than the budget allows.
+  - **Queue share.** Passed-on requests are queued only while the interface's `control` queue holds fewer than 32 frames, half the share requests have (D44), so the node's own requests keep room.
+  - **Bounds (*provisional*):** a wait lasts one request interval (15 s) from its first request; a requester that hears nothing asks again after it. At most 1,024 destinations wait at once, with at most 8 interfaces each, and at most 1,024 requests are remembered. Closing an interface removes it from every wait.
+- **What it doesn't do:**
+  - **Tell honest requests from junk.** Everyone behind a neighbour shares its 30 a minute, so one sender asking for 30 made-up destinations a minute, two relays away, uses up the budget at each relay along the way for everyone behind it. The node-wide 120 keeps the cost bounded, not fair.
+  - **One-radio relays.** A request is never passed back out the interface it came in on, and the answer can't go back along the path, so a relay with a single radio neither passes on nor answers. That waits with links over one radio (D42).
+  - **Airtime.** 30 requests a minute is about 270 bits a second on a slow link, a large share of a LoRa channel. No radio interface can open yet; RNode work must give requests an airtime share like announces have (D21).
+  - **Answers to the original tag.** The answer is the relay's copy of the announce, not tied to the request's tag. A requester can't tell which of its requests was answered; it only gets a path.
+  - **Interop.** The reference's transport nodes may pass requests on differently, for example only on some interface modes, with a different wait, or by keeping the original requester's transport ID (*observe*).
+- **Revisit when:** the interop rig shows how the reference passes requests on, RNode needs an airtime share for them, or field data shows waits are too short for multi-hop answers.
 
 ## Deferred past the MVP
 
