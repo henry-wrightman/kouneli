@@ -14,7 +14,7 @@ mod send;
 use std::collections::{BTreeMap, BTreeSet};
 
 use ami_core::Inboxes;
-use ami_route::{Medium, Millis, Router, RouterConfig};
+use ami_route::{Medium, Millis, ReverseTable, Router, RouterConfig};
 use ami_types::limits::{ENCRYPTED_MDU, SEEN_PACKETS_MAX};
 use ami_types::{Aspect, Destination, IdentityHash, InterfaceId, LinkQuality};
 use ami_wire::{IdentityKeys, NameHash, SignedAnnounce, destination_hash};
@@ -65,6 +65,7 @@ pub struct Engine {
     open_links: bool,
     forwarded: SeenPackets,
     relay_links: RelayLinks,
+    reverses: ReverseTable,
     path_requests: PathRequests,
     path_waits: PathWaits,
     receipts: Receipts,
@@ -103,6 +104,7 @@ impl Engine {
             open_links: true,
             forwarded: SeenPackets::new(FORWARDED_MAX),
             relay_links: RelayLinks::default(),
+            reverses: ReverseTable::default(),
             path_requests: PathRequests::new(),
             path_waits: PathWaits::default(),
             receipts: Receipts::default(),
@@ -172,6 +174,7 @@ impl Engine {
         self.budget.forget(interface);
         self.links.close_interface(interface);
         self.relay_links.close_interface(interface);
+        self.reverses.close_interface(interface);
         self.announced.retain(|(_, on), _| *on != interface);
         self.path_waits.forget(interface);
     }

@@ -25,7 +25,8 @@ impl Engine {
     /// as its transport node, if this node is one. Cheap checks come first;
     /// the arrival interface's budget is spent only on a packet that will be
     /// queued, and its hash is remembered only once it is. A link request
-    /// also records the link, so its later packets can cross (D42).
+    /// also records the link, so its later packets can cross (D42); a data
+    /// packet is remembered so its proof can go back (D48).
     pub(super) fn forward(&mut self, packet: &Packet<'_>, arrival: InterfaceId, now: Millis) {
         let Some(own) = self.router.transport() else {
             return;
@@ -55,13 +56,20 @@ impl Engine {
         let Some(bytes) = onward_bytes(packet, hops, next_hop) else {
             return;
         };
-        if self.outbound.push(FORWARDED_CLASS, (out, bytes)) {
-            self.forwarded.insert(hash);
-            if request {
-                let link = LinkId::of_request(packet).destination();
-                self.relay_links
-                    .add(link, arrival, out, packet.destination, now);
-            }
+        if !self.outbound.push(FORWARDED_CLASS, (out, bytes)) {
+            return;
+        }
+        self.forwarded.insert(hash);
+        if request {
+            let link = LinkId::of_request(packet).destination();
+            self.relay_links
+                .add(link, arrival, out, packet.destination, now);
+        } else if packet.context == 0
+            && let Some(signer) = self.router.identity(&packet.destination)
+        {
+            // Only a packet with context 0 is opened, so only it can be
+            // proven (D48).
+            self.reverses.record(hash, signer, arrival, out, now);
         }
     }
 
@@ -76,6 +84,12 @@ impl Engine {
         let path = self.router.path(destination, now)?;
         let (out, next_hop) = (path.interface(), path.next_hop());
         (next_hop != Some(own) && self.interfaces.contains(&out)).then_some((out, next_hop))
+    }
+
+    /// Packets forwarded whose proofs this node would pass back (D48).
+    #[must_use]
+    pub fn reverse_entries(&self) -> usize {
+        self.reverses.len()
     }
 
     /// Links carried for others (D42).

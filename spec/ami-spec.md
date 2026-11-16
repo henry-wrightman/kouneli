@@ -137,7 +137,7 @@ Encryption is allowed on ISM bands. Amateur bands generally forbid it, so Ami MU
 - Nodes broadcast signed announcements of their destinations and public keys.
 - `ami-wire` verifies each announcement before it reaches `ami-route`. The packet's destination field MUST equal the address derived (§5) from the public keys and name hash in the announcement, and the signature MUST be valid. The binding check runs first because it is cheaper.
 - `ami-route` takes announcements only as a verified type that `ami-wire` constructs after both checks pass. `ami-wire` also signs the node's own announcements and exposes the packet hash of each parsed packet, so `ami-route` needs no crypto dependency.
-- Link proofs that a transport node relays are verified the same way before they change link-table state.
+- Link proofs and delivery proofs that a transport node relays are verified the same way before they change link-table or reverse-table state or are passed on.
 - Before verification, announcements MUST pass a per-interface limit and a node-wide limit on signature verifications. Neither limit keeps state derived from the announcement's contents. A packet whose hash matches an announcement already verified MAY be dropped before verification. Per-identity and per-destination limits (§13) apply only after verification.
 - Verification proves only that the key holder created the announcement. Hops and transport ID are unsigned, and announcements for a destination that are older than the newest one seen are dropped (*verify*).
 - Transport nodes keep path tables built from announcements, with hop limits (maximum 128) and expiry.
