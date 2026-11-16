@@ -19,27 +19,41 @@ mod rig;
 
 use std::time::{Duration, Instant};
 
-use rig::{Amid, Reference, field, free_udp_ports, hex, wait_for};
+use rig::{Amid, Reference, UDP_PORTS, field, free_udp_ports, hex, wait_for};
 
-/// `amid` and the reference, each on its own UDP port.
-fn pair() -> (Amid, Reference) {
+/// `amid`, with `extra` flags, and the reference, each on its own UDP
+/// port.
+fn pair_with(extra: &[&str]) -> (Amid, Reference) {
+    let _ports = UDP_PORTS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (ami_port, reference_port) = free_udp_ports();
-    let amid = Amid::start_udp(ami_port, reference_port, &[]);
+    let amid = Amid::start_udp(ami_port, reference_port, extra);
     let reference = Reference::start_udp(reference_port, ami_port);
     (amid, reference)
 }
 
-/// Asks the reference to find `amid`'s destination, and waits until it has.
+fn pair() -> (Amid, Reference) {
+    pair_with(&[])
+}
+
+/// Asks the reference to find `amid`'s destination, every few seconds,
+/// and waits until it has.
 fn reference_finds(reference: &mut Reference, amid: &Amid) {
     let until = Instant::now().checked_add(Duration::from_secs(15)).unwrap();
     let ask = format!(r#"{{"cmd": "request_path", "to": "{}"}}"#, amid.destination);
     let check = format!(r#"{{"cmd": "has_path", "to": "{}"}}"#, amid.destination);
+    let mut asked = Instant::now();
     reference.command(&ask);
     while Instant::now() < until {
         reference.command(&check);
         let known = reference.wait("has_path").unwrap();
         if known.contains("\"value\": true") {
             return;
+        }
+        if asked.elapsed() > Duration::from_secs(3) {
+            reference.command(&ask);
+            asked = Instant::now();
         }
         std::thread::sleep(Duration::from_millis(250));
     }
@@ -97,9 +111,7 @@ fn compat_1_over_udp_links_open_and_carry_messages_both_ways() {
 #[test]
 #[ignore = "needs the reference: AMI_INTEROP_PYTHON=$(interop/setup.sh)"]
 fn compat_1_over_udp_delivery_proofs_cross_both_ways() {
-    let (ami_port, reference_port) = free_udp_ports();
-    let amid = Amid::start_udp(ami_port, reference_port, &["--prove-deliveries"]);
-    let mut reference = Reference::start_udp(reference_port, ami_port);
+    let (amid, mut reference) = pair_with(&["--prove-deliveries"]);
     let (_subscriber, messages) = amid.subscribe();
     reference.command(r#"{"cmd": "announce"}"#);
     assert!(amid.send_when_known(&reference.destination, "prove it"));
@@ -116,4 +128,19 @@ fn compat_1_over_udp_delivery_proofs_cross_both_ways() {
     reference.send_to(&amid, b"\x04prove me");
     assert!(wait_for(&messages, |_| true).is_some());
     assert!(reference.wait("delivered").is_some(), "no proof from Ami");
+}
+
+#[test]
+#[ignore = "needs the reference: AMI_INTEROP_PYTHON=$(interop/setup.sh)"]
+fn compat_1_over_udp_the_reference_answers_amis_path_request() {
+    // The reference hasn't announced, so Ami's first send finds no path and
+    // asks for one (D44); the reference answers for its own destination.
+    let (amid, reference) = pair();
+    let refused = amid.send(&reference.destination, "early");
+    assert!(
+        String::from_utf8_lossy(&refused.stderr).contains("NoPath"),
+        "{refused:?}"
+    );
+    assert!(amid.send_when_known(&reference.destination, "after the answer"));
+    assert!(reference.wait("packet").is_some());
 }

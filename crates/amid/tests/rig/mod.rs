@@ -114,9 +114,13 @@ pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+/// Held while UDP tests pick ports and start both sides, so parallel tests
+/// can't take each other's ports between the pick and the bind.
+pub static UDP_PORTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Two free UDP ports on 127.0.0.1, for `amid` and the reference. Another
-/// program could take one before they bind it; on 127.0.0.1 in a test,
-/// that's unlikely.
+/// program could still take one before they bind it, which fails the test
+/// at startup, never silently. Pick them while holding [`UDP_PORTS`].
 pub fn free_udp_ports() -> (u16, u16) {
     let first = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     let second = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -126,7 +130,8 @@ pub fn free_udp_ports() -> (u16, u16) {
     )
 }
 
-/// An `amid` daemon listening on 127.0.0.1, with [`ASPECT`] registered.
+/// An `amid` daemon on 127.0.0.1, listening for TCP (`port`) or with one
+/// UDP interface (`port` 0), with [`ASPECT`] registered.
 pub struct Amid {
     // Fields drop in order: the process stops before its directory goes.
     _process: Running,
@@ -237,7 +242,7 @@ impl Amid {
     }
 }
 
-/// The reference, as a TCP client of `amid`, with its own destination
+/// The reference, as a TCP client of `amid` or on a UDP socket, with its own destination
 /// `kizuna.ref`, which proves every packet it receives.
 pub struct Reference {
     _process: Running,
@@ -274,7 +279,8 @@ impl Reference {
                 .unwrap(),
         );
         let events = lines(process.0.stdout.take().unwrap());
-        let ready = wait_for(&events, |line| line.contains("\"event\": \"ready\"")).unwrap();
+        let ready = wait_for(&events, |line| line.contains("\"event\": \"ready\""))
+            .expect("the reference didn't start: is its port free?");
         Self {
             destination: field(&ready, "destination"),
             events,
