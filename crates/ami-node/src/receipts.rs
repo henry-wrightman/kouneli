@@ -48,11 +48,9 @@ pub(crate) struct Receipts {
 
 impl Receipts {
     /// Awaits a proof, signed by `signer`, of the packet with `hash`, sent
-    /// at `now`. When full, expired entries go, and then the oldest.
+    /// at `now`. Expired entries go first, then, when full, the oldest.
     pub(crate) fn expect(&mut self, hash: [u8; SHA256_LEN], signer: IdentityPublic, now: Millis) {
-        if self.awaiting.len() >= RECEIPTS_MAX {
-            self.awaiting.retain(|_, awaiting| awaiting.is_live(now));
-        }
+        self.awaiting.retain(|_, awaiting| awaiting.is_live(now));
         if self.awaiting.len() >= RECEIPTS_MAX
             && let Some(oldest) = self
                 .awaiting
@@ -93,7 +91,8 @@ impl Receipts {
         proven
     }
 
-    /// Single packets whose proofs are awaited, expired or not.
+    /// Single packets whose proofs are awaited, counting any that expired
+    /// since the last send.
     pub(crate) fn len(&self) -> usize {
         self.awaiting.len()
     }

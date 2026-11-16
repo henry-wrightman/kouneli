@@ -181,10 +181,17 @@ fn a_proof_by_another_identity_is_refused_and_the_real_one_still_counts() {
     let (sent, proof) = sent_and_proven(&mut a, &mut b, &to);
     let packet = Packet::parse(&sent, MTU).unwrap();
     let forged = DeliveryProof::for_packet(&keys(99), &packet).packet_bytes();
+    let score = a.interface_score(LINK, NOW).unwrap();
     a.receive(LINK, &forged, NOW);
     assert_eq!((a.deliveries_proven(), a.receipts_waiting()), (0, 1));
+    let lowered = a.interface_score(LINK, NOW).unwrap();
+    assert!(
+        lowered < score,
+        "a forged proof counts against the interface"
+    );
     a.receive(LINK, &proof, NOW);
     assert_eq!(a.deliveries_proven(), 1);
+    assert_eq!(a.interface_score(LINK, NOW).unwrap(), lowered);
 }
 
 #[test]
