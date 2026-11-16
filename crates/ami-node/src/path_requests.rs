@@ -86,6 +86,12 @@ impl PathRequests {
         self.asked.mark(to, now)
     }
 
+    /// Whether it is time to ask for a path to `to` at `now`, without
+    /// recording it.
+    pub(crate) fn may_ask(&mut self, to: Destination, now: Millis) -> bool {
+        self.asked.allows(&to, now)
+    }
+
     /// Whether to answer a request for `destination` on `interface` at
     /// `now`; if so, it is recorded.
     pub(crate) fn answer(

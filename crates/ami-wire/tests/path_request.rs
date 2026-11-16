@@ -131,3 +131,15 @@ fn anything_but_a_plain_data_packet_to_the_request_destination_is_refused() {
         );
     }
 }
+
+#[test]
+fn a_relayed_request_keeps_the_destination_and_tag_and_names_the_relay() {
+    let payload = [&[7; 16][..], &TAG[..5]].concat();
+    let request = parse(&request_with(&payload)).unwrap();
+    let relayed = request.relayed(RELAY);
+    assert_eq!(relayed.destination(), WANTED);
+    assert_eq!(relayed.transport_id(), Some(RELAY));
+    assert_eq!(relayed.tag(), &TAG[..5]);
+    let reread = parse(&relayed.encode()).unwrap();
+    assert_eq!(reread, relayed);
+}

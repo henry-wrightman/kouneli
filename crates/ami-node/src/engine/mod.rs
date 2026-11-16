@@ -22,6 +22,7 @@ use crate::budget::InboundBudget;
 use crate::links::Links;
 use crate::outbound::Outbound;
 use crate::path_requests::PathRequests;
+use crate::path_waits::PathWaits;
 use crate::relay_links::RelayLinks;
 use crate::seen::SeenPackets;
 
@@ -63,6 +64,7 @@ pub struct Engine {
     forwarded: SeenPackets,
     relay_links: RelayLinks,
     path_requests: PathRequests,
+    path_waits: PathWaits,
     /// When a driver last asked for frames (D39).
     flushed_at: Millis,
 }
@@ -98,6 +100,7 @@ impl Engine {
             forwarded: SeenPackets::new(FORWARDED_MAX),
             relay_links: RelayLinks::default(),
             path_requests: PathRequests::new(),
+            path_waits: PathWaits::default(),
             flushed_at: Millis(0),
         })
     }
@@ -164,6 +167,7 @@ impl Engine {
         self.links.close_interface(interface);
         self.relay_links.close_interface(interface);
         self.announced.retain(|(_, on), _| *on != interface);
+        self.path_waits.forget(interface);
     }
 
     /// Whether a first send to a neighbour opens a link to it (D31). On by
@@ -301,6 +305,13 @@ impl Engine {
     /// (spec §8).
     pub fn interface_score(&mut self, interface: InterfaceId, now: Millis) -> Option<u32> {
         self.router.interface_score(interface, now)
+    }
+
+    /// Destinations a transport node has passed on path requests for and
+    /// waits to answer (D46).
+    #[must_use]
+    pub fn path_requests_waiting(&self) -> usize {
+        self.path_waits.len()
     }
 
     /// The node's announces kept to answer path requests with: one for each

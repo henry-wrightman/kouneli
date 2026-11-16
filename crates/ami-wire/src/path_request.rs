@@ -79,6 +79,17 @@ impl PathRequest {
         }
     }
 
+    /// The same request, passed on by the transport node `transport_id`:
+    /// the destination and tag are kept, so nodes that saw it already can
+    /// tell it is the same request (D46).
+    #[must_use]
+    pub const fn relayed(&self, transport_id: TransportId) -> Self {
+        Self {
+            transport_id: Some(transport_id),
+            ..*self
+        }
+    }
+
     /// Reads a path request from `packet`.
     ///
     /// # Errors

@@ -23,7 +23,7 @@ amid run --data DIR [--listen ADDR]... [--connect ADDR]... [--udp BIND,BROADCAST
 - **Bandwidth:** a relay spends its own bandwidth on others' traffic. Relayed announces get 2% of each interface's bitrate. Forwarded packets queue in `bulk`, behind the node's own traffic of every other class. They can fill the node's own `bulk` queue towards a busy interface.
 - **Budget:** each neighbour may push at most 100 packets a second through the relay. That budget also covers packets sent to the node itself.
 - **Links across relays:** a relay carries links between its interfaces once the destination's proof verifies, at most 64 per neighbour and 1,024 in all (D42). It doesn't carry a link whose two sides would be the same interface, such as a single radio.
-- **Path requests:** a relay answers a neighbour's path request for a destination it has a path to, at most once a minute per destination on each interface, within the 2% announce share and a quarter of the relay queue (D45). It doesn't answer back out the interface the path itself uses, so a relay with a single radio doesn't answer yet, and it doesn't pass on requests it can't answer.
+- **Path requests:** a relay answers a neighbour's path request for a destination it has a path to, at most once a minute per destination on each interface, within the 2% announce share and a quarter of the relay queue (D45). It doesn't answer back out the interface the path itself uses. A request for a destination it has no path to is passed on to its other interfaces, at most 30 a minute from each neighbour, and answered once the path comes, within 15 seconds (D46). A relay with a single radio neither answers nor passes on yet.
 - **Not across relays yet:** delivery proofs.
 - **In `status`:**
   - `transport on`;
