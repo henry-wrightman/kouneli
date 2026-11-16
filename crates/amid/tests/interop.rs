@@ -18,7 +18,7 @@ mod rig;
 
 use std::time::Duration;
 
-use rig::{Amid, Reference, field, hex, wait_for};
+use rig::{Amid, Reference, field, hex, wait_for, wait_within};
 
 #[test]
 #[ignore = "needs the reference: AMI_INTEROP_PYTHON=$(interop/setup.sh)"]
@@ -119,4 +119,73 @@ fn compat_1_a_link_from_the_reference_opens_with_ami() {
         .expect("no link from Ami's proof");
     assert_eq!(field(&opened, "side"), "initiator");
     assert_eq!(field(&opened, "link"), field(&requested, "link"));
+}
+
+/// Ami's frame for an application message on a link (D26, D31): the frame
+/// byte, the class byte, then the payload.
+fn link_message(class: u8, text: &[u8]) -> Vec<u8> {
+    let mut message = vec![0, class];
+    message.extend_from_slice(text);
+    message
+}
+
+#[test]
+#[ignore = "needs the reference: AMI_INTEROP_PYTHON=$(interop/setup.sh)"]
+fn compat_1_a_message_on_amis_link_reaches_the_reference() {
+    // The reference's channel takes Ami's envelope (D24) as message type 1,
+    // the initiator's, and hands over Ami's frame unchanged.
+    let amid = Amid::start();
+    let mut reference = Reference::start(amid.port);
+    reference.hears(&amid);
+    reference.command(r#"{"cmd": "announce"}"#);
+    assert!(amid.send_when_known(&reference.destination, "opens the link"));
+    let opened = reference.wait("link_established").unwrap();
+    assert!(
+        amid.send(&reference.destination, "on the link")
+            .status
+            .success()
+    );
+    let got = reference
+        .wait("channel_message")
+        .expect("nothing on the link");
+    assert_eq!(field(&got, "link"), field(&opened, "link"));
+    assert!(got.contains("\"msgtype\": 1,"), "{got}");
+    assert_eq!(field(&got, "data"), hex(&link_message(4, b"on the link")));
+}
+
+#[test]
+#[ignore = "needs the reference: AMI_INTEROP_PYTHON=$(interop/setup.sh)"]
+fn compat_1_a_message_on_the_references_link_reaches_an_ami_stream() {
+    let amid = Amid::start();
+    let (_subscriber, messages) = amid.subscribe();
+    let mut reference = Reference::start(amid.port);
+    reference.hears(&amid);
+    reference.link_to(&amid);
+    assert!(reference.wait("link_established").is_some());
+    reference.channel_send(1, &link_message(1, b"vote"));
+    let got = wait_for(&messages, |_| true).expect("nothing reached the stream");
+    assert_eq!(got, r#"Consensus text "vote""#);
+}
+
+#[test]
+#[ignore = "needs the reference: AMI_INTEROP_PYTHON=$(interop/setup.sh)"]
+fn compat_1_a_link_the_reference_closes_is_closed_at_ami_and_sends_go_on() {
+    // On a fast link the reference closes a link it hears nothing on within
+    // about 15 seconds (ADR 0004). Ami takes its close packet, so the next
+    // send goes as a single packet and opens a new link.
+    let amid = Amid::start();
+    let mut reference = Reference::start(amid.port);
+    reference.hears(&amid);
+    reference.command(r#"{"cmd": "announce"}"#);
+    assert!(amid.send_when_known(&reference.destination, "opens the link"));
+    assert!(reference.wait("link_established").is_some());
+    let closed = wait_within(&reference.events, Duration::from_secs(60), |line| {
+        line.contains("\"event\": \"link_closed\"")
+    });
+    assert!(closed.is_some(), "the reference kept the link");
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(amid.status().contains("links 0"), "{}", amid.status());
+    assert!(amid.send(&reference.destination, "after").status.success());
+    let got = reference.wait("packet").expect("the send after was lost");
+    assert_eq!(field(&got, "data"), hex(b"\x04after"));
 }

@@ -13,6 +13,7 @@ Events go to stdout as JSON lines. Commands come on stdin as JSON lines:
     {"cmd": "has_path", "to": HEX}
     {"cmd": "send", "to": HEX, "app": NAME, "aspects": [..], "data": HEX}
     {"cmd": "link", "to": HEX, "app": NAME, "aspects": [..]}
+    {"cmd": "channel_send", "msgtype": N, "data": HEX}   (on the newest link)
     {"cmd": "quit"}
 
 Usage: reference_peer.py CONFIG_DIR PORT APP [ASPECT ...]
@@ -27,6 +28,40 @@ import RNS
 
 LOCK = threading.Lock()
 LINKS = []
+
+
+class Raw(RNS.MessageBase):
+    """A channel message carried as raw bytes, so the tests see exactly what
+    Ami sent and choose exactly what Ami gets. One subclass per type."""
+
+    MSGTYPE = None
+
+    def __init__(self, data=b""):
+        self.data = data
+
+    def pack(self):
+        return self.data
+
+    def unpack(self, raw):
+        self.data = raw
+
+
+class RawType1(Raw):
+    MSGTYPE = 0x0001
+
+
+class RawType2(Raw):
+    MSGTYPE = 0x0002
+
+
+def on_channel_message(link, message):
+    emit(
+        "channel_message",
+        link=link.link_id.hex(),
+        msgtype=message.MSGTYPE,
+        data=message.data.hex(),
+    )
+    return True
 
 
 def emit(event, **fields):
@@ -85,6 +120,10 @@ def on_link(link, side):
         lambda data, packet: emit("link_packet", link=link.link_id.hex(), data=data.hex())
     )
     link.set_link_closed_callback(lambda closed: emit("link_closed", link=closed.link_id.hex()))
+    channel = link.get_channel()
+    channel.register_message_type(RawType1)
+    channel.register_message_type(RawType2)
+    channel.add_message_handler(lambda message: on_channel_message(link, message))
 
 
 def send(command):
@@ -118,6 +157,14 @@ def handle(command, inbound):
                 destination, established_callback=lambda link: on_link(link, "initiator")
             )
             emit("link_requested", link=link.link_id.hex())
+    elif kind == "channel_send":
+        if not LINKS:
+            emit("error", reason="no link")
+            return
+        kinds = {1: RawType1, 2: RawType2}
+        message = kinds[command["msgtype"]](bytes.fromhex(command["data"]))
+        envelope = LINKS[-1].get_channel().send(message)
+        emit("channel_sent", sequence=getattr(envelope, "sequence", None))
     elif kind == "quit":
         emit("bye")
         os._exit(0)

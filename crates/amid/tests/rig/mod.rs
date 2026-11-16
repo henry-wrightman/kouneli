@@ -193,6 +193,12 @@ impl Amid {
         false
     }
 
+    /// What `amid status` prints.
+    pub fn status(&self) -> String {
+        let out = self.command(&["status"]).output().unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    }
+
     pub fn subscribe(&self) -> (Running, Receiver<String>) {
         let mut process = Running(
             self.command(&["subscribe", "--aspect", ASPECT])
@@ -260,6 +266,25 @@ impl Reference {
                 && field(line, "destination") == amid.destination
         });
         assert!(heard.is_some(), "the reference never took Ami's announce");
+    }
+
+    /// Opens a link to `amid`'s destination.
+    pub fn link_to(&mut self, amid: &Amid) {
+        let command = format!(
+            r#"{{"cmd": "link", "to": "{}", "app": "kizuna", "aspects": ["zone"]}}"#,
+            amid.destination
+        );
+        self.command(&command);
+    }
+
+    /// Sends `data` as a channel message of type `msgtype` on the newest
+    /// link: Ami's envelope (D24) is the reference's channel envelope.
+    pub fn channel_send(&mut self, msgtype: u16, data: &[u8]) {
+        let command = format!(
+            r#"{{"cmd": "channel_send", "msgtype": {msgtype}, "data": "{}"}}"#,
+            hex(data)
+        );
+        self.command(&command);
     }
 
     /// Sends `data` to `amid`'s destination as a single packet.

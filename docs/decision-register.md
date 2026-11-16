@@ -810,7 +810,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Ami's own driver.** `interop/reference_peer.py` uses only the reference's public API, as the manual describes it. It writes the reference's whole config: one TCP client interface to 127.0.0.1, no shared instance, no transport, no LAN discovery. So a test never reaches the network or a radio.
   - **Rust tests drive both programs.** `crates/amid/tests/interop.rs` starts `amid` and the reference, and checks what each says it received. `interop_frames.rs` captures the frames and checks the sizes ADR 0004 records. The tests are `#[ignore]`d, because `just check` can't assume the venv. They run with `AMI_INTEROP_PYTHON` set, and they fail rather than skip if it's missing.
   - **Captures for facts.** `interop/frame_proxy.py` records every frame between the two in hex, to confirm ADR 0004's *observe* facts.
-  - **COMPAT-1 waits for links and proofs.** The four tests cover announces, path requests and single packets both ways. COMPAT-1 also needs links, which fail until Ami takes the reference's signalling bytes. So its test list waits for that change.
+  - **COMPAT-1 waits for links and proofs.** The four tests cover announces, path requests and single packets both ways. COMPAT-1 also needs links, which fail until Ami takes the reference's signalling bytes. So its test list waits for that change. Links open and carry messages since D50 and D51, so the list follows them.
 - **What it doesn't do:**
   - **Run in CI.** A nightly job is a harness change for the human.
   - **UDP, relays, links over channels and stamps.** Later tests cover them.
@@ -834,6 +834,20 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Link MTU discovery.** Links stay at 500 bytes.
   - **Other modes.** If the reference adds encryption modes, Ami refuses them until it supports them.
 - **Revisit when:** the rig shows other modes or MTUs below 500, or Ami needs links above 500 bytes (for example on TCP, for chunked transfers).
+
+### D51. Link keepalives with the reference
+
+- **Choice: Ami keeps its own keepalives (D25), and doesn't answer the reference's yet.**
+  - **What the rig showed (ADR 0004).** The reference asks with one unauthenticated byte, after about 205 round trips and at least 5 seconds. It closes a link about two intervals and 5 seconds after it last heard anything: 15 seconds on 127.0.0.1, about 34 at a 69 ms round trip, and about 12 minutes once the round trip passes about 1.75 seconds.
+  - **What it costs.**
+    - **Links the reference opens to Ami** close after that time unless messages flow.
+    - **Links Ami opens to the reference** close the same way, because Ami's sealed keepalives come only after 6 minutes.
+    - **Nothing is lost:** Ami takes the reference's close packet (tested), so its next send goes as a single packet and opens a new link. The cost is a 3-packet handshake per send after a quiet spell on a fast link. On LoRa, round trips are long, so the reference waits about 12 minutes, longer than Ami keeps an idle link anyway (D43).
+  - **Why not adopt them now.**
+    - **Unauthenticated traffic.** Answering the reference's clear asks, and sending them at its interval, adds a path in `ami-link` that answers unauthenticated packets.
+    - **Activity.** Keeping D25's rule, that only authenticated packets count as activity, would still need care.
+    - **No caller needs it.** Kizuna's nodes all run Ami, so no MVP traffic crosses a reference link long enough to matter.
+- **Revisit when:** Ami nodes must keep links open with reference nodes on fast networks, for example a relay mesh mixing both.
 
 ## Deferred past the MVP
 

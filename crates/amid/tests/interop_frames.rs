@@ -131,3 +131,57 @@ fn compat_1_the_frames_have_the_sizes_adr_0004_records() {
 fn hex_start(frame: &[u8]) -> String {
     rig::hex(&frame[2..6])
 }
+
+/// The frames from one side on a link with context `context`.
+fn on_link(frames: &[(bool, Vec<u8>)], from_reference: bool, flags: u8, context: u8) -> usize {
+    frames
+        .iter()
+        .filter(|(from, bytes)| {
+            *from == from_reference && bytes[0] == flags && bytes[18] == context
+        })
+        .count()
+}
+
+#[test]
+#[ignore = "needs the reference: AMI_INTEROP_PYTHON=$(interop/setup.sh)"]
+fn compat_1_each_side_takes_the_others_link_acknowledgements() {
+    // A message each way, each acknowledged with a 96-byte proof on the
+    // link: the packet's hash and a signature (D24). Ami waits at least half
+    // a second before resending (D24), so after two seconds one copy of each
+    // means the acknowledgement was taken.
+    let amid = Amid::start();
+    let capture_dir = Dir::new("capture-acks");
+    let capture = capture_dir.0.join("frames.jsonl");
+    let proxy = Proxy::start(amid.port, &capture);
+    let mut reference = Reference::start(proxy.port);
+    reference.hears(&amid);
+    reference.command(r#"{"cmd": "announce"}"#);
+    assert!(amid.send_when_known(&reference.destination, "opens a link"));
+    assert!(reference.wait("link_established").is_some());
+    assert!(amid.send(&reference.destination, "on it").status.success());
+    assert!(reference.wait("channel_message").is_some());
+    reference.link_to(&amid);
+    assert!(reference.wait("link_established").is_some());
+    reference.channel_send(1, &[0, 4, b'x']);
+    std::thread::sleep(Duration::from_secs(2));
+    let seen = frames(&capture);
+    const LINK_DATA: u8 = 0x0c;
+    const LINK_PROOF: u8 = 0x0f;
+    const CHANNEL: u8 = 0x0e;
+    assert_eq!(on_link(&seen, false, LINK_DATA, CHANNEL), 1, "Ami resent");
+    assert_eq!(
+        on_link(&seen, true, LINK_DATA, CHANNEL),
+        1,
+        "the reference resent"
+    );
+    for from_reference in [true, false] {
+        let acks: Vec<usize> = seen
+            .iter()
+            .filter(|(from, bytes)| {
+                *from == from_reference && bytes[0] == LINK_PROOF && bytes[18] == 0
+            })
+            .map(|(_, bytes)| bytes.len())
+            .collect();
+        assert_eq!(acks, [HEADER + 96], "from the reference: {from_reference}");
+    }
+}
