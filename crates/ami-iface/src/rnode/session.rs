@@ -4,10 +4,11 @@
 //! port opened, and writes what it returns.
 //!
 //! ADR 0005 forbids turning a radio on until a real device confirms the
-//! facts it marks *Hardware*, so the session leaves the radio off: its last
-//! setting is radio state off.
+//! facts it marks *Hardware*, so the session turns the radio off before any
+//! other setting and never turns it on.
 
 use core::fmt;
+use core::mem::discriminant;
 use core::time::Duration;
 
 use super::{Command, DeviceFrame, RnodeError, encode_command, parse};
@@ -98,7 +99,7 @@ impl core::error::Error for SessionError {}
 /// Something the caller should know.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
-    /// Every setting was echoed. The radio is off.
+    /// Every setting was echoed, the radio off first.
     Configured,
     /// The session failed, and acts on nothing more.
     Failed(SessionError),
@@ -163,12 +164,13 @@ impl Session {
         let frequency =
             u32::try_from(frequency_hz).map_err(|_| ConfigError::Frequency { frequency_hz })?;
         let settings = [
+            // Off first, so the radio is off however the session ends.
+            Command::RadioState(false),
             Command::Frequency(frequency),
             Command::Bandwidth(channel.bandwidth.hz()),
             Command::TxPower(config.tx_power_dbm),
             Command::SpreadingFactor(config.spreading_factor.get()),
             Command::CodingRate(config.coding_rate.denominator()),
-            Command::RadioState(false),
         ];
         Ok(Self {
             settings,
@@ -210,26 +212,31 @@ impl Session {
     /// Acts on the time, `now` since the port opened.
     pub fn on_tick(&mut self, now: Duration) -> Output {
         let mut out = Output::default();
-        match self.state {
-            State::Starting if now >= OPEN_DELAY => {
-                out.write = encode_command(Command::Detect);
-                self.state = State::Detecting {
-                    deadline: now.saturating_add(ANSWER_TIMEOUT),
-                };
-            }
-            State::Detecting { deadline } | State::Configuring { deadline, .. }
-                if now >= deadline =>
-            {
-                self.fail(SessionError::NoAnswer, &mut out);
-            }
-            _ => {}
+        if self.state == State::Starting && now >= OPEN_DELAY {
+            out.write = encode_command(Command::Detect);
+            self.state = State::Detecting {
+                deadline: now.saturating_add(ANSWER_TIMEOUT),
+            };
         }
+        self.expire(now, &mut out);
         out
     }
 
-    /// Acts on bytes read from the device, `now` since the port opened.
+    /// Fails the session if the answer awaited is overdue at `now`.
+    fn expire(&mut self, now: Duration, out: &mut Output) {
+        if let State::Detecting { deadline } | State::Configuring { deadline, .. } = self.state
+            && now >= deadline
+        {
+            self.fail(SessionError::NoAnswer, out);
+        }
+    }
+
+    /// Acts on bytes read from the device, `now` since the port opened. An
+    /// answer read after its deadline is too late, whichever the caller
+    /// called first.
     pub fn on_read(&mut self, bytes: &[u8], now: Duration) -> Output {
         let mut out = Output::default();
+        self.expire(now, &mut out);
         for frame in self.decoder.push(bytes) {
             if self.state == State::Failed {
                 break;
@@ -248,7 +255,11 @@ impl Session {
     fn take(&mut self, device: DeviceFrame<'_>, frame: &[u8], now: Duration, out: &mut Output) {
         match (self.state, device) {
             (State::Detecting { .. }, DeviceFrame::Detected) => self.write_setting(0, now, out),
-            (State::Configuring { sent, next, .. }, DeviceFrame::Setting(got)) => {
+            // Only a report of the setting written is its echo; others are
+            // the device's own, which ADR 0005 leaves to hardware.
+            (State::Configuring { sent, next, .. }, DeviceFrame::Setting(got))
+                if discriminant(&sent) == discriminant(&got) =>
+            {
                 if sent == got {
                     self.write_setting(next, now, out);
                 } else {

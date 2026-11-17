@@ -35,15 +35,15 @@ fn config() -> RnodeConfig {
     }
 }
 
-/// What the session writes after detection, in order: the settings, then
-/// the radio left off.
+/// What the session writes after detection, in order: the radio off, then
+/// the settings.
 const SETTINGS: [Command; 6] = [
+    Command::RadioState(false),
     Command::Frequency(869_525_000),
     Command::Bandwidth(125_000),
     Command::TxPower(0),
     Command::SpreadingFactor(8),
     Command::CodingRate(5),
-    Command::RadioState(false),
 ];
 
 const DETECTED: &str = "c00846c0";
@@ -59,11 +59,16 @@ fn detecting() -> Session {
 /// Plays a device that echoes every setting, one read per frame. Returns
 /// everything the session wrote and every event.
 fn echo_all(session: &mut Session, now: Duration) -> (Vec<u8>, Vec<Event>) {
+    assert_eq!(now, OPEN_DELAY);
+    echo_all_from(session, hex(DETECTED))
+}
+
+/// Plays a device that echoes every setting, starting with `reply`.
+fn echo_all_from(session: &mut Session, mut reply: Vec<u8>) -> (Vec<u8>, Vec<Event>) {
     let mut written = Vec::new();
     let mut events = Vec::new();
-    let mut reply = hex(DETECTED);
-    for _ in 0..=SETTINGS.len() {
-        let out = session.on_read(&reply, now);
+    while !reply.is_empty() {
+        let out = session.on_read(&reply, OPEN_DELAY);
         events.extend(out.events);
         reply.clone_from(&out.write);
         written.extend(out.write);
@@ -90,7 +95,10 @@ fn a_device_that_echoes_every_setting_is_configured_with_its_radio_off() {
     assert_eq!(events, [Event::Configured]);
     assert!(session.is_configured());
     assert_eq!(session.next_wake(), None);
-    // ADR 0005: no radio is turned on until hardware confirms the protocol.
+    // ADR 0005: no radio is turned on until hardware confirms the protocol,
+    // and it is turned off before anything else, so it is off however the
+    // session ends.
+    assert!(written.starts_with(&encode_command(Command::RadioState(false))));
     let on = encode_command(Command::RadioState(true));
     assert!(!written.windows(on.len()).any(|w| w == on.as_slice()));
 }
@@ -103,10 +111,16 @@ fn answers_split_across_reads_are_put_back_together() {
         stream.extend(encode_command(command));
     }
     let mut events = Vec::new();
-    for byte in stream {
+    for byte in stream.clone() {
         events.extend(session.on_read(&[byte], OPEN_DELAY).events);
     }
     assert_eq!(events, [Event::Configured]);
+    // And all in one read: each echo is checked in turn.
+    let mut whole = detecting();
+    assert_eq!(
+        whole.on_read(&stream, OPEN_DELAY).events,
+        [Event::Configured]
+    );
 }
 
 #[test]
@@ -153,11 +167,39 @@ fn each_setting_has_its_own_answer_timeout() {
 }
 
 #[test]
+fn an_answer_read_after_its_deadline_is_too_late() {
+    let mut session = detecting();
+    let late = OPEN_DELAY + ANSWER_TIMEOUT;
+    let out = session.on_read(&hex(DETECTED), late);
+    assert!(out.write.is_empty());
+    assert_eq!(out.events, [Event::Failed(SessionError::NoAnswer)]);
+    let mut on_time = detecting();
+    let just = late - Duration::from_millis(1);
+    assert_eq!(
+        on_time.on_read(&hex(DETECTED), just).write,
+        encode_command(SETTINGS[0])
+    );
+}
+
+#[test]
+fn a_report_of_another_setting_is_not_taken_as_the_echo() {
+    let mut session = detecting();
+    session.on_read(&hex(DETECTED), OPEN_DELAY);
+    let other = encode_command(Command::Frequency(1));
+    let out = session.on_read(&other, OPEN_DELAY);
+    assert!(out.write.is_empty());
+    assert_eq!(out.events, [Event::Other { command: 0x01 }]);
+    let (_, events) = echo_all_from(&mut session, encode_command(SETTINGS[0]));
+    assert_eq!(events, [Event::Configured]);
+}
+
+#[test]
 fn a_setting_echoed_with_another_value_fails_the_session() {
     let mut session = detecting();
     session.on_read(&hex(DETECTED), OPEN_DELAY);
     session.on_read(&encode_command(SETTINGS[0]), OPEN_DELAY);
-    let wrong = Command::Bandwidth(125_001);
+    // Such as a device that rounds the frequency (ADR 0005).
+    let wrong = Command::Frequency(869_525_100);
     let out = session.on_read(&encode_command(wrong), OPEN_DELAY);
     assert!(out.write.is_empty());
     assert_eq!(
@@ -179,6 +221,10 @@ fn unknown_frames_are_named_and_malformed_ones_counted() {
     assert_eq!(session.bad_frames(), 2, "a bad radio state, a bad escape");
     let (_, events) = echo_all(&mut session, OPEN_DELAY);
     assert_eq!(events, [Event::Configured]);
+    // A wrong detect answer is fatal only while detecting.
+    let late = session.on_read(&hex("c00847c0"), OPEN_DELAY);
+    assert!(late.events.is_empty());
+    assert_eq!(session.bad_frames(), 3);
 }
 
 #[test]
