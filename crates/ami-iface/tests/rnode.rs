@@ -127,3 +127,11 @@ fn tcp_framing_is_unchanged() {
     assert_eq!(Framing::Hdlc.encode(&[0x7E, 0x01]), hex("7e7d5e017e"));
     assert_eq!(Framing::Kiss.encode(&[0xC0, 0xDB]), hex("c0dbdcdbddc0"));
 }
+
+#[test]
+fn a_radio_reported_off_parses_and_errors_say_what_went_wrong() {
+    let off = DeviceFrame::Setting(Command::RadioState(false));
+    assert_eq!(parse(&hex("0600")), Ok(off));
+    let text = RnodeError::Length { command: 0x01 }.to_string();
+    assert!(text.contains("0x01") && text.contains("length"), "{text}");
+}
