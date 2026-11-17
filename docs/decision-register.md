@@ -961,6 +961,26 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **List ports.** The human names the port.
 - **Revisit when:** the radio may be turned on (the driver thread and `Interface` come then), or hardware shows the port needs other settings.
 
+### D58. Announce emission times
+
+- **Why:** the interop rig found that the pinned reference reads the last 5 bytes of an announce's random hash as its emission time, Unix seconds, and takes a new announce for a destination only when that time is later than any it has seen (ADR 0004). Ami filled all 10 bytes at random, so a reference kept dropping its later announces, and kept an old path after Ami restarted or moved. Spec §8 and invariant ROUTE-2 now require the layout and increasing times.
+- **Choice:**
+  - **The time.** Each of the node's announces gets the later of its clock and one more than the last time it used, so times strictly increase when the clock is behind, unset or repeats a second. The engine has no clock of its own: the driver gives it the Unix time with each pass, and the engine keeps the difference from its own milliseconds.
+  - **Past the largest time.** At 2^40 - 1, the largest 5 bytes hold, the node stops announcing rather than send a time that wraps round to an earlier one.
+  - **Storing it.** A driver that keeps times across restarts gives the engine the last one it stored. From then on, when the engine uses a time past the one stored, it hands out no frames of any kind until the driver stores a later one, so no announce leaves before its time is safe. The hold lasts one write, since the driver stores before it takes frames.
+  - **A reserve ahead.** The driver stores the time used plus 60 seconds (`EMISSION_RESERVE`), and writes again only once times pass that. Writes then come about once a minute at most, mostly with the periodic announce, however often interfaces open: before, every accepted connection cost two `fsync`s on the driver's thread, holding the engine's lock. A restart resumes at most a minute ahead of the clock, which peers don't mind, since they only compare. A node restarting over and over moves a minute ahead each time.
+  - **The file.** `ami-runner` keeps the time in `emission-time` in the data directory, as a decimal number and a newline:
+    - it is written to a pending file, synced, then renamed into place, so a crash leaves the old time or the new one;
+    - a missing file means 0. As with the keys file, `amid` doesn't start, and the file isn't replaced, if it is a symlink or not a regular file, belongs to another user, can be written by others, or holds anything but a time. A time others could set to the largest would stop the node announcing.
+    - While writes fail, frames wait, the driver tries again once a second, and `amid status` counts the failures as `emission_writes_failed`.
+  - **Receiving.** An announce made no later than its destination's current path's is `Stale`: the path stays, whatever its hops, even if it has expired but hasn't been removed yet. Only a copy of the current path's own announce may shorten it (D21); a copy of any other announce already seen is a duplicate. Before, a relay's retry or an attacker's replay of an older announce, once seen, could move the path over fewer hops. Once a path is removed, any announce may start a new one, as before.
+  - **Without a store, for now.** `ami-sim` and in-process nodes started with `Node::start` or `Node::start_with` keep no file. With a clock set, a restart in the same second as the last announce, or after the clock was stepped back, repeats or lowers the time until the next periodic announce; with none, times start again at 1. That falls short of spec §8's "across restarts". The human chose to make the store required for every node `ami-runner` starts, which changes the call Kizuna makes, so it waits for Kizuna's next planned change.
+- **What it doesn't do:**
+  - **Correct a clock that was ahead.** A node whose clock once ran ahead keeps counting on from the time it used, so its announces stay ahead of real time until the clock catches up. That is what keeps them taken.
+  - **Order an expired path's replacements.** A removed path keeps no time, so a replay of an older announce that has left the duplicate cache can start a path again, as before.
+  - **Match the reference on hops.** Whether the reference takes an older announce over fewer hops wasn't observed. Ami refuses it.
+- **Revisit when:** the reference's handling of hops and of its relay limit is observed (ADR 0004, "Still to observe"), or a platform with no clock and no storage needs to announce.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

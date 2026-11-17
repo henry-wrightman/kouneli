@@ -154,6 +154,11 @@ impl Amid {
         amid
     }
 
+    /// `amid` connecting to a TCP server on 127.0.0.1:`port`.
+    pub fn connecting(port: u16) -> Self {
+        Self::spawn(&["--connect", &format!("127.0.0.1:{port}")], &[])
+    }
+
     /// `amid` with one UDP interface on 127.0.0.1:`own`, sending to
     /// 127.0.0.1:`peer` (D28), and `extra` flags.
     pub fn start_udp(own: u16, peer: u16, extra: &[&str]) -> Self {
@@ -162,7 +167,24 @@ impl Amid {
     }
 
     fn spawn(interface: &[&str], extra: &[&str]) -> Self {
-        let data = Dir::new("amid");
+        Self::spawn_in(Dir::new("amid"), interface, extra)
+    }
+
+    /// Stops this `amid` and starts it again with the same keys, listening
+    /// on the same port, so a peer that reconnects finds it there.
+    pub fn restart(self) -> Self {
+        let Self {
+            _process: process,
+            data,
+            port,
+            ..
+        } = self;
+        drop(process);
+        let listen = format!("127.0.0.1:{port}");
+        Self::spawn_in(data, &["--listen", &listen], &[])
+    }
+
+    fn spawn_in(data: Dir, interface: &[&str], extra: &[&str]) -> Self {
         let mut process = Running(
             Command::new(AMID)
                 .args(["run", "--aspect", ASPECT, "--data"])
@@ -242,8 +264,9 @@ impl Amid {
     }
 }
 
-/// The reference, as a TCP client of `amid` or on a UDP socket, with its own destination
-/// `kizuna.ref`, which proves every packet it receives.
+/// The reference, as a TCP client of `amid`, a TCP server or on a UDP
+/// socket, with its own destination `kizuna.ref`, which proves every packet
+/// it receives.
 pub struct Reference {
     _process: Running,
     pub destination: String,
@@ -255,22 +278,30 @@ pub struct Reference {
 impl Reference {
     /// The reference, connecting to `port` on 127.0.0.1.
     pub fn start(port: u16) -> Self {
-        Self::start_on(&port.to_string())
+        Self::start_on(&[], &port.to_string())
+    }
+
+    /// The reference as a transport node, relaying for others, with a TCP
+    /// server on 127.0.0.1:`port`.
+    pub fn start_transport_server(port: u16) -> Self {
+        Self::start_on(&["--transport"], &format!("server:{port}"))
     }
 
     /// The reference with a UDP interface on 127.0.0.1:`own`, sending to
     /// 127.0.0.1:`peer`.
     pub fn start_udp(own: u16, peer: u16) -> Self {
-        Self::start_on(&format!("udp:{own}:{peer}"))
+        Self::start_on(&[], &format!("udp:{own}:{peer}"))
     }
 
-    fn start_on(interface: &str) -> Self {
+    /// The driver with `flags`, then its config directory and `interface`.
+    fn start_on(flags: &[&str], interface: &str) -> Self {
         let python = std::env::var_os("AMI_INTEROP_PYTHON").expect(NEEDS);
         let script = interop("reference_peer.py");
         let config = Dir::new("reference");
         let mut process = Running(
             Command::new(python)
                 .arg(script)
+                .args(flags)
                 .arg(&config.0)
                 .args([interface, "kizuna", "ref"])
                 .stdin(Stdio::piped())

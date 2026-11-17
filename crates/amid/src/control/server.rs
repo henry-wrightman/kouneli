@@ -258,5 +258,9 @@ fn status(context: &Context) -> String {
     lines.push(format!("deliveries_proven {proven}"));
     lines.push(format!("interfaces_refused {}", watch.interfaces_refused()));
     lines.push(format!("frames_dropped {}", watch.frames_dropped()));
+    lines.push(format!(
+        "emission_writes_failed {}",
+        watch.emission_writes_failed()
+    ));
     lines.join("\n")
 }

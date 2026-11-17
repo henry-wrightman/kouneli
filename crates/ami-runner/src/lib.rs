@@ -6,16 +6,20 @@
 //! such as Kizuna link it in-process (D11); the `amid` daemon runs the same
 //! node and adds its command line and control socket.
 //!
-//! The keys file ([`keys`]) is Unix-only for now (D10), like the daemon.
+//! The keys file ([`keys`]) and the emission-time file ([`emission`]) are
+//! Unix-only for now (D10), like the daemon.
 
 mod clock;
 mod connect;
 mod drive;
+pub mod emission;
 mod handle;
 pub mod keys;
 mod node;
+mod options;
 mod watch;
 
 pub use handle::NetworkHandle;
-pub use node::{Backend, Node, NodeOptions};
+pub use node::{Backend, Node};
+pub use options::NodeOptions;
 pub use watch::NodeWatch;

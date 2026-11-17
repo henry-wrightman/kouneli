@@ -2,13 +2,14 @@
 //! the signing key, then the signature, and only then hands out a
 //! [`VerifiedAnnounce`], the one type routing accepts (invariant ROUTE-1).
 //!
-//! Payload layout, *observe*: public keys (64), name hash (10), random hash
-//! (10), a ratchet key (32) when the context flag is set, the signature (64),
-//! then app data. The signature covers the destination and every payload field
-//! except itself, in that order. ADR 0004 records the field sizes from the
-//! reference's public descriptions; this order and the signed input are Ami's
-//! working assumption until the interop rig observes them. Hops, the transport
-//! ID and the context byte are not signed.
+//! Payload layout: public keys (64), name hash (10), random hash (10), a
+//! ratchet key (32) when the context flag is set, the signature (64), then
+//! app data. The random hash is 5 random bytes, then the emission time
+//! ([`crate::emission_time`]). The signature covers the destination and every
+//! payload field except itself, in that order. The interop rig confirmed the
+//! layout without a ratchet; the reference takes Ami's announces and Ami
+//! takes the reference's (ADR 0004). Hops, the transport ID and the context
+//! byte are not signed.
 //!
 //! **Known weakness (decision register D19).** The context flag isn't signed,
 //! and the signed bytes are the same whether 32 bytes count as a ratchet or as
@@ -197,6 +198,12 @@ impl<'a> VerifiedAnnounce<'a> {
     #[must_use]
     pub const fn random_hash(&self) -> [u8; RANDOM_HASH_LEN] {
         *self.fields.random_hash
+    }
+
+    /// When the announce was made: the end of its random hash (spec §8).
+    #[must_use]
+    pub fn emission_time(&self) -> u64 {
+        crate::emission::emission_time(self.fields.random_hash)
     }
 
     /// The ratchet key, if the announce carries one.

@@ -172,9 +172,31 @@ The rig (decision register D49) ran the pinned reference against `amid` on 127.0
 - **On connecting,** the reference sends a plain packet with a 176-byte payload to `rnstransport.tunnel.synthesize`. Ami ignores it. *Observed*
 
 The `interop_frames` tests check the frame sizes on every run: announces, single packets and their proofs, link requests and proofs, the tunnel packet, and link acknowledgements. The keepalive and close sizes rest on captures, not tests.
+
+## Observed with the reference as a transport node (2026-11-17)
+
+The reference ran with `enable_transport` as a TCP server, with two `amid`s connected to it through `frame_proxy.py`.
+
+- **Relaying announces (D21).**
+  - It relays an announce with a type-2 header and its own transport ID, one more hop, and the context byte and random part unchanged.
+  - It sends the relay on every interface, including the one the announce came in on, and sends it once more about 6 seconds later.
+
+  *Observed*
+- **Forwarding packets.** A packet that `amid` addressed to it with a type-2 header leaves for a neighbour one hop away with a type-1 header and one more hop. Links and single packets cross. *Confirmed by an interop test*
+- **Answers for others (D44, D45).** Asked by `amid` for a destination in its path table, it answers with that destination's announce:
+  - context `0x0B`;
+  - a type-2 header with its own transport ID;
+  - the original random part.
+
+  *Confirmed by an interop test*
+- **How announces are ordered (§8).** *Corrected*
+  - The reference's random part is 5 random bytes, then its emission time: Unix seconds as a 5-byte big-endian number. Three of its announces 3 seconds apart ended `…713c`, `…713f` and `…7142`.
+  - Over one connection, it took a new announce for a destination only when those last 5 bytes were higher than any earlier one. Of 11 random ones from Ami, it took the 4 that were each a new highest. It took all 11 from a test build that wrote the time there.
+  - Ami filled all 10 bytes at random, so a reference dropped most of its later announces, and kept the old path after Ami restarted or moved. Spec §8 now requires the layout and increasing times, Ami follows it (decision register D58), and an interop test checks that the reference takes each fresh announce from a restarted `amid`.
 - **Still to observe:**
-  - a transport node's relaying and its answers for others;
-  - how announces are ordered (the random part).
+  - With time-based announces 9 seconds apart, the transport node took all 11 but relayed only the first 6. It may limit how often it relays a destination's announces.
+  - When each announce came over a new connection, which ones it dropped depended on more than their times.
+  - Where stamps sit.
 
 ## Not verified
 

@@ -89,7 +89,7 @@ impl Engine {
         let wanted = request.destination();
         if let Some(&name) = self.destinations.get(&wanted) {
             if self.path_requests.answer(wanted, interface, now) {
-                self.announce_latest(name, interface, CONTEXT_PATH_RESPONSE);
+                self.announce_latest(name, interface, CONTEXT_PATH_RESPONSE, now);
             }
             return;
         }

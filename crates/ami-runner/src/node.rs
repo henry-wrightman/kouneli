@@ -14,44 +14,14 @@ use ami_iface::{Interface, InterfaceId};
 use ami_node::{Engine, IdentityKeys, Millis, NodeBackend, NodeError, RouterConfig};
 use tokio::sync::{Notify, mpsc};
 
-use crate::{NetworkHandle, NodeWatch, clock, drive};
+use crate::emission::EmissionStore;
+use crate::{NetworkHandle, NodeOptions, NodeWatch, clock, drive};
 
 /// The backend a [`Node`] runs: the engine with the process clock.
 pub type Backend = NodeBackend<fn() -> Millis>;
 
 /// Interfaces waiting to be added: at most this many.
 const ADDING_MAX: usize = 16;
-
-/// How a [`Node`] runs, beyond its keys and streams. Start from
-/// [`NodeOptions::default`]; more options may come.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct NodeOptions {
-    /// Relay announces and forward single packets for other nodes, with the
-    /// node's identity hash as its transport ID (D39, D40). Off by default:
-    /// a relay spends its own bandwidth on others' traffic.
-    pub transport: bool,
-    /// Sign a delivery proof for each single packet the node hands to a
-    /// stream (D47, D52). Off by default: each costs a signature and a
-    /// packet back.
-    pub prove_deliveries: bool,
-}
-
-impl NodeOptions {
-    /// These options, relaying for others if `on`.
-    #[must_use]
-    pub const fn transport(mut self, on: bool) -> Self {
-        self.transport = on;
-        self
-    }
-
-    /// These options, proving deliveries if `on`.
-    #[must_use]
-    pub const fn prove_deliveries(mut self, on: bool) -> Self {
-        self.prove_deliveries = on;
-        self
-    }
-}
 
 /// What the node, its driver, and its listening and dialling tasks share.
 #[derive(Debug, Default)]
@@ -72,6 +42,8 @@ pub(crate) struct Shared {
     live: Mutex<BTreeSet<InterfaceId>>,
     /// Addresses the node listens on: one per call to `listen`.
     listening: Mutex<Vec<std::net::SocketAddr>>,
+    /// The emission-time file, if the node keeps one (D58).
+    pub(crate) emission: Mutex<Option<EmissionStore>>,
 }
 
 impl Shared {
@@ -207,6 +179,36 @@ impl Node {
         inbound: InboundConfig,
         options: NodeOptions,
     ) -> Result<Self, NodeError> {
+        Self::start_storing(keys, inbound, options, None)
+    }
+
+    /// As [`Node::start_with`], keeping announces' emission times in
+    /// `store` so they stay later than the last even after a restart with
+    /// the clock behind (spec §8, D58). Frames wait until each new time is
+    /// stored.
+    ///
+    /// # Errors
+    ///
+    /// [`NodeError::Config`] if the routing settings are out of range.
+    ///
+    /// # Panics
+    ///
+    /// Outside a Tokio runtime, as Tokio does.
+    pub fn start_with_store(
+        keys: IdentityKeys,
+        inbound: InboundConfig,
+        options: NodeOptions,
+        store: EmissionStore,
+    ) -> Result<Self, NodeError> {
+        Self::start_storing(keys, inbound, options, Some(store))
+    }
+
+    fn start_storing(
+        keys: IdentityKeys,
+        inbound: InboundConfig,
+        options: NodeOptions,
+        store: Option<EmissionStore>,
+    ) -> Result<Self, NodeError> {
         let inboxes = Inboxes::new(inbound);
         let router = RouterConfig {
             transport: options.transport.then(|| *keys.public().hash().as_bytes()),
@@ -214,7 +216,16 @@ impl Node {
         };
         let mut engine = Engine::new(keys, router, inboxes.clone())?;
         engine.set_prove_deliveries(options.prove_deliveries);
-        let shared = Arc::new(Shared::default());
+        if let Some(unix) = clock::unix_now() {
+            engine.set_unix_time(clock::now(), unix);
+        }
+        if let Some(store) = &store {
+            engine.keep_emission_times(store.last());
+        }
+        let shared = Arc::new(Shared {
+            emission: Mutex::new(store),
+            ..Shared::default()
+        });
         let waker = Arc::clone(&shared);
         let now: fn() -> Millis = clock::now;
         let backend = NodeBackend::new(engine, now).with_notify(move || waker.wake.notify_one());

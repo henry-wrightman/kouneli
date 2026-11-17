@@ -2,7 +2,7 @@
 //! goes forward.
 
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use ami_node::Millis;
 
@@ -15,6 +15,14 @@ fn start() -> Instant {
 /// The time now.
 pub(crate) fn now() -> Millis {
     Millis(u64::try_from(start().elapsed().as_millis()).unwrap_or(u64::MAX))
+}
+
+/// Unix time in seconds, or `None` if the system clock is before 1970.
+pub(crate) fn unix_now() -> Option<u64> {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .ok()
+        .map(|since| since.as_secs())
 }
 
 /// The instant `at` falls on, or a day from now if that is later or can't

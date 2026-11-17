@@ -5,7 +5,7 @@ use core::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 use ami_types::{Destination, InterfaceId};
-use ami_wire::{RANDOM_HASH_LEN, TransportId};
+use ami_wire::{RANDOM_HASH_LEN, TransportId, emission_time};
 
 use crate::{AnnounceOutcome, Millis};
 
@@ -137,12 +137,20 @@ pub(crate) fn decide(
         };
     };
     let live = current.expires > now;
-    if seen || random_hash == current.random_hash {
+    // Only a copy of the current path's own announce may shorten it (D21).
+    // Any other one already seen is a replay, whatever its hops (§8).
+    if random_hash == current.random_hash {
         return if live && hops < current.hops {
             AnnounceOutcome::Shortened
         } else {
             AnnounceOutcome::Duplicate
         };
+    }
+    if seen {
+        return AnnounceOutcome::Duplicate;
+    }
+    if emission_time(&random_hash) <= emission_time(&current.random_hash) {
+        return AnnounceOutcome::Stale;
     }
     if !live || hops <= current.hops {
         AnnounceOutcome::Replaced

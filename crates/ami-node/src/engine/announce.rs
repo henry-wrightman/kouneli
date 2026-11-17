@@ -6,10 +6,12 @@
 //! destination's announce rate at that neighbour (D20).
 
 use ami_crypto::fill_random;
+use ami_route::Millis;
 use ami_types::InterfaceId;
 use ami_types::limits::MTU;
 use ami_wire::{
-    NameHash, Packet, RANDOM_HASH_LEN, SignedAnnounce, destination_hash, sign_announce,
+    EMISSION_RANDOM_LEN, NameHash, Packet, SignedAnnounce, destination_hash, random_hash_at,
+    sign_announce,
 };
 
 use super::Engine;
@@ -19,8 +21,13 @@ impl Engine {
     /// interface that has just opened gets a fresh one too: a neighbour
     /// that heard an earlier announce over a connection that has since
     /// closed would take a copy of it as a duplicate and keep its old path.
-    pub(super) fn announce_fresh(&mut self, name: NameHash, interfaces: &[InterfaceId]) {
-        let Some(signed) = self.sign_announce(name) else {
+    pub(super) fn announce_fresh(
+        &mut self,
+        name: NameHash,
+        interfaces: &[InterfaceId],
+        now: Millis,
+    ) {
+        let Some(signed) = self.sign_announce(name, now) else {
             return;
         };
         for interface in interfaces {
@@ -33,12 +40,18 @@ impl Engine {
     /// Queues the announce for `name` last sent on `interface` again, with
     /// this context byte, which isn't signed. With none sent there yet, a
     /// fresh one is signed and kept for `interface`.
-    pub(super) fn announce_latest(&mut self, name: NameHash, interface: InterfaceId, context: u8) {
+    pub(super) fn announce_latest(
+        &mut self,
+        name: NameHash,
+        interface: InterfaceId,
+        context: u8,
+        now: Millis,
+    ) {
         let key = (destination_hash(&name, &self.identity), interface);
         let signed = match self.announced.get(&key).cloned() {
             Some(signed) => signed,
             None => {
-                let Some(signed) = self.sign_announce(name) else {
+                let Some(signed) = self.sign_announce(name, now) else {
                     return;
                 };
                 self.announced.insert(key, signed.clone());
@@ -48,10 +61,42 @@ impl Engine {
         self.queue_announce(&signed, interface, context);
     }
 
-    fn sign_announce(&self, name: NameHash) -> Option<SignedAnnounce> {
-        let mut random = [0_u8; RANDOM_HASH_LEN];
+    /// Signs an announce for `name` made at `now`. A time is used up only
+    /// once randomness has been drawn, so a failure leaves nothing to store.
+    fn sign_announce(&mut self, name: NameHash, now: Millis) -> Option<SignedAnnounce> {
+        let mut random = [0_u8; EMISSION_RANDOM_LEN];
         fill_random(&mut random).ok()?;
+        let time = self.emission.next(now)?;
+        let random = random_hash_at(random, time)?;
         sign_announce(&self.keys, &name, &random, None, &[]).ok()
+    }
+
+    /// Unix time is `unix_secs` at `now`, for announces' emission times
+    /// (spec §8, D58). Until a driver says, the node counts on from the
+    /// last time instead. Say again whenever the clock may have been set.
+    pub fn set_unix_time(&mut self, now: Millis, unix_secs: u64) {
+        self.emission.set_unix_time(now, unix_secs);
+    }
+
+    /// The driver stores emission times across restarts, and last stored
+    /// `stored`. From now on frames wait while the latest time used is past
+    /// the one stored: see [`Engine::emission_to_store`].
+    pub fn keep_emission_times(&mut self, stored: u64) {
+        self.emission.keep(stored);
+    }
+
+    /// The emission time to store before any more frames leave, if the
+    /// driver keeps them and a time past the one stored has been used: that
+    /// time plus [`crate::EMISSION_RESERVE`], so the driver writes again
+    /// only once the reserve is used up.
+    #[must_use]
+    pub fn emission_to_store(&self) -> Option<u64> {
+        self.emission.to_store()
+    }
+
+    /// The driver has stored emission time `time`.
+    pub fn emission_stored(&mut self, time: u64) {
+        self.emission.stored(time);
     }
 
     fn queue_announce(&mut self, signed: &SignedAnnounce, interface: InterfaceId, context: u8) {
