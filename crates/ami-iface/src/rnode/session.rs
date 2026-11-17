@@ -193,6 +193,12 @@ impl Session {
         self.state == State::Configured
     }
 
+    /// Whether the session failed, and so acts on nothing more.
+    #[must_use]
+    pub fn has_failed(&self) -> bool {
+        self.state == State::Failed
+    }
+
     /// Frames dropped as malformed, so far.
     #[must_use]
     pub const fn bad_frames(&self) -> u64 {
