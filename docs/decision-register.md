@@ -909,6 +909,21 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Turn a radio on.** The driver, which comes next, holds that back until ADR 0005's hardware facts are confirmed.
 - **Revisit when:** hardware shows other frames, or the driver needs more commands.
 
+### D56. The RNode session, radio off
+
+- **Choice:**
+  - **No I/O, like the codec.** `ami-iface::rnode::Session` takes bytes read and the time since the port opened, and returns bytes to write and events. The serial port, its blocking thread and the `serialport` crate come in the next change, after the dependency is approved. So the whole exchange is tested now against a fake device that answers as the ADR 0005 captures did.
+  - **The region is checked first.** A channel the region refuses (D53, RADIO-1), or a frequency that doesn't fit the device's 32-bit setting, fails before anything is written. The session reports the region's rules for the driver to enforce later.
+  - **The exchange.** The session waits 2 s after the port opens, as the reference does, then writes the detect request. On the `0x46` answer it writes frequency, bandwidth, TX power, spreading factor and coding rate, one at a time. Each waits for its echo, which must match exactly. A rounded frequency from a real device fails the session until hardware says what to accept (ADR 0005).
+  - **The radio stays off.** The last setting is radio state off, which also confirms the device answers it. Only then is the session configured. ADR 0005 forbids turning a radio on until hardware confirms the device's side, so no code path writes radio state on.
+  - **Failing.** No answer within 2 s of any command, a wrong detect answer, or a mismatched echo fails the session for good. The caller reopens the port to try again; the reference retries every 5 to 8 s. Frames the session doesn't act on, such as a packet before configuration, are named by their command byte. Malformed ones are counted.
+  - **Received packets** are passed on only once the device is configured.
+- **What it doesn't do:**
+  - **Transmit.** Sending packets, applying the airtime limit to each, and refusing encrypted packets on an amateur channel (CRYPTO-1) come once the radio may be turned on.
+  - **Check transmit power** against a region's limit. Spec §7 names one (500 mW at 869.4–869.65 MHz) that D53 doesn't model yet.
+  - **Bandwidths the captures didn't use.** The session writes each bandwidth in hertz, rounded up (7.8125 kHz as 7,813). What the reference writes for those is unobserved.
+- **Revisit when:** hardware confirms or corrects ADR 0005, which lets the radio be turned on.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

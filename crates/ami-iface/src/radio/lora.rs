@@ -67,12 +67,12 @@ pub enum Bandwidth {
 impl Bandwidth {
     /// The bandwidth in hertz, rounded up.
     #[must_use]
-    pub const fn hz(self) -> u64 {
-        500_000_u64.div_ceil(self.divisor())
+    pub const fn hz(self) -> u32 {
+        500_000_u32.div_ceil(self.divisor())
     }
 
     /// `d` such that the bandwidth is 500 kHz / `d`.
-    const fn divisor(self) -> u64 {
+    const fn divisor(self) -> u32 {
         match self {
             Self::Khz7_8 => 64,
             Self::Khz10_4 => 48,
@@ -102,14 +102,20 @@ pub enum CodingRate {
 }
 
 impl CodingRate {
-    /// Coded bits per 4 data bits, `CR + 4` in Semtech's formula.
-    const fn coded_bits(self) -> u64 {
+    /// The `x` in 4/x: coded bits per 4 data bits, `CR + 4` in Semtech's
+    /// formula.
+    #[must_use]
+    pub const fn denominator(self) -> u8 {
         match self {
             Self::Cr4_5 => 5,
             Self::Cr4_6 => 6,
             Self::Cr4_7 => 7,
             Self::Cr4_8 => 8,
         }
+    }
+
+    fn coded_bits(self) -> u64 {
+        u64::from(self.denominator())
     }
 }
 
@@ -222,7 +228,7 @@ impl LoraParams {
         // product is below 2^46, so saturation never happens in practice.
         let ns = quarters
             .saturating_mul(self.spreading_factor.chips())
-            .saturating_mul(self.bandwidth.divisor())
+            .saturating_mul(u64::from(self.bandwidth.divisor()))
             .saturating_mul(NS_PER_CHIP_AT_500KHZ / 4);
         Ok(Duration::from_nanos(ns))
     }
@@ -235,7 +241,7 @@ impl LoraParams {
         let denominator = self
             .coding_rate
             .coded_bits()
-            .saturating_mul(self.bandwidth.divisor())
+            .saturating_mul(u64::from(self.bandwidth.divisor()))
             .saturating_mul(self.spreading_factor.chips());
         numerator.checked_div(denominator).unwrap_or(0)
     }
@@ -243,7 +249,7 @@ impl LoraParams {
     fn symbol_ns(&self) -> u64 {
         self.spreading_factor
             .chips()
-            .saturating_mul(self.bandwidth.divisor())
+            .saturating_mul(u64::from(self.bandwidth.divisor()))
             .saturating_mul(NS_PER_CHIP_AT_500KHZ)
     }
 

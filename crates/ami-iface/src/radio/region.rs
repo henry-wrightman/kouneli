@@ -120,7 +120,7 @@ impl Region {
     pub fn rules(self, channel: Channel) -> Result<RadioRules, RegionError> {
         let frequency_hz = channel.frequency_hz;
         let outside = RegionError::OutsideBand { frequency_hz };
-        let half = channel.bandwidth.hz().div_ceil(2);
+        let half = u64::from(channel.bandwidth.hz().div_ceil(2));
         let low = frequency_hz.checked_sub(half).ok_or(outside)?;
         let high = frequency_hz.saturating_add(half);
         match self {

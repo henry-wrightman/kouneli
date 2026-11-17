@@ -5,13 +5,19 @@
 //!
 //! What a real device sends is marked *Hardware* in ADR 0005, so a frame
 //! this module doesn't know is named ([`DeviceFrame::Other`]), never acted
-//! on.
+//! on. [`Session`] drives one device through detection and its settings.
+
+mod session;
 
 use core::fmt;
 
 use ami_types::limits::MTU;
 
 use crate::framing::Framing;
+
+pub use session::{
+    ANSWER_TIMEOUT, ConfigError, Event, OPEN_DELAY, Output, RnodeConfig, Session, SessionError,
+};
 
 const DATA: u8 = 0x00;
 const FREQUENCY: u8 = 0x01;
