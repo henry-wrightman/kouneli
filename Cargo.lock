@@ -109,6 +109,7 @@ name = "ami-sim"
 version = "0.0.0"
 dependencies = [
  "ami-core",
+ "ami-iface",
  "ami-node",
  "ami-types",
  "bytes",

@@ -20,20 +20,19 @@ mod clock;
 mod config;
 mod duty;
 mod link;
-mod lora;
 mod net;
 mod radio;
 mod rng;
 
+pub use ami_iface::radio::{
+    Bandwidth, CodingRate, HeaderMode, LoraError, LoraParams, LowDataRateOptimize,
+    MAX_LORA_PAYLOAD, SpreadingFactor,
+};
 pub use channel::{Channel, ChannelConfig};
 pub use clock::{ClockError, SimClock, SimInstant};
 pub use config::{ConfigError, MAX_DUTY_HISTORY, MAX_LINK_CAPACITY};
 pub use duty::{DutyCycleError, DutyCycleLimit, DutyCycleLimiter};
 pub use link::{Delivery, Link, LinkConfig, LinkStats, SendError, SendOutcome};
-pub use lora::{
-    Bandwidth, CodingRate, HeaderMode, LoraError, LoraParams, LowDataRateOptimize,
-    MAX_LORA_PAYLOAD, SpreadingFactor,
-};
 pub use net::{ConnectError, SimBackend, SimNet, SimNode};
 pub use radio::{Radio, RadioConfig, RadioStats};
 pub use rng::{Ppm, SimRng};

@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 ami-core.workspace = true
+ami-iface.workspace = true
 ami-types.workspace = true
 ami-node.workspace = true
 

@@ -4,11 +4,13 @@
 //! TCP stream framing, what each interface carries and UDP datagram checks
 //! do no I/O (D27). The TCP and UDP drivers run on the caller's Tokio runtime
 //! (D1, D28), and only `amid` uses them: no Tokio type reaches `ami-core`
-//! (ADR 0003). Radio limits come with RNode.
+//! (ADR 0003). LoRa radio limits do no I/O either (D53), so the RNode
+//! driver and `ami-sim` share them.
 
 mod driver;
 mod framing;
 mod kind;
+pub mod radio;
 mod tcp;
 mod udp;
 

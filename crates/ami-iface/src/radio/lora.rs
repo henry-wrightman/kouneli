@@ -65,6 +65,12 @@ pub enum Bandwidth {
 }
 
 impl Bandwidth {
+    /// The bandwidth in hertz, rounded up.
+    #[must_use]
+    pub const fn hz(self) -> u64 {
+        500_000_u64.div_ceil(self.divisor())
+    }
+
     /// `d` such that the bandwidth is 500 kHz / `d`.
     const fn divisor(self) -> u64 {
         match self {

@@ -5,9 +5,9 @@ use crate::channel::{Channel, ChannelConfig};
 use crate::clock::{ClockError, SimInstant};
 use crate::config::ConfigError;
 use crate::duty::{DutyCycleError, DutyCycleLimit};
-use crate::lora::{LoraParams, MAX_LORA_PAYLOAD};
 use crate::radio::{Radio, RadioConfig};
 use crate::rng::{Ppm, SimRng};
+use ami_iface::radio::{LoraParams, MAX_LORA_PAYLOAD};
 use core::fmt;
 use core::time::Duration;
 

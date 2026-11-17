@@ -7,7 +7,7 @@ pub const MAX_LINK_CAPACITY: usize = 65_536;
 
 /// Most transmissions a [`DutyCycleLimiter`](crate::DutyCycleLimiter) may
 /// remember.
-pub const MAX_DUTY_HISTORY: usize = 65_536;
+pub const MAX_DUTY_HISTORY: usize = ami_iface::radio::MAX_DUTY_HISTORY;
 
 /// A configuration value outside its allowed range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
