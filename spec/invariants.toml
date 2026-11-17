@@ -32,7 +32,10 @@ tests = [
 [[invariant]]
 id = "ID-1"
 text = "A node's destination address is identical on every interface."
-tests = []
+tests = [
+    "ami-node::identity::id_1_a_destination_is_announced_with_one_address_on_every_interface",
+    "ami-node::identity::id_1_neighbours_on_different_interfaces_reach_the_same_destination",
+]
 
 [[invariant]]
 id = "CRYPTO-1"
