@@ -8,8 +8,8 @@
 use core::time::Duration;
 
 use ami_iface::radio::{
-    AirtimeLimit, Bandwidth, Channel, CodingRate, DutyCycleError, DutyCycleLimiter, LoraParams,
-    Region, RegionError, SpreadingFactor,
+    AirtimeLimit, Bandwidth, Channel, CodingRate, DutyCycleError, DutyCycleLimiter, LimitError,
+    LoraParams, Region, RegionError, SpreadingFactor,
 };
 
 const HOUR: Duration = Duration::from_secs(3_600);
@@ -33,32 +33,42 @@ fn share(window: Duration, ppm: u32) -> Option<AirtimeLimit> {
 }
 
 #[test]
-fn radio_1_eu_868_sub_bands_get_their_duty_cycle() {
+fn radio_1_eu_868_gets_ten_percent_only_in_the_band_spec_7_names() {
     let eu = Region::Eu868;
-    assert_eq!(limit(eu, 868_100, Bandwidth::Khz125), share(HOUR, 10_000));
     assert_eq!(limit(eu, 869_525, Bandwidth::Khz125), share(HOUR, 100_000));
-    assert_eq!(limit(eu, 867_100, Bandwidth::Khz125), share(HOUR, 1_000));
-    assert_eq!(limit(eu, 869_850, Bandwidth::Khz125), share(HOUR, 1_000));
+    for khz in [868_100, 867_100, 869_850] {
+        assert_eq!(limit(eu, khz, Bandwidth::Khz125), share(HOUR, 1_000));
+    }
 }
 
 #[test]
-fn radio_1_an_eu_channel_across_a_sub_band_edge_gets_the_stricter_limit() {
-    // 868.55 MHz at 250 kHz runs to 868.675 MHz, past the 1% band's end.
+fn radio_1_an_eu_channel_across_the_ten_percent_band_edge_gets_the_stricter_limit() {
     let eu = Region::Eu868;
-    assert_eq!(limit(eu, 868_550, Bandwidth::Khz250), share(HOUR, 1_000));
-    assert_eq!(limit(eu, 868_550, Bandwidth::Khz62_5), share(HOUR, 10_000));
-    // 869.5 MHz at 500 kHz runs past both ends of the 10% band.
+    // 869.525 MHz at 250 kHz fills 869.4–869.65 MHz exactly.
+    assert_eq!(limit(eu, 869_525, Bandwidth::Khz250), share(HOUR, 100_000));
+    // At 500 kHz it runs past both ends; at 869.45 MHz, past the lower one.
     assert_eq!(limit(eu, 869_525, Bandwidth::Khz500), share(HOUR, 1_000));
+    assert_eq!(limit(eu, 869_450, Bandwidth::Khz125), share(HOUR, 1_000));
 }
 
 #[test]
-fn radio_1_us_915_limits_dwell_unless_the_channel_is_500_khz() {
+fn radio_1_a_channel_filling_its_band_exactly_is_allowed() {
+    // 902.25 MHz and 927.75 MHz at 500 kHz touch the US band's edges.
+    for khz in [902_250, 927_750] {
+        assert_eq!(limit(Region::Us915, khz, Bandwidth::Khz500), None);
+    }
+}
+
+#[test]
+fn radio_1_us_915_takes_only_500_khz_channels_which_have_no_limit() {
     let us = Region::Us915;
     assert_eq!(limit(us, 915_000, Bandwidth::Khz500), None);
     assert_eq!(
-        limit(us, 915_000, Bandwidth::Khz125),
-        share(Duration::from_secs(20), 20_000),
-        "400 ms in 20 s"
+        us.rules(channel(915_000, Bandwidth::Khz125)),
+        Err(RegionError::NotCovered {
+            frequency_hz: 915_000_000
+        }),
+        "a single narrow channel isn't §7's hopping row"
     );
 }
 
@@ -69,7 +79,7 @@ fn radio_1_a_channel_outside_its_region_is_refused() {
         (Region::Eu868, 433_175, Bandwidth::Khz125),
         (Region::Eu868, 869_990, Bandwidth::Khz125),
         (Region::Eu868, 863_010, Bandwidth::Khz125),
-        (Region::Us915, 868_100, Bandwidth::Khz125),
+        (Region::Us915, 868_100, Bandwidth::Khz500),
         (Region::Us915, 927_900, Bandwidth::Khz500),
         (Region::Amateur, 0, Bandwidth::Khz125),
         // Its lower edge would sit at 0 Hz.
@@ -92,17 +102,13 @@ fn crypto_1_only_amateur_channels_refuse_encryption() {
     assert!(!amateur.encryption);
     assert_eq!(amateur.airtime, None, "the licence holder's own limits");
     for (region, khz) in [(Region::Eu868, 868_100), (Region::Us915, 915_000)] {
-        assert!(
-            region
-                .rules(channel(khz, Bandwidth::Khz125))
-                .unwrap()
-                .encryption
-        );
+        let rules = region.rules(channel(khz, Bandwidth::Khz500)).unwrap();
+        assert!(rules.encryption, "{region:?}");
     }
 }
 
 #[test]
-fn radio_1_a_frame_longer_than_the_us_dwell_limit_is_never_sent() {
+fn radio_1_a_frame_longer_than_a_dwell_limit_is_never_sent() {
     let sf12 = LoraParams::new(
         SpreadingFactor::new(12).unwrap(),
         Bandwidth::Khz125,
@@ -110,8 +116,12 @@ fn radio_1_a_frame_longer_than_the_us_dwell_limit_is_never_sent() {
     );
     let airtime = sf12.time_on_air(255).unwrap();
     assert!(airtime > Duration::from_millis(400));
-    let dwell = limit(Region::Us915, 915_000, Bandwidth::Khz125).unwrap();
+    let dwell = AirtimeLimit {
+        window: Duration::from_secs(20),
+        max_share_ppm: 20_000,
+    };
     let mut limiter = DutyCycleLimiter::new(dwell, 16).unwrap();
+    assert_eq!(limiter.budget(), Duration::from_millis(400));
     assert_eq!(
         limiter.try_transmit(Duration::ZERO, airtime),
         Err(DutyCycleError::Exceeded)
@@ -127,7 +137,10 @@ fn radio_1_a_frame_longer_than_the_us_dwell_limit_is_never_sent() {
 
 #[test]
 fn radio_1_no_hour_holds_more_than_one_percent() {
-    let one_percent = limit(Region::Eu868, 868_100, Bandwidth::Khz125).unwrap();
+    let one_percent = AirtimeLimit {
+        window: HOUR,
+        max_share_ppm: 10_000,
+    };
     let mut limiter = DutyCycleLimiter::new(one_percent, 1_024).unwrap();
     assert_eq!(limiter.budget(), Duration::from_secs(36));
     let frame = Duration::from_millis(700);
@@ -142,7 +155,8 @@ fn radio_1_no_hour_holds_more_than_one_percent() {
         }
     }
     assert!(sent.len() > 100, "the limit isn't a ban");
-    for end in sent.iter().map(|start| start.saturating_add(frame)) {
+    // Every window of an hour, sliding a second at a time.
+    for end in (0..4 * 3_600).map(Duration::from_secs) {
         let from = end.saturating_sub(HOUR);
         // Each frame's overlap with the hour ending at `end`.
         let used: Duration = sent
@@ -158,12 +172,17 @@ fn radio_1_no_hour_holds_more_than_one_percent() {
 }
 
 #[test]
-fn a_limit_above_the_whole_window_is_refused() {
-    let too_much = AirtimeLimit {
+fn a_share_above_the_whole_window_is_refused() {
+    let limit = |max_share_ppm| AirtimeLimit {
         window: HOUR,
-        max_share_ppm: 1_000_001,
+        max_share_ppm,
     };
-    assert!(DutyCycleLimiter::new(too_much, 16).is_err());
+    assert_eq!(
+        DutyCycleLimiter::new(limit(1_000_001), 16).unwrap_err(),
+        LimitError::Share
+    );
+    let whole = DutyCycleLimiter::new(limit(1_000_000), 16).unwrap();
+    assert_eq!(whole.budget(), HOUR);
 }
 
 /// 1% of 100 s: a 1 s budget.
@@ -227,4 +246,8 @@ fn errors_say_what_went_wrong() {
         frequency_hz: 915_000_000,
     };
     assert!(outside.to_string().contains("915000000 Hz"));
+    let narrow = RegionError::NotCovered {
+        frequency_hz: 915_000_000,
+    };
+    assert!(narrow.to_string().contains("no radio limit"));
 }
