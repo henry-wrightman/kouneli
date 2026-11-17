@@ -6,7 +6,8 @@
 //!     PORT REGION FREQUENCY_HZ BANDWIDTH_HZ SF CR TX_POWER_DBM [LISTEN_S]
 //! ```
 //!
-//! For example `/dev/cu.usbserial-0001 eu868 869525000 125000 8 5 0`. It
+//! For example `/dev/cu.usbserial-0001 eu868 869525000 125000 8 5 0`; on
+//! macOS use the `/dev/cu.*` name, not `/dev/tty.*`. It
 //! detects the device, turns its radio off, writes each setting and checks
 //! the echo, listens for anything the device sends unprompted, then writes
 //! the reference's three other detect queries (`0x50`, `0x48`, `0x49`) and
@@ -59,7 +60,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         coding_rate: parse_coding_rate(cr)?,
         tx_power_dbm: power.parse()?,
     };
-    let listen = Duration::from_secs(rest.first().map_or(Ok(10), |s| s.parse())?);
+    let listen = match rest {
+        [] => Duration::from_secs(10),
+        [seconds] => Duration::from_secs(seconds.parse()?),
+        _ => return Err("too many arguments".into()),
+    };
     let mut session = Session::new(config)?;
     let mut port = open_port(Path::new(port))?;
     let start = Instant::now();

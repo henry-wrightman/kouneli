@@ -39,6 +39,8 @@ fn session() -> Session {
 #[derive(Default)]
 struct FakePort {
     silent: bool,
+    /// What the device answers detection with, if not 0x46.
+    detect_answer: Option<u8>,
     to_host: VecDeque<u8>,
     decoder: Option<FrameDecoder>,
     read_errors: VecDeque<ErrorKind>,
@@ -68,7 +70,7 @@ impl Write for FakePort {
             .get_or_insert_with(|| FrameDecoder::with_framing(Framing::Kiss, usize::MAX));
         for frame in decoder.push(bytes) {
             let answer = if frame == [0x08, 0x73] {
-                vec![0x08, 0x46]
+                vec![0x08, self.detect_answer.unwrap_or(0x46)]
             } else {
                 frame
             };
@@ -86,6 +88,12 @@ impl Write for FakePort {
 
 /// Runs `port` until `stop`, returning the result and every record.
 fn run(port: &mut FakePort, stop: Duration) -> (io::Result<()>, Vec<Record>) {
+    let (result, records, _) = run_timed(port, stop);
+    (result, records)
+}
+
+/// As [`run`], and the clock's last reading when the run returned.
+fn run_timed(port: &mut FakePort, stop: Duration) -> (io::Result<()>, Vec<Record>, Duration) {
     let mut session = session();
     let mut time = Duration::ZERO;
     let mut now = || {
@@ -94,7 +102,7 @@ fn run(port: &mut FakePort, stop: Duration) -> (io::Result<()>, Vec<Record>) {
     };
     let mut records = Vec::new();
     let result = drive(port, &mut session, &mut now, stop, &mut |r| records.push(r));
-    (result, records)
+    (result, records, time)
 }
 
 fn events(records: &[Record]) -> Vec<Event> {
@@ -162,11 +170,32 @@ fn a_silent_device_ends_the_run_when_the_session_fails() {
         ..FakePort::default()
     };
     let stop = Duration::from_secs(60);
-    let (result, records) = run(&mut port, stop);
+    let (result, records, ended) = run_timed(&mut port, stop);
     result.unwrap();
     assert_eq!(events(&records), [Event::Failed(SessionError::NoAnswer)]);
     let last = records.last().unwrap().at();
-    assert!(last >= OPEN_DELAY + ANSWER_TIMEOUT && last < stop);
+    assert!(last >= OPEN_DELAY + ANSWER_TIMEOUT);
+    assert!(
+        ended < last + Duration::from_secs(1),
+        "returned at {ended:?}"
+    );
+}
+
+#[test]
+fn a_session_failing_on_what_it_reads_ends_the_run_at_once() {
+    let mut port = FakePort {
+        detect_answer: Some(0x47),
+        ..FakePort::default()
+    };
+    let (result, records, ended) = run_timed(&mut port, Duration::from_secs(60));
+    result.unwrap();
+    assert_eq!(events(&records), [Event::Failed(SessionError::NotAnRnode)]);
+    assert_eq!(written(&records), encode_command(Command::Detect));
+    let failed = records.last().unwrap().at();
+    assert!(
+        ended < failed + Duration::from_secs(1),
+        "returned at {ended:?}"
+    );
 }
 
 #[test]

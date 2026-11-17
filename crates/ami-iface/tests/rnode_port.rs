@@ -19,6 +19,7 @@ use ami_iface::radio::{Bandwidth, Channel, CodingRate, Region, SpreadingFactor};
 use ami_iface::rnode::{Event, READ_TIMEOUT, Record, RnodeConfig, Session, drive, open_port};
 use ami_iface::{FrameDecoder, Framing};
 use nix::pty::openpty;
+use nix::sys::termios::{ControlFlags, InputFlags, SetArg, tcgetattr, tcsetattr};
 use nix::unistd::ttyname;
 
 /// A pty opened as an RNode port, and its master end, which plays the
@@ -36,7 +37,11 @@ fn read_len(mut from: File, len: usize) -> Vec<u8> {
     thread::spawn(move || {
         let mut got = Vec::new();
         let mut buf = [0_u8; 512];
-        while got.len() < len {
+        // Bounded, so a failing test doesn't leave the thread reading.
+        for _ in 0..100 {
+            if got.len() >= len {
+                break;
+            }
             match from.read(&mut buf) {
                 Ok(n) => got.extend_from_slice(&buf[..n]),
                 Err(_) => break,
@@ -57,6 +62,34 @@ fn every_byte_passes_unchanged_both_ways() {
     assert_eq!(read_len(port.try_clone().unwrap(), all.len()), all);
     port.write_all(&all).unwrap();
     assert_eq!(read_len(device, all.len()), all);
+}
+
+#[test]
+fn flow_control_and_other_settings_left_on_the_port_are_cleared() {
+    let pair = openpty(None, None).unwrap();
+    let mut left = tcgetattr(&pair.slave).unwrap();
+    left.control_flags
+        .insert(ControlFlags::CRTSCTS | ControlFlags::CSTOPB);
+    left.control_flags
+        .remove(ControlFlags::CLOCAL | ControlFlags::CREAD);
+    left.input_flags
+        .insert(InputFlags::IXOFF | InputFlags::IXANY | InputFlags::IXON);
+    tcsetattr(&pair.slave, SetArg::TCSANOW, &left).unwrap();
+    let port = open_port(&ttyname(&pair.slave).unwrap()).unwrap();
+    let set = tcgetattr(&port).unwrap();
+    for flag in [
+        ControlFlags::CRTSCTS,
+        ControlFlags::CSTOPB,
+        ControlFlags::PARENB,
+    ] {
+        assert!(!set.control_flags.contains(flag), "{flag:?}");
+    }
+    for flag in [ControlFlags::CLOCAL, ControlFlags::CREAD, ControlFlags::CS8] {
+        assert!(set.control_flags.contains(flag), "{flag:?}");
+    }
+    for flag in [InputFlags::IXOFF, InputFlags::IXANY, InputFlags::IXON] {
+        assert!(!set.input_flags.contains(flag), "{flag:?}");
+    }
 }
 
 #[test]
@@ -106,8 +139,9 @@ fn a_session_runs_over_the_port_to_a_configured_device() {
         &mut port,
         &mut session,
         &mut || start.elapsed(),
-        // Detection waits 2 s; the settings then take moments.
-        Duration::from_secs(4),
+        // Detection waits 2 s; the settings then take moments, with room
+        // for a loaded machine.
+        Duration::from_secs(6),
         &mut |record| {
             if let Record::Event { at, event } = record {
                 assert_eq!(event, Event::Configured);
