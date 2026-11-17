@@ -981,6 +981,32 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Match the reference on hops.** Whether the reference takes an older announce over fewer hops wasn't observed. Ami refuses it.
 - **Revisit when:** the reference's handling of hops and of its relay limit is observed (ADR 0004, "Still to observe"), or a platform with no clock and no storage needs to announce.
 
+### D59. Inbound budget shared between flows
+
+- **Why:** Kizuna's state sync (its item 17d) asked for an inbound budget that a burst can't use to push out consensus. The 100 packets a second per interface (D30) was one counter, spent before decryption, so on a shared interface (behind a relay, on a shared medium, or under a flood aimed at a named victim) one sender's burst could take it all.
+- **What can't work:**
+  - A packet's class is sealed inside it, and a link acknowledges a message in `ami-link` before `ami-node` sees its class.
+  - So a reserve for `consensus` after decryption could only drop packets already paid for, and link messages already acknowledged. The human chose per-flow shares instead.
+- **Choice:**
+  - **The total stays 100 a second per interface,** counted before any key work, so the CPU a peer can cost is unchanged.
+  - **Flows.** It is shared between flows, which a node can tell apart before opening:
+    - each link the node holds or relays;
+    - one anonymous flow for single packets to this node, link requests and proofs of its own packets;
+    - one flow for packets forwarded for others and the proofs passed back for them.
+  - **Claims.** When a second starts, each flow that asked last second, served or refused, claims what it asked for, up to a share: 100 over the number of those flows, and at least one. Flows that asked for nothing last second drop out, and after a gap of more than a second nothing is claimed.
+  - **Serving.** A flow is served from its claim while the total is under 100. Past its claim, a flow is served, first come first served within the second, only while the total plus every claim not yet used stays under 100. A flow that first asks during a second has no claim, so it gets only capacity nobody claimed; it claims from the next second.
+  - **What that guarantees.** With 100 flows or fewer, the claims fit, so each flow gets its claim whoever comes first. A refused flow therefore gets up to its share the next second it asks, and a busy flow gets everything the others didn't ask for. With more than 100 flows, claims of one each are served first come first served until the total runs out.
+  - **A packet counts in its flow before it is opened,** whether or not it opens.
+  - **Bounds.** One interface tracks at most 2,048 flows; past that, new links share the anonymous flow. Unused claims are kept as a running sum, so a packet costs one lookup however many flows there are.
+- **What it doesn't do:**
+  - **Separate classes on one link.** A peer's own sync and consensus share its link, so the peer's pacing still matters.
+  - **Give anonymous single packets a class reserve.** A sender chooses the class, so a reserve would only invite labels.
+  - **Stop one sender holding many shares.** Each link is a flow, so a sender that holds many links on the interface holds many shares. The link tables bound this (256 waiting and 768 peer-started links at a responder, 64 relayed per interface), and opening a link spends the anonymous flow.
+  - **Authenticate a flow.** A link's ID travels in clear, so a sender on the same interface can put junk in another link's flow and spend its share. Nothing can be checked before opening; links to the node's own peers over their own TCP connections aren't exposed.
+  - **Protect opens.** Anyone can fill the anonymous flow with single packets, so link requests to this node, and proofs of its packets, can be refused during such a flood. Before, the same flood took the whole interface.
+  - **Serve a flow at once after a quiet spell.** A link quiet for a second claims nothing, so in its first second back it gets only unclaimed capacity. Its retry gets its share a second later.
+- **Revisit when:** Kizuna's measurements (its PR 17d-3) show consensus refused on a busy link, or radios need shares weighted by airtime.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

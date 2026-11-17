@@ -9,6 +9,8 @@ use ami_types::limits::{MAX_HOPS, MTU};
 use ami_types::{Destination, InterfaceId, Priority};
 use ami_wire::{DestinationType, Flags, Packet, PacketType, Propagation, TransportId, packet_hash};
 
+use crate::budget::Flow;
+
 use super::Engine;
 
 /// Packets remembered as forwarded, so each is passed on once (D39). At the
@@ -19,6 +21,9 @@ pub const FORWARDED_MAX: usize = 16_384;
 /// which is sealed, so it puts them last: a flood through this node can
 /// never delay or refuse its own higher classes (D39).
 pub(super) const FORWARDED_CLASS: Priority = Priority::Bulk;
+
+/// Where forwarded packets count in the arrival interface's budget (D59).
+const FLOW: Flow = Flow::Forwarded;
 
 impl Engine {
     /// Passes on a single data packet or link request that names this node
@@ -56,7 +61,7 @@ impl Engine {
         {
             return;
         }
-        if !self.outbound.has_room(FORWARDED_CLASS, out) || !self.budget.allow(arrival, now) {
+        if !self.outbound.has_room(FORWARDED_CLASS, out) || !self.budget.allow(arrival, FLOW, now) {
             return;
         }
         let Some(bytes) = onward_bytes(packet, hops, next_hop) else {
