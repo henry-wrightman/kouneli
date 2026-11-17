@@ -11,7 +11,10 @@ Ami must drive LoRa radios that run the RNode firmware, over USB serial (spec §
 **Method.** `interop/rnode_capture.py` opens a pty, gives its name to the reference as an `RNodeInterface` port using the manual's documented config options, and plays the device. It logs every byte the host writes and answers only by rules it is given. Nothing transmits.
 
 - **Settings used:** 869.525 MHz, 125 kHz, SF 8, CR 5, TX power 0. That's a channel in spec §7's EU 10% band, though no radio was involved.
-- **Reproducing it:** the captures can be rerun with `interop/rnode_replies.json` (see `interop/README.md`).
+- **Reproducing it:** the configured run can be rerun with `interop/rnode_replies.json` (see `interop/README.md`). The other runs need their own rules files:
+  - **The detect sweep:** one file per candidate, `[{"after": "c00873c0", "send": "c008XXc0"}]`.
+  - **The run without echoes:** the detect rule alone.
+  - **The received announce:** the replies plus one rule that sends back a data frame from an earlier capture.
 
 *Observed* means a capture showed it. *Inferred* means it was worked out from what the captures showed. *Hardware* means a real RNode must confirm it.
 
@@ -27,13 +30,13 @@ Ami must drive LoRa radios that run the RNode firmware, over USB serial (spec §
 ### Finding the device
 
 - After opening the port, the host waits about 2 s. It then writes `C0 08 73 C0 50 00 C0 48 00 C0 49 00 C0`: command `0x08` with `0x73`, then commands `0x50`, `0x48` and `0x49`, each with `0x00`. *Observed*
-- The device answers `C0 08 46 C0`. *Observed:* of the 256 single-byte replies to command `0x08`, only `0x46` passed detection. The others led to "Could not detect device".
-- Commands `0x50`, `0x48` and `0x49` look like queries (firmware version, platform or board, perhaps). Detection passed without any answer to them. *Inferred.* What a real device answers: *Hardware*
+- **The host accepts only `C0 08 46 C0` as the detect answer.** *Observed:* of the 256 single-byte replies to command `0x08`, only `0x46` passed detection; the others, including `0x47`, led to "Could not detect device". That a real device sends this: *Hardware*
+- **Commands `0x50`, `0x48` and `0x49` need no answer to pass detection.** *Observed.* What they ask, and what a real device answers: *Hardware*
 - Without a detect reply, the host gives up at once and retries every 5 to 8 seconds. *Observed*
 
 ### Setting the radio
 
-About 0.2 s after the detect reply, the host writes one frame per setting, each value big-endian. The meanings come from matching values to the config. *Observed*
+About 0.2 s after the detect reply, the host writes one frame per setting, each value big-endian. The bytes are *Observed*. Their meanings are *Inferred* from the values matching the config.
 
 | Command | Data | Setting |
 | --- | --- | --- |
@@ -44,24 +47,26 @@ About 0.2 s after the detect reply, the host writes one frame per setting, each 
 | `0x05` | 1 byte | Coding rate as the `x` in 4/x (`05`) |
 | `0x06` | 1 byte | Radio state; `01` is on |
 
-- **The device answers each with the same frame, and the host checks the values.** *Observed*
-  - Echoing every frame unchanged gave "configured and powered up".
+- **The host checks for an answer to each setting.** *Observed*
+  - Echoing every frame unchanged gave "configured and powered up". That a real device answers this way: *Hardware*
   - With no echoes, the host reported mismatches for bandwidth, TX power, spreading factor and radio state, and aborted. It didn't name frequency or coding rate.
   - Whether a real device reports what it actually set, such as a rounded frequency: *Hardware*
 - `0x06 01` turns the radio on, so a real device transmits only after it. The capture's pty never transmits. *Inferred*
 
 ### Packets
 
-- **The host sends each packet as one frame with command `0x00`,** the packet unchanged after the command byte. *Observed:* a 167-byte announce, and a 483-byte plain packet sent whole in one frame.
-- **The host never splits a packet larger than a LoRa frame (255 bytes),** so the firmware must. How it splits, and the airtime that costs: *Hardware.* `ami-sim` and the radio limits (D53) must count that airtime once it's known.
-- **The device passes a received packet to the host as a command `0x00` frame.** *Observed:* a replayed announce was taken, and the host learned a one-hop path through `RNodeInterface`.
+- **The host sends each packet as one frame with command `0x00`.** *Observed* for 167-byte announces and 483-byte plain packets, each in one frame. That the frame holds the packet unchanged after the command byte is *Inferred:* the unescaped lengths match the packets' sizes, but the packets' own bytes weren't logged to compare.
+- **The host didn't split a 483-byte packet,** larger than a LoRa frame (255 bytes). *Observed.* So the firmware must split, *Inferred*. How it splits, and the airtime that costs: *Hardware.* `ami-sim` and the radio limits (D53) must count that airtime once it's known.
+- **The host takes a command `0x00` frame from the device as a received packet.** *Observed:* a replayed announce was taken, and the host learned a one-hop path through `RNodeInterface`. That a real device passes received packets this way: *Hardware*
 - **Anything the device sends unprompted** (signal strength, channel load, errors, or a "ready" signal between packets): *Hardware*
 
 ## Decision
 
 - Ami's RNode codec and driver follow the facts above.
-- A driver may not turn a radio on (`0x06 01`) until the facts marked *Hardware* that bear on transmitting are confirmed on a real device:
-  - what the device echoes after it is configured;
+- A driver may not turn a radio on (`0x06 01`) until the facts marked *Hardware* that bear on finding, configuring and transmitting are confirmed on a real device:
+  - the detect answer;
+  - what the device answers after each setting;
+  - how it passes received packets;
   - how it splits large packets, and the airtime that costs;
   - any flow control.
 - The codec, which does no I/O, can be written and fuzzed now, using these captures as known answers.

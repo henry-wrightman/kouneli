@@ -13,9 +13,11 @@ only as REPLIES says: a JSON list of rules, each
 
     {"after": HEX, "send": HEX}
 
-which writes `send` once the bytes the host has written so far contain
-`after`, then never fires again. What it writes is logged too ("from":
-"device"). The reference's own log goes to CONFIG_DIR/logfile.
+which writes `send` each time `after` appears in what the host writes, so
+the answers repeat when the host reconnects. What it writes is logged too
+("from": "device"). Each log line is one read from the pty, not one frame:
+reframe on 0xC0 to read it. The reference's own log goes to
+CONFIG_DIR/logfile, and CONFIG_DIR must be new or empty.
 
 Once up, the reference announces a destination of its own ANNOUNCES times, a
 second apart, so its data frames show too. With PLAIN_BYTES, each round also
@@ -47,6 +49,9 @@ RADIO = (
 
 
 def write_config(config_dir, port):
+    # A new directory only, so a real Reticulum config is never overwritten.
+    if os.path.exists(config_dir) and os.listdir(config_dir):
+        sys.exit(f"{config_dir} exists and isn't empty; give a new directory")
     os.makedirs(config_dir, exist_ok=True)
     with open(os.path.join(config_dir, "config"), "w", encoding="utf-8") as config:
         config.write(
@@ -73,7 +78,8 @@ class Device:
         self.master = master
         self.capture = capture
         self.rules = [(bytes.fromhex(r["after"]), bytes.fromhex(r["send"])) for r in replies]
-        self.fired = [False] * len(self.rules)
+        # Where each rule's search resumes in `heard`: past its last match.
+        self.resume = [0] * len(self.rules)
         self.heard = b""
         self.start = time.monotonic()
 
@@ -99,8 +105,8 @@ class Device:
 
     def answer(self):
         for i, (after, send) in enumerate(self.rules):
-            if not self.fired[i] and after in self.heard:
-                self.fired[i] = True
+            while (found := self.heard.find(after, self.resume[i])) >= 0:
+                self.resume[i] = found + len(after)
                 os.write(self.master, send)
                 self.log("device", send)
 
