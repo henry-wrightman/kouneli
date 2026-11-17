@@ -72,6 +72,8 @@ fn radio_1_a_channel_outside_its_region_is_refused() {
         (Region::Us915, 868_100, Bandwidth::Khz125),
         (Region::Us915, 927_900, Bandwidth::Khz500),
         (Region::Amateur, 0, Bandwidth::Khz125),
+        // Its lower edge would sit at 0 Hz.
+        (Region::Amateur, 125, Bandwidth::Khz250),
     ] {
         let frequency_hz = u64::saturating_mul(khz, 1_000);
         assert_eq!(
@@ -162,4 +164,67 @@ fn a_limit_above_the_whole_window_is_refused() {
         max_share_ppm: 1_000_001,
     };
     assert!(DutyCycleLimiter::new(too_much, 16).is_err());
+}
+
+/// 1% of 100 s: a 1 s budget.
+fn one_second_in_100(history: usize) -> DutyCycleLimiter {
+    let limit = AirtimeLimit {
+        window: Duration::from_secs(100),
+        max_share_ppm: 10_000,
+    };
+    DutyCycleLimiter::new(limit, history).unwrap()
+}
+
+fn ms(ms: u64) -> Duration {
+    Duration::from_millis(ms)
+}
+
+#[test]
+fn radio_1_a_frame_may_spend_exactly_the_budget_and_no_more() {
+    let mut limiter = one_second_in_100(16);
+    limiter.try_transmit(ms(0), ms(1_000)).unwrap();
+    assert_eq!(
+        limiter.try_transmit(ms(1_000), ms(1_001)),
+        Err(DutyCycleError::Exceeded)
+    );
+}
+
+#[test]
+fn back_to_back_frames_pass_and_overlapping_ones_are_refused() {
+    let mut limiter = one_second_in_100(16);
+    limiter.try_transmit(ms(0), ms(100)).unwrap();
+    limiter.try_transmit(ms(100), ms(200)).unwrap();
+    for (start, end) in [(ms(150), ms(300)), (ms(400), ms(300))] {
+        assert_eq!(
+            limiter.try_transmit(start, end),
+            Err(DutyCycleError::InvalidInterval)
+        );
+    }
+}
+
+#[test]
+fn a_frame_that_ended_as_the_window_starts_no_longer_counts() {
+    // With room for one frame, the old one must be out of the window.
+    let mut limiter = one_second_in_100(1);
+    limiter.try_transmit(ms(0), ms(1_000)).unwrap();
+    limiter.try_transmit(ms(100_000), ms(101_000)).unwrap();
+    assert_eq!(
+        limiter.try_transmit(ms(101_000), ms(101_001)),
+        Err(DutyCycleError::Exceeded)
+    );
+}
+
+#[test]
+fn errors_say_what_went_wrong() {
+    let limit = AirtimeLimit {
+        window: Duration::ZERO,
+        max_share_ppm: 10_000,
+    };
+    let error = DutyCycleLimiter::new(limit, 16).unwrap_err();
+    assert!(error.to_string().contains("window"));
+    assert!(DutyCycleError::Exceeded.to_string().contains("exceeded"));
+    let outside = RegionError::OutsideBand {
+        frequency_hz: 915_000_000,
+    };
+    assert!(outside.to_string().contains("915000000 Hz"));
 }
