@@ -48,6 +48,12 @@ subtle = { version = "2", default-features = false }
 # their queues; ami-core only sync.
 tokio = { version = "1.54", default-features = false }
 
+# Raw serial ports for the RNode driver (decision register D57), behind
+# ami-iface's `serial` feature. Only termios and file flags: Ami opens the
+# port itself with no unsafe code. Chosen over serialport, whose tree is about
+# four times larger and duplicates bitflags and syn.
+nix = { version = "0.30", default-features = false, features = ["term", "fs"] }
+
 # Phase 0 checklist item 5. Every crate opts in with `[lints] workspace = true`.
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -164,6 +164,12 @@ allow = [
     { crate = "pin-project-lite@0.2", reason = "required by tokio" },
     { crate = "rustc_version@0.4", reason = "build time only: curve25519-dalek's build script" },
     { crate = "semver@1", reason = "build time only: required by rustc_version" },
+    # Raw serial ports for the RNode driver, behind ami-iface's `serial`
+    # feature (decision register D57). Approved by the human on 2026-11-17 by
+    # applying this list, in place of serialport.
+    { crate = "nix@0.30", reason = "ami-iface serial feature: termios raw mode and timed reads for RNode ports" },
+    { crate = "bitflags@2", reason = "required by nix: flag types" },
+    { crate = "cfg_aliases@0.2", reason = "build time only: nix's build script" },
 ]
 deny = [
     # RUSTSEC-2024-0344: timing leak in scalar subtraction, fixed in 4.1.3 (D35).

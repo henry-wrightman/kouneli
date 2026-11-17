@@ -7,6 +7,9 @@
 //! this module doesn't know is named ([`DeviceFrame::Other`]), never acted
 //! on. [`Session`] drives one device through detection and its settings.
 
+mod drive;
+#[cfg(all(feature = "serial", unix))]
+mod port;
 mod session;
 
 use core::fmt;
@@ -15,6 +18,9 @@ use ami_types::limits::MTU;
 
 use crate::framing::Framing;
 
+pub use drive::{READ_LEN, Record, drive};
+#[cfg(all(feature = "serial", unix))]
+pub use port::{READ_TIMEOUT, open_port};
 pub use session::{
     ANSWER_TIMEOUT, ConfigError, Event, OPEN_DELAY, Output, RnodeConfig, Session, SessionError,
 };

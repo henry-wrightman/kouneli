@@ -925,6 +925,42 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Bandwidths the captures didn't use.** The session writes each bandwidth in hertz, rounded up (7.8125 kHz as 7,813). What the reference writes for those is unobserved.
 - **Revisit when:** hardware confirms or corrects ADR 0005, which lets the radio be turned on.
 
+### D57. The RNode serial port, through `nix`
+
+- **Choice:**
+  - **`nix` 0.30, not `serialport`.** The human chose it on 2026-11-17 from a trial resolved offline:
+    - `serialport` 4.10 added about 12 crates on shipped platforms, under MPL, with macOS IOKit bindings. It also brought second major versions of `bitflags` and, on Linux, `syn` (through `unescaper` and `thiserror` 2), so `deny.toml` would need two duplicate exceptions.
+    - `nix`, with only its `term` and `fs` features, adds three crates, all MIT: `nix`, `bitflags` 2 and the build-time `cfg_aliases`. There are no duplicates.
+    - Ami opens the port itself in about 40 lines of safe code. It's Unix only, which covers Linux and macOS (spec §14). Android reaches an RNode through its own APIs, in Phase 2. It sits behind `ami-iface`'s `serial` feature, so builds that don't drive radios don't compile it.
+  - **The port.** `open_port`:
+    - opens the device without making it the controlling terminal;
+    - opens without waiting for a carrier;
+    - sets it raw (no echo, line editing, signals or newline mapping) at 115,200 baud, 8N1;
+    - clears hardware and software flow control, which `cfmakeraw` leaves as another program set them, so a write can't wait on a CTS line the board doesn't drive;
+    - makes a read return as soon as a byte arrives, or after 100 ms with none;
+    - discards anything already buffered.
+    - The speed is *Hardware:* a pty ignores it.
+  - **The drive loop does no threading.** `drive` runs a `Session` over any `Read + Write` port with timed reads, until a stop time or until the session fails:
+    - it ticks the session, reads, feeds what arrived, and writes what the session asks for;
+    - interrupted or timed-out reads are retried, and any other error ends the run;
+    - every byte each way and every event goes to the caller as a `Record` with its time, which is the hardware record ADR 0005 asks for. The bytes of a write that fails partway aren't recorded, and a read that finishes just after the stop time is recorded with its own time.
+    - The blocking thread and the `Interface` queues come once the radio may be turned on.
+  - **Tests without hardware.**
+    - A fake port plays the device for the loop.
+    - A pseudo-terminal shows that all 256 byte values pass unchanged both ways, that reads time out, and that flow control and other flags left on the port are cleared.
+    - A pseudo-terminal also runs a whole session through `open_port` to a configured device.
+  - **The probe tool.** `examples/rnode_probe.rs` is for the hardware session:
+    - it detects a real RNode, turns its radio off, configures it, and listens for unprompted frames;
+    - it then writes the reference's other detect queries (`0x50`, `0x48`, `0x49`) and listens again;
+    - it prints every byte with its time;
+    - nothing in it can turn the radio on (ADR 0005).
+- **What it doesn't do:**
+  - **Exclusive access.** Two programs could open the same port. Locking it needs `nix`'s `ioctl` feature, which wasn't approved.
+  - **Time out writes.** A device that stops reading, such as a hung USB serial adapter, blocks a write past the stop time. The probe then needs Ctrl-C; the long-running driver will need a write timeout.
+  - **Notice a device unplugged while listening.** A read then may return no bytes at once instead of timing out, so the loop spins until its stop time. Writes fail, which ends the run. The long-running driver needs a better signal.
+  - **List ports.** The human names the port.
+- **Revisit when:** the radio may be turned on (the driver thread and `Interface` come then), or hardware shows the port needs other settings.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
