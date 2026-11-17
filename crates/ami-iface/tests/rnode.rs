@@ -105,6 +105,11 @@ fn a_packet_too_large_for_one_frame_is_refused() {
     assert!(encode_packet(&[0x55; MTU]).is_ok());
     assert_eq!(encode_packet(&[0x55; MTU + 1]), Err(RnodeError::TooLarge));
     assert_eq!(encode_packet(&[]), Err(RnodeError::Length { command: 0 }));
+    let mut largest = vec![0x00];
+    largest.extend([0x55; MTU]);
+    assert!(matches!(parse(&largest), Ok(DeviceFrame::Packet(p)) if p.len() == MTU));
+    largest.push(0x55);
+    assert_eq!(parse(&largest), Err(RnodeError::TooLarge));
 }
 
 #[test]
@@ -120,11 +125,16 @@ fn kiss_frames_are_bounded_and_bad_escapes_dropped() {
     assert_eq!(frames, [hex("0601")]);
     assert_eq!(decoder.dropped(), 2);
     assert_eq!(decoder.max_len(), MTU + 1);
+    // Exactly MTU + 1 bytes is kept; one more is dropped.
+    for (len, kept) in [(MTU + 1, 1), (MTU + 2, 0)] {
+        let frame = Framing::Kiss.encode(&vec![0x00; len]);
+        assert_eq!(kiss().push(&frame).len(), kept, "{len} bytes");
+    }
 }
 
 #[test]
-fn tcp_framing_is_unchanged() {
-    assert_eq!(Framing::Hdlc.encode(&[0x7E, 0x01]), hex("7e7d5e017e"));
+fn both_framings_escape_their_flag_and_escape_bytes() {
+    assert_eq!(Framing::Hdlc.encode(&[0x7E, 0x7D]), hex("7e7d5e7d5d7e"));
     assert_eq!(Framing::Kiss.encode(&[0xC0, 0xDB]), hex("c0dbdcdbddc0"));
 }
 

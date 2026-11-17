@@ -1,8 +1,8 @@
 //! An arbitrary serial stream from an RNode, split into reads anywhere, fed to
 //! a KISS decoder and the RNode parser (invariants WIRE-1, RES-1, decision
 //! register D55): never panics, never holds more than one frame, returns the
-//! same frames read in pieces as in one go, and every frame that parses
-//! encodes back to the same bytes.
+//! same frames read in pieces as in one go, and every setting or packet that
+//! parses encodes back to the same bytes, which decode to the same frame.
 
 #![no_main]
 
@@ -35,5 +35,8 @@ fuzz_target!(|data: &[u8]| {
             Ok(DeviceFrame::Detected | DeviceFrame::Other { .. }) | Err(_) => continue,
         };
         assert_eq!(encoded, Framing::Kiss.encode(frame));
+        // And the escaping reads back: the frame survives a fresh decoder.
+        let mut fresh = FrameDecoder::with_framing(Framing::Kiss, max_len);
+        assert_eq!(fresh.push(&encoded), [frame.clone()]);
     }
 });

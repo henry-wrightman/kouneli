@@ -143,13 +143,15 @@ pub fn encode_packet(packet: &[u8]) -> Result<Vec<u8>, RnodeError> {
 /// # Errors
 ///
 /// [`RnodeError`] if the frame is empty, a known command has the wrong
-/// length or value, or the detect answer isn't an RNode's.
+/// length or value, a packet is larger than the MTU, or the detect answer
+/// isn't an RNode's.
 pub fn parse(frame: &[u8]) -> Result<DeviceFrame<'_>, RnodeError> {
     let (&command, data) = frame.split_first().ok_or(RnodeError::Empty)?;
     let length = RnodeError::Length { command };
     let setting = |c| Ok(DeviceFrame::Setting(c));
     match (command, data) {
         (DATA, []) => Err(length),
+        (DATA, packet) if packet.len() > MTU => Err(RnodeError::TooLarge),
         (DATA, packet) => Ok(DeviceFrame::Packet(packet)),
         (DETECT, [DETECT_ANSWER]) => Ok(DeviceFrame::Detected),
         (DETECT, [_]) => Err(RnodeError::NotAnRnode),
