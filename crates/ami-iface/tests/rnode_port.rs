@@ -31,6 +31,17 @@ fn pty() -> (File, File) {
     (port, File::from(pair.master))
 }
 
+/// Runs `body` on its own thread and fails if it takes over 20 s, so a
+/// port left blocking fails the test instead of hanging the run.
+fn within(body: fn()) {
+    let (tx, rx) = mpsc::sync_channel(1);
+    thread::spawn(move || {
+        body();
+        let _ = tx.send(());
+    });
+    rx.recv_timeout(Duration::from_secs(20)).unwrap();
+}
+
 /// Reads `len` bytes from `from` on another thread, or panics after 5 s.
 fn read_len(mut from: File, len: usize) -> Vec<u8> {
     let (tx, rx) = mpsc::sync_channel(1);
@@ -54,6 +65,10 @@ fn read_len(mut from: File, len: usize) -> Vec<u8> {
 
 #[test]
 fn every_byte_passes_unchanged_both_ways() {
+    within(every_byte_passes_unchanged_both_ways_body);
+}
+
+fn every_byte_passes_unchanged_both_ways_body() {
     let (mut port, mut device) = pty();
     let all: Vec<u8> = (0..=255).collect();
     // Line editing, signals, flow control or newline mapping would each
@@ -66,6 +81,10 @@ fn every_byte_passes_unchanged_both_ways() {
 
 #[test]
 fn flow_control_and_other_settings_left_on_the_port_are_cleared() {
+    within(flow_control_and_other_settings_left_on_the_port_are_cleared_body);
+}
+
+fn flow_control_and_other_settings_left_on_the_port_are_cleared_body() {
     let pair = openpty(None, None).unwrap();
     let mut left = tcgetattr(&pair.slave).unwrap();
     left.control_flags
@@ -94,16 +113,24 @@ fn flow_control_and_other_settings_left_on_the_port_are_cleared() {
 
 #[test]
 fn a_read_with_nothing_to_read_returns_after_the_timeout() {
+    within(a_read_with_nothing_to_read_returns_after_the_timeout_body);
+}
+
+fn a_read_with_nothing_to_read_returns_after_the_timeout_body() {
     let (mut port, _device) = pty();
     let start = Instant::now();
     assert_eq!(port.read(&mut [0_u8; 16]).unwrap(), 0);
     let waited = start.elapsed();
-    assert!(waited >= READ_TIMEOUT / 2, "{waited:?}");
+    assert!(waited >= READ_TIMEOUT.checked_div(2).unwrap(), "{waited:?}");
     assert!(waited < Duration::from_secs(2), "{waited:?}");
 }
 
 #[test]
 fn a_session_runs_over_the_port_to_a_configured_device() {
+    within(a_session_runs_over_the_port_to_a_configured_device_body);
+}
+
+fn a_session_runs_over_the_port_to_a_configured_device_body() {
     let (mut port, mut device) = pty();
     // The device: answers detection and echoes every setting.
     thread::spawn(move || {

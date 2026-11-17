@@ -98,6 +98,9 @@ fn run_timed(port: &mut FakePort, stop: Duration) -> (io::Result<()>, Vec<Record
     let mut time = Duration::ZERO;
     let mut now = || {
         time = time.saturating_add(STEP);
+        // Every run here stops within a minute, so a loop that doesn't
+        // fails rather than spins.
+        assert!(time < Duration::from_secs(3_600), "the run never stopped");
         time
     };
     let mut records = Vec::new();
