@@ -4,12 +4,14 @@
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
 
+mod support;
+
 use std::time::Duration;
 
 use ami_core::{Aspect, InboundConfig, Network};
 use ami_iface::{Interface, TcpConfig, connect_tcp, listen_tcp, open_udp};
-use ami_node::IdentityKeys;
-use ami_runner::Node;
+use ami_runner::NodeOptions;
+use support::TestNode;
 use tokio::time::{sleep, timeout};
 
 fn run<F: std::future::Future>(future: F) -> F::Output {
@@ -20,8 +22,8 @@ fn run<F: std::future::Future>(future: F) -> F::Output {
         .block_on(future)
 }
 
-fn node() -> Node {
-    Node::start(IdentityKeys::generate().unwrap(), InboundConfig::default()).unwrap()
+fn node() -> TestNode {
+    support::start_with(InboundConfig::default(), NodeOptions::default())
 }
 
 #[test]

@@ -101,8 +101,8 @@ fn an_unopened_interface_is_ignored() {
     let (_, announce) = b.next_frame(NOW).unwrap();
     a.receive(InterfaceId::new(9), &announce, NOW);
     assert_eq!(
-        a.send(&to, Priority::Bulk, b"m", NOW),
-        Err(SendError::NoPath)
+        a.send(&to, Priority::Bulk, b"m", NOW).err(),
+        Some(SendError::NoPath),
     );
 }
 
@@ -113,8 +113,8 @@ fn a_node_hearing_its_own_announce_has_no_path_to_itself() {
     let (_, announce) = b.next_frame(NOW).unwrap();
     b.receive(LINK, &announce, NOW);
     assert_eq!(
-        b.send(&to, Priority::Bulk, b"m", NOW),
-        Err(SendError::NoPath)
+        b.send(&to, Priority::Bulk, b"m", NOW).err(),
+        Some(SendError::NoPath),
     );
 }
 
@@ -132,8 +132,8 @@ fn a_bad_announce_lowers_its_interfaces_score_and_makes_no_path() {
     a.receive(LINK, &announce, NOW);
     assert!(a.interface_score(LINK, NOW).unwrap() < before);
     assert_eq!(
-        a.send(&to, Priority::Bulk, b"m", NOW),
-        Err(SendError::NoPath)
+        a.send(&to, Priority::Bulk, b"m", NOW).err(),
+        Some(SendError::NoPath),
     );
 }
 

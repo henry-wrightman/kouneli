@@ -172,13 +172,14 @@ impl Channel {
     }
 
     /// Clears the message `proof` acknowledges, once the peer's signature
-    /// checks. Returns a round-trip sample if it was sent only once.
+    /// checks. Returns its sequence number, and a round-trip sample if it
+    /// was sent only once.
     pub(crate) fn acknowledge(
         &mut self,
         proof: &DeliveryProof,
         peer: &Ed25519Public,
         now_us: u64,
-    ) -> Result<Option<u64>, LinkError> {
+    ) -> Result<(u32, Option<u64>), LinkError> {
         let hash = proof.packet_hash();
         let index = self
             .outstanding
@@ -194,7 +195,8 @@ impl Channel {
                 earlier.tag = higher(earlier.tag, acked.tag);
             }
         }
-        Ok((acked.tries == 1).then(|| now_us.saturating_sub(acked.first_sent_us)))
+        let sample = (acked.tries == 1).then(|| now_us.saturating_sub(acked.first_sent_us));
+        Ok((acked.sequence, sample))
     }
 
     /// Seals again every message whose wait has passed. Nothing is recorded
@@ -234,6 +236,11 @@ impl Channel {
             }
         }
         Ok(sealed.into_iter().map(|(_, packet)| packet).collect())
+    }
+
+    /// The sequence number the next message will take.
+    pub(crate) const fn next_sequence(&self) -> u32 {
+        self.next_send
     }
 
     pub(crate) fn next_deadline(&self, rtt_us: u64) -> Option<u64> {

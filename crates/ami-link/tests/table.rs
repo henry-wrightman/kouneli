@@ -35,6 +35,24 @@ fn a_link_opens_and_carries_messages_both_ways() {
 }
 
 #[test]
+fn an_acknowledgement_reports_the_sequence_number_the_send_took() {
+    let mut p = peers();
+    let id = open(&mut p);
+    let unknown = LinkId::from_destination(dest());
+    assert_eq!(p.a.next_sequence(unknown), None);
+    let mut acks = Vec::new();
+    for message in [&b"one"[..], b"two"] {
+        let sequence = p.a.next_sequence(id).unwrap();
+        let packet = p.a.send(id, message, 3_000).unwrap();
+        let ack = p.b.handle(&packet.packet(), 3_000).unwrap();
+        let out = p.a.handle(&only(&ack).packet(), 3_000).unwrap();
+        assert_eq!(out.events, [LinkEvent::Acknowledged(id, sequence)]);
+        acks.push(sequence);
+    }
+    assert_eq!(acks, [0, 1]);
+}
+
+#[test]
 fn a_replayed_request_gets_the_stored_proof_until_the_link_opens() {
     let mut p = peers();
     let (id, request) = p.a.initiate(dest(), &p.keys.public(), 0).unwrap();

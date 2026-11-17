@@ -54,5 +54,6 @@ pub fn exchange(from: &mut LinkTable, to: &mut LinkTable, id: LinkId, message: &
         [LinkEvent::Messages(id, vec![message.to_vec()])]
     );
     let ack = from.handle(&only(&out).packet(), now).unwrap();
-    assert!(ack.send.is_empty() && ack.events.is_empty());
+    assert!(ack.send.is_empty());
+    assert!(matches!(ack.events[..], [LinkEvent::Acknowledged(acked, _)] if acked == id));
 }

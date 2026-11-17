@@ -37,6 +37,9 @@ pub enum LinkEvent {
     Established(LinkId),
     /// Messages arrived, in order.
     Messages(LinkId, Vec<Vec<u8>>),
+    /// The peer acknowledged the message with this sequence number, which
+    /// [`LinkTable::next_sequence`] gave before it was sent (D61).
+    Acknowledged(LinkId, u32),
     /// The link is gone from the table.
     Closed(LinkId, CloseReason),
 }
@@ -252,6 +255,17 @@ impl LinkTable {
         }
     }
 
+    /// The sequence number the next message sent on link `id` will take,
+    /// which [`LinkEvent::Acknowledged`] reports when the peer has it, or
+    /// `None` for a link that isn't open.
+    #[must_use]
+    pub fn next_sequence(&self, id: LinkId) -> Option<u32> {
+        match self.entries.get(&id)? {
+            Entry::Open(open) => Some(open.link.next_sequence()),
+            Entry::Pending { .. } => None,
+        }
+    }
+
     /// Sends `message` on link `id`.
     ///
     /// # Errors
@@ -341,7 +355,10 @@ impl Open {
         let was_established = self.link.is_established();
         let mut fresh = true;
         match (packet.flags.packet_type, packet.context) {
-            (PacketType::Proof, CONTEXT_NONE) => self.link.accept_ack(packet, now_us)?,
+            (PacketType::Proof, CONTEXT_NONE) => {
+                let sequence = self.link.accept_ack_numbered(packet, now_us)?;
+                output.events.push(LinkEvent::Acknowledged(id, sequence));
+            }
             (PacketType::Data, CONTEXT_LINK_RTT) => self.link.accept_rtt(packet, now_us)?,
             (PacketType::Data, CONTEXT_CHANNEL) => {
                 let received = self.link.receive(packet, now_us)?;

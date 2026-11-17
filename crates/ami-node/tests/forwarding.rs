@@ -90,8 +90,8 @@ fn an_end_node_forwards_nothing() {
         "an end node relays no announce"
     );
     assert_eq!(
-        line[0].send(&to, Priority::Bulk, b"x", LATER),
-        Err(SendError::NoPath)
+        line[0].send(&to, Priority::Bulk, b"x", LATER).err(),
+        Some(SendError::NoPath),
     );
     line[1].receive(BACK, &through(to, Some(transport_id(2)), 0, b"x"), LATER);
     assert!(take(&mut line[1], ON, LATER).is_empty());

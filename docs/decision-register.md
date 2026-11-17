@@ -776,7 +776,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 
 - **Choice:**
   - **Plumbing before the API.** Proofs go on the wire, and senders check and count them, but no application can see them yet: `SendReceipt` still means "accepted". Exposing deliveries is a §12 change for the human and Kizuna to approve, proposed separately. Kizuna confirms delivery end to end itself (D31), so nothing waits on it.
-  - **A node proves deliveries only if set to.** `Engine::set_prove_deliveries`, off by default: each proof costs the receiver a signature and a packet back, about 115 bytes (83 since D52), and nothing reads them yet. Set, the node signs a proof (D22) for each single packet that it hands to a stream, once, since duplicates are dropped before they open. A message for a destination with no stream gets none. A stream that is full may still drop the message under the §12 rule after it was proven. The proof goes back on the interface the packet came in on.
+  - **A node proves deliveries only if set to.** `Engine::set_prove_deliveries`, off by default: each proof costs the receiver a signature and a packet back, about 115 bytes (83 since D52), and nothing reads them yet. *Changed by D61: on by default, as receipts now read them.* Set, the node signs a proof (D22) for each single packet that it hands to a stream, once, since duplicates are dropped before they open. A message for a destination with no stream gets none. A stream that is full may still drop the message under the §12 rule after it was proven. The proof goes back on the interface the packet came in on.
   - **In `bulk`, whatever the message's class.** The class byte is sealed by the sender, who can choose any, so a proof in the message's class would let anyone fill the receiver's `control` queue with proofs and crowd out its link handshakes. Proofs queue in `bulk`, like packets forwarded for others (D39). With no room there, nothing is signed; the message is delivered either way.
   - **Neighbours only, for now (lifted by D48).** Relays don't carry proofs back yet, so a node proves only packets that arrived with no hops, and a sender awaits proofs only of packets sent straight to the destination, not through a relay.
   - **Proof packets (*observe*; D52 makes them implicit).** A proof packet goes to a single destination that is the proven packet's hash cut to 16 bytes, with no transport ID and context 0, carrying the 96-byte proof. `ami-link` reads one only if its destination matches the hash it claims. The reference may send implicit proofs, the signature alone, and may address them differently; the interop rig will tell.
@@ -1032,6 +1032,33 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Separate one link's classes on the receiving end.** They share the link's flow (D59).
 - **Revisit when:** Kizuna's measurements show links closing under its own load, which would call for counting a try only once it leaves; or transfers (D32) need their own class.
 
+### D61. Delivery status on send receipts, and a required emission-time store
+
+- **Why:** Kizuna's state sync (item 3 of its 17d requests) asked for delivery status on `SendReceipt` (deferred in the table below), so it can move a request to another member before its own timeout. The human approved the §12 change. D58's decision to require an emission-time store for every node `ami-runner` starts was held for this change, so Kizuna adapts once.
+- **Choice:**
+  - **The API (§12).**
+    - `SendReceipt` has `delivery()`, which never waits and is cheap to poll (one short lock and a copy), and `delivered().await`, which waits on any async runtime or none.
+    - It starts `Pending` and changes once, to `Delivered` or `Unconfirmed`. Clones share the status.
+    - `PartialEq` is gone. `SendReceipt::accepted()` stays for test backends, as a receipt nothing tracks, already `Unconfirmed`.
+  - **Resolvers.** `SendReceipt::tracked()` returns a receipt and a `ReceiptResolver`. The node keeps the resolver until it knows. Dropping a resolver unresolved settles its receipt `Unconfirmed`, so every path that forgets a send settles it: the wait running out, the table filling, a link closing, or the node stopping.
+  - **Single packets.**
+    - The destination's signed proof (D47, D48) settles the receipt `Delivered`.
+    - Each awaited packet has a wait: `Engine::set_proof_wait`, and `NodeOptions::proof_wait` in `ami-runner`, 10 seconds by default (was 60).
+    - Expiry runs on each tick as well as on each send. The next expiry is in `next_wake`, so a receipt settles on time even when nothing else happens.
+    - At most 1,024 wait, and when full the oldest goes, `Unconfirmed`.
+  - **Proving.** Nodes prove the single packets they receive by default, as §12 now says. Each proof costs the receiver a signature and an 83-byte packet back in `bulk`, which lands in the sender's inbound budget. `NodeOptions::prove_deliveries(false)` turns it off. A sender can't ask for a proof per send: the receiver decides, and nothing on the wire carries a request.
+  - **Link messages.**
+    - `ami-link` reports each acknowledgement as `LinkEvent::Acknowledged(link, sequence)`. `LinkTable::next_sequence` gives the number a send will take.
+    - The node keeps each message's resolver by link and sequence. The acknowledgement settles it `Delivered`, and forgetting the link, however it closes, settles it `Unconfirmed`.
+    - At most the link window (8) waits per link, on at most the links the table holds.
+  - **The store is required.** `Node::start(keys, inbound, store)` and `Node::start_with(keys, inbound, options, store)` take an `EmissionStore`, and `start_with_store` is gone. Tests give each node its own private directory.
+- **What it doesn't do:**
+  - **Say the application read it.** `Delivered` means the destination's node accepted the message for its application; a full stream may still drop it under the §12 rule.
+  - **Say it was lost.** `Unconfirmed` means no answer is coming. The message may have arrived, for example at a node that doesn't prove.
+  - **Prove per send,** which needs a format change; Kizuna will measure the default's cost first.
+  - **Track group sends,** which aren't supported yet.
+- **Revisit when:** Kizuna's measurements show proofs costing too much under its budgets, or group delivery (§11) arrives.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
@@ -1051,7 +1078,6 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 | Chunked transfers over links | Kizuna's state sync (its D-14) | See D32 |
 | Native mode and Ami extensions | When Kizuna needs something compatibility mode can't carry | Spec §4 |
 | Announcement spam control beyond rate limits | After Phase 1 field data | Spec §17 default |
-| Delivery status on `SendReceipt` (§12) | When an application asks for it, such as Kizuna's operator diagnostics | Proofs already cross relays (D47, D48) and are counted in the node. Kizuna would neither read the status nor turn proving on yet. A revival drops `PartialEq` from `SendReceipt`, keeps `accepted()` as an already-unproven receipt, makes the single-packet wait a node setting, and sizes the bound for about 20 sends a second |
 
 ## Left to the human
 
