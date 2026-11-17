@@ -63,6 +63,7 @@ tests = [
     "ami-iface::radio_limits::radio_1_a_frame_longer_than_a_dwell_limit_is_never_sent",
     "ami-iface::radio_limits::radio_1_a_frame_may_spend_exactly_the_budget_and_no_more",
     "ami-iface::radio_limits::radio_1_no_hour_holds_more_than_one_percent",
+    "ami-iface::rnode_session::radio_1_an_rnode_on_a_channel_outside_its_region_is_never_configured",
 ]
 
 [[invariant]]
