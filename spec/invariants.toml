@@ -44,6 +44,7 @@ tests = [
     "ami-crypto::token::crypto_1_a_token_never_contains_its_plaintext",
     "ami-link::single::crypto_1_a_sealed_payload_never_contains_its_plaintext",
     "ami-link::link::crypto_1_link_data_never_contains_its_plaintext",
+    "ami-iface::radio_limits::crypto_1_only_amateur_channels_refuse_encryption",
 ]
 
 [[invariant]]
@@ -54,6 +55,14 @@ tests = [
     "ami-sim::duty_cycle::radio_1_holds_when_frames_are_long_compared_to_the_window",
     "ami-sim::radio::radio_1_a_shared_radio_stays_within_its_duty_cycle",
     "ami-sim::radio::radio_1_a_half_duplex_radio_never_hears_while_transmitting",
+    "ami-iface::radio_limits::radio_1_eu_868_gets_ten_percent_only_in_the_band_spec_7_names",
+    "ami-iface::radio_limits::radio_1_an_eu_channel_across_the_ten_percent_band_edge_gets_the_stricter_limit",
+    "ami-iface::radio_limits::radio_1_a_channel_filling_its_band_exactly_is_allowed",
+    "ami-iface::radio_limits::radio_1_us_915_takes_only_500_khz_channels_which_have_no_limit",
+    "ami-iface::radio_limits::radio_1_a_channel_outside_its_region_is_refused",
+    "ami-iface::radio_limits::radio_1_a_frame_longer_than_a_dwell_limit_is_never_sent",
+    "ami-iface::radio_limits::radio_1_a_frame_may_spend_exactly_the_budget_and_no_more",
+    "ami-iface::radio_limits::radio_1_no_hour_holds_more_than_one_percent",
 ]
 
 [[invariant]]
