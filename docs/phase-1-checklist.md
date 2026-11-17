@@ -8,7 +8,7 @@ Goal (spec §16): Ami's own Reticulum-compatible backend behind the public API i
 
 ## Before protocol code (human)
 
-1. [ ] **Harness lock:** create `.harness-locked`. Phase 0 items 1 (branch protection) and 10 (heartbeat) can follow.
+1. [x] **Harness lock:** create `.harness-locked`. Phase 0 items 1 (branch protection) and 10 (heartbeat) can follow.
 2. [ ] **License review** of the reference implementation (spec §4, §17). Deferred until before a public release; the §17 default holds until then (decision register).
 3. [ ] **Dependency approvals** in `deny.toml`, each pinned to a major version with a reason. The crates are chosen in decision register D2 and D4; each crate's first PR carries the patch:
    - Crypto (§9), only inside `ami-crypto`: X25519, Ed25519, AES-256-CBC, HMAC-SHA256, HKDF, SHA-256, a CSPRNG, zeroizing secrets and constant-time comparison.
@@ -27,18 +27,20 @@ Goal (spec §16): Ami's own Reticulum-compatible backend behind the public API i
 5. [ ] **Interop rig.** Run the pinned reference daemon as a separate program, never a Cargo dependency, so tests can exchange packets with it. Install it with hash checking (ADR 0004). Add a nightly CI job for it. COMPAT-1.
    - Confirm every fact ADR 0004 marks *observe*, from captured packets. These include the name-hash length, the hash inputs, the link payload, HKDF parameters, context values, how announces are ordered, and where stamps sit.
    - Save known-answer values for items 7 and 8.
+   - **Left:** the rig and the TCP and UDP captures are in (D49), and `.github/workflows/nightly.yml` runs it. Still to do: a transport node's relaying and how announces are ordered (ADR 0004, "Still to observe"), where stamps sit (ADR 0004, "Not verified"), and the saved known-answer values.
 6. [x] **`ami-types`.** Identity hashes, destinations, aspects, priority classes and limits. Also the §12 types that carry no payload: `SendError`, receipts and `LinkQuality`. `ami-types` depends on nothing (§3).
 7. [ ] **`ami-crypto`.** Thin wrappers over the approved libraries:
    - secrets are zeroized and never logged
    - MAC comparison runs in constant time
    - known-answer tests use values produced by the reference
    - CRYPTO-1 helpers
-8. [ ] **`ami-wire`.**
+   - **Left:** known-answer tests with values the reference produced, which wait on item 5. The interop tests already exercise the same crypto against the reference.
+8. [x] **`ami-wire`.**
    - Strict packet parsing and encoding (§6): reject oversize input before allocating, and reject unknown flags and trailing bytes.
    - Announce encoding and verification: destination binding, then signature.
    - Packet hashes.
    - A fuzz target and a round-trip property test for every parser. WIRE-1, WIRE-2, WIRE-3, the wire half of ROUTE-1.
-9. [ ] **`ami-route`.**
+9. [x] **`ami-route`.**
    - Announce handling.
    - Path tables with the 128-hop limit and expiry.
    - A capped share of bandwidth for announces.
@@ -46,18 +48,20 @@ Goal (spec §16): Ami's own Reticulum-compatible backend behind the public API i
    - Sender scores (§8).
 
    RES-1, ROUTE-1.
-10. [ ] **`ami-link`.**
+10. [x] **`ami-link`.**
     - The three-packet link handshake with forward secrecy.
     - Encrypted single-packet delivery.
     - Links with acknowledgements.
     - Signed delivery receipts.
     - Chunked transfer (§9, §10), in its own crate, `ami-transfer` (decision register D26).
+    - Chunked transfers over links wait for Kizuna's state sync (D32), and delivery status on `SendReceipt` for an application that asks for it. Both are in the deferred table.
 11. [ ] **`ami-iface`.**
     - TCP and UDP broadcast for the MVP, then RNode over USB serial.
     - The largest payload per interface.
     - Region radio limits (§7, RADIO-1).
     - No encrypted traffic on amateur-band interfaces (CRYPTO-1).
-12. [ ] **`ami-core`.**
+    - **Left:** TCP and UDP are in (D27, D28). RNode, region limits and the amateur-band refusal come together, after the MVP.
+12. [x] **`ami-core`.**
     - The internal backend trait.
     - The Reticulum-compatible backend, and `ami-sim` as a second backend.
     - `Inbound` with the §12 drop and order rules, a non-blocking `try_recv` and an `async fn recv` that works on any executor (decision register D5). This needs the §12 change from the human, agreed with Kizuna, first. Kizuna then swaps out its placeholder copy.
@@ -68,7 +72,9 @@ Goal (spec §16): Ami's own Reticulum-compatible backend behind the public API i
     - Identity keys generated and kept on the device (§5).
     - Configuration for interfaces, region and inbound capacity.
     - Status, plus send and subscribe for testing.
+    - **Left:** a flag for inbound capacity, and region settings, which arrive with RNode (D34).
 14. [ ] **Interop suite.** Announces, links and single packets against the pinned reference over TCP and UDP. COMPAT-1. Turn on `--require-tests` in `just check`.
+    - **Left:** the suite passes over TCP and UDP. Every invariant names a test once ID-1's are listed; then the human turns on `--require-tests`, a harness change.
 15. [ ] **Real hardware (human runs it; agent writes the tooling).** At least three RNodes and two Raspberry Pis. Publish throughput and latency per LoRa setting (§15), because Kizuna's design depends on them. Agents never transmit on real radios unless the human asks (agent guide, rule 7).
 
 Items 7 and 11, and the TCP and UDP half of 5, can run in parallel once 6 lands. Item 8 needs 7; items 9 and 10 need 8; item 12 needs 9 and 10.
