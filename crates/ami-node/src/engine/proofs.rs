@@ -12,6 +12,8 @@ use ami_types::limits::{MAX_HOPS, MTU};
 use ami_types::{InterfaceId, Priority};
 use ami_wire::Packet;
 
+use crate::budget::Flow;
+
 use super::Engine;
 
 /// Proofs queue in `bulk`, like packets forwarded for others (D39): the
@@ -54,7 +56,7 @@ impl Engine {
     /// spends anything (D52).
     fn take_own_proof(&mut self, proof: &ProofPacket, interface: InterfaceId, now: Millis) {
         let forged = self.receipts.claims_other(proof);
-        if !forged && !self.verification_allowed(interface, now) {
+        if !forged && !self.verification_allowed(interface, Flow::Anonymous, now) {
             return;
         }
         if forged || !self.receipts.prove(proof, now) {
@@ -91,7 +93,7 @@ impl Engine {
         // A proof of another hash with the same start is forged, which
         // needs no signature check to tell.
         let forged = proof.claims_other_than(&reverse.hash());
-        if !forged && !self.verification_allowed(arrival, now) {
+        if !forged && !self.verification_allowed(arrival, Flow::Forwarded, now) {
             return;
         }
         if forged || proof.verify(&reverse.signer(), &reverse.hash()).is_err() {
@@ -106,8 +108,9 @@ impl Engine {
         }
     }
 
-    /// Spends `interface`'s inbound budget and a signature check.
-    fn verification_allowed(&mut self, interface: InterfaceId, now: Millis) -> bool {
-        self.budget.allow(interface, now) && self.router.admit_for_verification(interface, now)
+    /// Spends `interface`'s inbound budget, in `flow`, and a signature check.
+    fn verification_allowed(&mut self, interface: InterfaceId, flow: Flow, now: Millis) -> bool {
+        self.budget.allow(interface, flow, now)
+            && self.router.admit_for_verification(interface, now)
     }
 }

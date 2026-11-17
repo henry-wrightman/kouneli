@@ -10,6 +10,8 @@ use ami_types::InterfaceId;
 use ami_types::limits::{MAX_HOPS, MTU};
 use ami_wire::Packet;
 
+use crate::budget::Flow;
+
 use super::Engine;
 use super::forward::FORWARDED_CLASS;
 use crate::relay_links::Step;
@@ -35,7 +37,10 @@ impl Engine {
         let (Step::To(out) | Step::ProofTo(out, _)) = step;
         // Closing an interface forgets the links across it, so `out` is open;
         // a full queue refuses the packet at the push below.
-        if !self.budget.allow(arrival, now) {
+        if !self
+            .budget
+            .allow(arrival, Flow::Link(packet.destination), now)
+        {
             return;
         }
         // Proofs draw on the node-wide signature budget announces use, so

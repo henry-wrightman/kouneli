@@ -8,6 +8,8 @@ use ami_types::limits::MTU;
 use ami_types::{InterfaceId, Priority};
 use ami_wire::{Announce, DestinationType, Packet, PacketType, packet_hash};
 
+use crate::budget::Flow;
+
 use super::{Engine, micros};
 
 impl Engine {
@@ -75,7 +77,7 @@ impl Engine {
             return;
         }
         let hash = packet_hash(packet);
-        if self.seen.contains(&hash) || !self.budget.allow(interface, now) {
+        if self.seen.contains(&hash) || !self.budget.allow(interface, Flow::Anonymous, now) {
             return;
         }
         let Ok(plaintext) = open_single(&self.keys, packet.payload) else {
@@ -101,7 +103,7 @@ impl Engine {
     fn take_link_request(&mut self, packet: &Packet<'_>, interface: InterfaceId, now: Millis) {
         let ours = packet.flags.destination_type == DestinationType::Single
             && self.destinations.contains_key(&packet.destination);
-        if !ours || !self.budget.allow(interface, now) {
+        if !ours || !self.budget.allow(interface, Flow::Anonymous, now) {
             return;
         }
         let produced = self.links.accept_request(
@@ -117,7 +119,8 @@ impl Engine {
     /// Hands a packet for one of the node's links to it, within the
     /// interface's budget.
     fn take_link_packet(&mut self, packet: &Packet<'_>, interface: InterfaceId, now: Millis) {
-        if !self.links.holds(&packet.destination) || !self.budget.allow(interface, now) {
+        let flow = Flow::Link(packet.destination);
+        if !self.links.holds(&packet.destination) || !self.budget.allow(interface, flow, now) {
             return;
         }
         let produced = self.links.handle(packet, micros(now));
