@@ -893,6 +893,22 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Run in CI.** It's a tool for learning facts. Their known answers go into the codec's tests.
 - **Revisit when:** a real RNode is connected (the hardware step in ADR 0005), or the pin moves.
 
+### D55. The RNode codec
+
+- **Choice:**
+  - **One framing decoder, two schemes.** `FrameDecoder` takes a `Framing`: HDLC for TCP (unchanged, D27) or KISS for RNode serial (ADR 0005). Both are strict and bounded and count what they drop. A KISS frame is a command byte and its data, so it may be one byte longer than the MTU and as short as one byte.
+  - **`ami-iface::rnode` does no I/O.** It encodes Ami's commands (detect, the six settings) and its packets, and parses what the device sends:
+    - the detect answer, which must be `0x46` or it's not an RNode;
+    - a setting the device reports, at the exact length, with the radio state only 0 or 1;
+    - a received packet, left unchecked for the engine to parse;
+    - anything else, named by its command byte and never acted on.
+  - **Known answers** come from the reference's bytes in the ADR 0005 captures, including a real announce frame with both escapes. A fuzz target checks that the decoder stays bounded, gives the same frames however the stream is split, and that every frame that parses encodes back to the same bytes.
+- **What it doesn't do:**
+  - **Send the reference's other detect queries** (`0x50`, `0x48`, `0x49`). Detection doesn't need them, and what they ask waits for hardware (ADR 0005).
+  - **Negative transmit power.** `TxPower` is a byte from 0, as captured. Whether a device takes negative values waits for hardware.
+  - **Turn a radio on.** The driver, which comes next, holds that back until ADR 0005's hardware facts are confirmed.
+- **Revisit when:** hardware shows other frames, or the driver needs more commands.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

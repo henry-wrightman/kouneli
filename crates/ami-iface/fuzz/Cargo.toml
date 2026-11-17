@@ -29,3 +29,10 @@ path = "fuzz_targets/framing.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "rnode"
+path = "fuzz_targets/rnode.rs"
+test = false
+doc = false
+bench = false
