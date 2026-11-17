@@ -62,7 +62,7 @@ pub(crate) struct Links {
 impl Links {
     pub(crate) fn new() -> Self {
         Self {
-            table: LinkTable::new(LINK_TABLE_MAX),
+            table: LinkTable::new(LINK_TABLE_MAX).with_classifier(class_rank),
             info: BTreeMap::new(),
             opened: BTreeMap::new(),
         }
@@ -329,5 +329,38 @@ impl Links {
         {
             self.opened.remove(&info.destination);
         }
+    }
+}
+
+/// The rank of the class one of this node's link messages, and its
+/// retries, queue in (D60): an application message's class byte, or `bulk`
+/// for anything else.
+fn class_rank(message: &[u8]) -> Option<u8> {
+    let rank = match Frame::parse(message) {
+        Ok(Frame::Message(body)) => body
+            .first()
+            .copied()
+            .filter(|&rank| Priority::ALL.get(usize::from(rank)).is_some()),
+        _ => None,
+    };
+    Some(rank.unwrap_or(Priority::Bulk.rank()))
+}
+
+#[cfg(test)]
+mod tests {
+    use ami_transfer::message;
+    use ami_types::Priority;
+
+    use super::class_rank;
+
+    #[test]
+    fn a_message_has_its_class_and_anything_else_is_bulk() {
+        let bulk = Some(Priority::Bulk.rank());
+        assert_eq!(class_rank(&message(&[2, 9]).unwrap()), Some(2));
+        assert_eq!(class_rank(&message(&[0]).unwrap()), Some(0));
+        // A class byte past the last class, an empty message, and junk.
+        assert_eq!(class_rank(&message(&[5, 9]).unwrap()), bulk);
+        assert_eq!(class_rank(&message(&[]).unwrap()), bulk);
+        assert_eq!(class_rank(&[0xff, 1, 2]), bulk);
     }
 }

@@ -41,5 +41,6 @@ pub use proof_packet::ProofPacket;
 pub use session::{Link, Received};
 pub use single::{EncryptedPayload, SINGLE_OVERHEAD_MIN, open_single, seal_single};
 pub use table::{
-    CloseReason, HANDSHAKE_TIMEOUT_US, KEEPALIVE_US, LinkEvent, LinkTable, Output, STALE_US,
+    Classifier, CloseReason, HANDSHAKE_TIMEOUT_US, KEEPALIVE_US, LinkEvent, LinkTable, Output,
+    STALE_US,
 };
