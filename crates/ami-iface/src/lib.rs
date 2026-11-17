@@ -11,12 +11,13 @@ mod driver;
 mod framing;
 mod kind;
 pub mod radio;
+pub mod rnode;
 mod tcp;
 mod udp;
 
 pub use ami_types::InterfaceId;
 pub use driver::{Interface, InterfaceStats, QUEUE_LEN};
-pub use framing::{FrameDecoder, encode_frame};
+pub use framing::{FrameDecoder, Framing, encode_frame};
 pub use kind::{IfaceError, InterfaceKind, datagram};
 pub use tcp::{TcpAcceptor, TcpConfig, connect_tcp, listen_tcp};
 pub use udp::open_udp;
