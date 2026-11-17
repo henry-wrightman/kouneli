@@ -12,6 +12,7 @@
 //! and announces must pass verification before routing sees them (§8).
 
 mod announce;
+mod emission;
 mod flags;
 mod hash;
 mod identity;
@@ -23,6 +24,7 @@ pub use announce::{
     ANNOUNCE_MIN_LEN, Announce, AnnounceError, RANDOM_HASH_LEN, RATCHET_LEN, SignedAnnounce,
     VerifiedAnnounce, sign_announce,
 };
+pub use emission::{EMISSION_RANDOM_LEN, EMISSION_TIME_MAX, emission_time, random_hash_at};
 pub use flags::{DestinationType, Flags, PacketType, Propagation};
 pub use hash::packet_hash;
 pub use identity::{IdentityKeys, IdentityPublic, PUBLIC_KEY_LEN, SECRET_KEY_LEN};

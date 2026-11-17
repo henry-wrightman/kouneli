@@ -20,6 +20,7 @@ use ami_types::{Aspect, Destination, IdentityHash, InterfaceId, LinkQuality};
 use ami_wire::{IdentityKeys, NameHash, SignedAnnounce, destination_hash};
 
 use crate::budget::InboundBudget;
+use crate::emission::EmissionClock;
 use crate::links::Links;
 use crate::outbound::Outbound;
 use crate::path_requests::PathRequests;
@@ -57,6 +58,8 @@ pub struct Engine {
     announced: BTreeMap<(Destination, InterfaceId), SignedAnnounce>,
     interfaces: BTreeSet<InterfaceId>,
     next_announce: Millis,
+    /// Emission times for its announces (D58).
+    emission: EmissionClock,
     seen: SeenPackets,
     outbound: Outbound,
     budget: InboundBudget,
@@ -96,6 +99,7 @@ impl Engine {
             announced: BTreeMap::new(),
             interfaces: BTreeSet::new(),
             next_announce: Millis(0),
+            emission: EmissionClock::default(),
             seen: SeenPackets::new(SEEN_PACKETS_MAX),
             outbound: Outbound::default(),
             budget: InboundBudget::default(),
@@ -126,7 +130,7 @@ impl Engine {
         let destination = destination_hash(&name, &self.identity);
         if self.destinations.insert(destination, name).is_none() {
             let interfaces: Vec<InterfaceId> = self.interfaces.iter().copied().collect();
-            self.announce_fresh(name, &interfaces);
+            self.announce_fresh(name, &interfaces, now);
             self.next_announce = now.saturating_add(ANNOUNCE_INTERVAL);
         }
         destination
@@ -160,7 +164,7 @@ impl Engine {
         // others (D33).
         let names: Vec<NameHash> = self.destinations.values().copied().collect();
         for name in names {
-            self.announce_fresh(name, &[interface]);
+            self.announce_fresh(name, &[interface], now);
         }
         true
     }
@@ -234,7 +238,7 @@ impl Engine {
         let names: Vec<NameHash> = self.destinations.values().copied().collect();
         let interfaces: Vec<InterfaceId> = self.interfaces.iter().copied().collect();
         for name in names {
-            self.announce_fresh(name, &interfaces);
+            self.announce_fresh(name, &interfaces, now);
         }
     }
 
@@ -282,6 +286,11 @@ impl Engine {
             self.router.drop_stale_relays(now);
         }
         self.flushed_at = now;
+        // An announce waits until the driver has stored its time (D58). The
+        // frames held count as taken at `now`, so no wake falls before it.
+        if self.emission.to_store().is_some() {
+            return None;
+        }
         if let Some(frame) = self.outbound.pop_where(&ready) {
             return Some(frame);
         }

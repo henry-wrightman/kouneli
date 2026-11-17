@@ -188,6 +188,8 @@ fn a_link_restarts_when_its_next_relay_changes() {
     assert!(line[0].link_quality(&keys(3).public().hash()).is_some());
     // A fresh announce of the far end, through another relay, moves the path.
     let (mut b, _) = node(3, false);
+    // Made later than the one the path came from, so it isn't stale (§8).
+    b.set_unix_time(NOW, 10);
     b.register(&aspect(), NOW);
     let announced = take(&mut b, BACK, NOW).remove(0);
     let mut announce = parse(&announced);

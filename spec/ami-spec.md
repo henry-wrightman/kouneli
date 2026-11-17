@@ -65,7 +65,7 @@ Status: draft for Phase 0. Values marked *provisional* must be confirmed by meas
 | `ami-node` | The Reticulum-compatible backend: a node engine with no I/O that wires routing, links, transfers and identity | types, crypto, wire, route, link, transfer, core | 7,000 |
 | `ami-sim` | Deterministic link simulator and simulator backend, dev-only | all | 4,500 |
 | `ami-ffi` | UniFFI (Kotlin, Swift) and WASM bindings | core | 1,000 |
-| `ami-runner` | Runs a node on Tokio over real interfaces: the driver, connections, the keys file, and the handle applications link in-process | core, iface, node | 4,000 |
+| `ami-runner` | Runs a node on Tokio over real interfaces: the driver, connections, the keys and emission-time files, and the handle applications link in-process | core, iface, node | 4,000 |
 | `amid` | Daemon and command-line interface: flags and the control socket | core, iface, node, runner | 3,500 |
 
 ## 4. Compatibility and backends
@@ -139,7 +139,10 @@ Encryption is allowed on ISM bands. Amateur bands generally forbid it, so Ami MU
 - `ami-route` takes announcements only as a verified type that `ami-wire` constructs after both checks pass. `ami-wire` also signs the node's own announcements and exposes the packet hash of each parsed packet, so `ami-route` needs no crypto dependency.
 - Link proofs and delivery proofs that a transport node relays are verified the same way before they change link-table or reverse-table state or are passed on.
 - Before verification, announcements MUST pass a per-interface limit and a node-wide limit on signature verifications. Neither limit keeps state derived from the announcement's contents. A packet whose hash matches an announcement already verified MAY be dropped before verification. Per-identity and per-destination limits (§13) apply only after verification.
-- Verification proves only that the key holder created the announcement. Hops and transport ID are unsigned, and announcements for a destination that are older than the newest one seen are dropped (*verify*).
+- Verification proves only that the key holder created the announcement. Hops and transport ID are unsigned.
+- An announcement's 10-byte random part is 5 random bytes, then its emission time: Unix seconds as a 5-byte big-endian number. Both are signed. The pinned reference takes a new announcement for a destination only when its emission time is later than any it has seen for that destination (ADR 0004).
+- A node's emission times for each destination MUST strictly increase, across restarts too. Each is the later of the node's clock in Unix seconds and one more than the last it used. Before the announcement is sent, a time no earlier than it is stored; a node may store one ahead, so it writes less often. A restarted node whose clock is behind the stored time, or isn't set, counts on from the stored time.
+- An announcement whose emission time is not later than that of its destination's current path never replaces the path. A copy of the same announcement, with the same random part, may still shorten it (D21).
 - Transport nodes keep path tables built from announcements, with hop limits (maximum 128) and expiry.
 - Announcements use a capped share of each interface's bandwidth (Reticulum uses about 2%; *provisional*).
 - Path tables, announce caches and pending-path requests are bounded, with eviction by age and priority.

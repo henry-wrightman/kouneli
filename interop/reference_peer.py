@@ -2,9 +2,10 @@
 
 Ami's own code. It uses only the reference's public API as the manual
 describes it, and runs the reference as a separate program (spec §4, ADR
-0004). It writes its own config: one interface on 127.0.0.1, a TCP client or a
-UDP socket, no shared instance, no transport, and nothing else, so the
-reference never discovers or reaches anything on the LAN.
+0004). It writes its own config: one interface on 127.0.0.1 (a TCP client or
+server, or a UDP socket), no shared instance, transport only when asked, and
+nothing else, so the reference never discovers or reaches anything on the
+LAN.
 
 Events go to stdout as JSON lines. Commands come on stdin as JSON lines:
 
@@ -16,10 +17,12 @@ Events go to stdout as JSON lines. Commands come on stdin as JSON lines:
     {"cmd": "channel_send", "msgtype": N, "data": HEX}   (on the newest link)
     {"cmd": "quit"}
 
-Usage: reference_peer.py CONFIG_DIR PORT APP [ASPECT ...]
+Usage: reference_peer.py [--transport] CONFIG_DIR PORT APP [ASPECT ...]
 
-PORT is a TCP port to connect to, or `udp:LISTEN:FORWARD` for a UDP
-interface listening on 127.0.0.1:LISTEN and sending to 127.0.0.1:FORWARD.
+PORT is a TCP port to connect to, `server:PORT` for a TCP server listening
+on 127.0.0.1:PORT, or `udp:LISTEN:FORWARD` for a UDP interface listening on
+127.0.0.1:LISTEN and sending to 127.0.0.1:FORWARD. `--transport` makes the
+reference a transport node, which relays for others.
 """
 
 import json
@@ -74,6 +77,13 @@ def emit(event, **fields):
 
 def interface_config(port):
     """The one interface's config lines, all on 127.0.0.1."""
+    if port.startswith("server:"):
+        return (
+            "    type = TCPServerInterface\n"
+            "    enabled = yes\n"
+            "    listen_ip = 127.0.0.1\n"
+            f"    listen_port = {int(port.split(':')[1])}\n"
+        )
     if port.startswith("udp:"):
         _, listen, forward = port.split(":")
         return (
@@ -92,12 +102,12 @@ def interface_config(port):
     )
 
 
-def write_config(config_dir, port):
+def write_config(config_dir, port, transport):
     os.makedirs(config_dir, exist_ok=True)
     with open(os.path.join(config_dir, "config"), "w", encoding="utf-8") as config:
         config.write(
             "[reticulum]\n"
-            "  enable_transport = No\n"
+            f"  enable_transport = {'Yes' if transport else 'No'}\n"
             "  share_instance = No\n"
             "  panic_on_interface_error = No\n"
             "\n"
@@ -198,8 +208,12 @@ def handle(command, inbound):
 
 
 def main():
-    config_dir, port, app, aspects = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
-    write_config(config_dir, port)
+    args = sys.argv[1:]
+    transport = bool(args) and args[0] == "--transport"
+    if transport:
+        args = args[1:]
+    config_dir, port, app, aspects = args[0], args[1], args[2], args[3:]
+    write_config(config_dir, port, transport)
     RNS.Reticulum(configdir=config_dir, logdest=RNS.LOG_FILE)
     identity = RNS.Identity()
     inbound = RNS.Destination(identity, RNS.Destination.IN, RNS.Destination.SINGLE, app, *aspects)

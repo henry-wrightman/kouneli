@@ -1,7 +1,7 @@
 //! Announces (spec §8): destination binding first, then the signature. Only a
 //! successful verify produces a `VerifiedAnnounce`, the type routing takes
-//! (the wire half of invariant ROUTE-1). The field layout is ADR 0004's
-//! inferred one, still to be observed.
+//! (the wire half of invariant ROUTE-1), and where the emission time sits
+//! (ROUTE-2). The interop rig confirmed the field layout (ADR 0004).
 
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
@@ -9,8 +9,9 @@
 use ami_crypto::{Ed25519Secret, X25519Secret, truncated_hash};
 use ami_types::{Aspect, Destination, IdentityHash, limits::MTU};
 use ami_wire::{
-    ANNOUNCE_MIN_LEN, Announce, AnnounceError, DestinationType, Flags, IdentityKeys, NameHash,
-    Packet, PacketType, Propagation, RATCHET_LEN, destination_hash, sign_announce,
+    ANNOUNCE_MIN_LEN, Announce, AnnounceError, DestinationType, EMISSION_TIME_MAX, Flags,
+    IdentityKeys, NameHash, Packet, PacketType, Propagation, RATCHET_LEN, destination_hash,
+    emission_time, random_hash_at, sign_announce,
 };
 
 const RANDOM: [u8; 10] = [9; 10];
@@ -371,4 +372,25 @@ fn a_relay_stops_when_the_hop_count_cant_grow() {
     packet.hops = u8::MAX;
     let bytes = packet.encode(MTU).unwrap();
     assert!(verify(&bytes).unwrap().relay([1; 16]).is_none());
+}
+
+#[test]
+fn route_2_the_emission_time_is_the_last_five_bytes_of_the_random_part() {
+    // A random part the pinned reference sent at Unix time 1,794,928,956
+    // (ADR 0004).
+    let captured = [0x2e, 0xac, 0x73, 0xa0, 0x02, 0x00, 0x6a, 0xfc, 0x71, 0x3c];
+    assert_eq!(emission_time(&captured), 1_794_928_956);
+    let made = random_hash_at([0x2e, 0xac, 0x73, 0xa0, 0x02], 1_794_928_956).unwrap();
+    assert_eq!(made, captured);
+    // Signed in, and read back from a verified announce.
+    let signed = sign_announce(&keys(), &name(), &made, None, b"").unwrap();
+    let bytes = signed.packet().encode(MTU).unwrap();
+    let packet = Packet::parse(&bytes, MTU).unwrap();
+    let announce = Announce::parse(&packet).unwrap().verify().unwrap();
+    assert_eq!(announce.emission_time(), 1_794_928_956);
+    // Five bytes hold up to 2^40 - 1 and no more.
+    assert_eq!(EMISSION_TIME_MAX, (1 << 40) - 1);
+    let last = random_hash_at([0; 5], EMISSION_TIME_MAX).unwrap();
+    assert_eq!(emission_time(&last), EMISSION_TIME_MAX);
+    assert_eq!(random_hash_at([0; 5], EMISSION_TIME_MAX + 1), None);
 }

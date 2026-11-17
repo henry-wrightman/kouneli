@@ -65,6 +65,13 @@ impl NodeWatch {
         self.shared.frames_dropped.load(Ordering::Relaxed)
     }
 
+    /// Writes of the emission-time file that failed (D58). While one is
+    /// failing, the node sends nothing.
+    #[must_use]
+    pub fn emission_writes_failed(&self) -> u64 {
+        crate::emission::writes_failed(&self.shared.emission)
+    }
+
     /// Whether the node has stopped, by shutdown, by being dropped, or
     /// because its driver ended.
     #[must_use]

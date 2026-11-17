@@ -136,6 +136,18 @@ tests = [
 ]
 
 [[invariant]]
+id = "ROUTE-2"
+text = "A node's announces for a destination carry strictly increasing emission times, across restarts too, and an announce whose emission time is not later than that of its destination's current path never replaces the path."
+tests = [
+    "ami-wire::announce::route_2_the_emission_time_is_the_last_five_bytes_of_the_random_part",
+    "ami-node::announce_times::route_2_each_announce_is_later_than_the_last_even_after_a_restart",
+    "ami-node::announce_times::route_2_a_clock_behind_the_stored_time_still_counts_on",
+    "ami-route::paths::route_2_an_announce_no_later_than_the_current_path_never_replaces_it",
+    "ami-runner::emission::route_2_a_running_node_stores_each_new_time_and_a_restart_reads_it",
+    "ami-runner::emission::route_2_a_clock_behind_the_file_counts_on_from_it",
+]
+
+[[invariant]]
 id = "PRIO-1"
 text = "Under load, higher priority classes are never starved by lower ones."
 tests = [
@@ -168,8 +180,9 @@ tests = [
 id = "COMPAT-1"
 text = "In compatibility mode, Ami interoperates with the pinned reference Reticulum version for announces, links and single-packet delivery."
 # The interop tests run by hand or nightly (`just interop`), over TCP and
-# UDP unicast on 127.0.0.1. Not covered: UDP broadcast, relays, and
-# answering the reference's keepalives (decision register D49, D51).
+# UDP unicast on 127.0.0.1, and with the reference as a transport node
+# between two `amid`s. Not covered: UDP broadcast, `amid` relaying for the
+# reference, and answering its keepalives (decision register D49, D51).
 tests = [
     "amid::interop::compat_1_the_reference_takes_amis_announce",
     "amid::interop::compat_1_ami_takes_the_references_announce_and_its_single_packet_opens_there",
@@ -189,4 +202,7 @@ tests = [
     "amid::interop_udp::compat_1_over_udp_links_open_and_carry_messages_both_ways",
     "amid::interop_udp::compat_1_over_udp_delivery_proofs_cross_both_ways",
     "amid::interop_udp::compat_1_over_udp_the_reference_answers_amis_path_request",
+    "amid::interop_transport::compat_1_a_reference_transport_node_relays_between_two_amids",
+    "amid::interop_transport::compat_1_a_reference_transport_node_answers_amis_path_request_for_another",
+    "amid::interop_transport::compat_1_the_reference_takes_each_fresh_announce_from_a_restarted_amid",
 ]

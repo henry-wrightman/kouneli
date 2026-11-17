@@ -146,6 +146,8 @@ fn a_path_back_through_this_node_is_not_followed() {
     // A copy of the far end's announce claiming to come through the relay
     // itself, over fewer hops, moves the relay's path onto itself.
     let (mut b, _) = node(3, false);
+    // Made later than the one the relay holds, so it isn't stale (§8).
+    b.set_unix_time(NOW, 10);
     b.register(&aspect(), NOW);
     let announce = take(&mut b, BACK, NOW).remove(0);
     let mut packet = parse(&announce);

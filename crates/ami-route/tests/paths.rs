@@ -20,7 +20,13 @@ fn name() -> NameHash {
 /// Wire bytes of a signed announce for `keys`, as received after `hops` hops,
 /// relayed by `via` if given.
 fn announce_bytes(keys: &IdentityKeys, random: u8, hops: u8, via: Option<u8>) -> Vec<u8> {
-    let signed = sign_announce(keys, &name(), &[random; 10], None, b"").unwrap();
+    announce_with(keys, [random; 10], hops, via)
+}
+
+/// As [`announce_bytes`], with this random hash, whose last 5 bytes are the
+/// emission time.
+fn announce_with(keys: &IdentityKeys, random: [u8; 10], hops: u8, via: Option<u8>) -> Vec<u8> {
+    let signed = sign_announce(keys, &name(), &random, None, b"").unwrap();
     let mut packet = signed.packet();
     packet.hops = hops;
     if let Some(id) = via {
@@ -207,6 +213,59 @@ fn a_new_announce_at_equal_hops_refreshes_the_path() {
         path.expires(),
         Millis(HOUR + RouterConfig::default().path_expiry.0)
     );
+}
+
+#[test]
+fn route_2_an_announce_no_later_than_the_current_path_never_replaces_it() {
+    let keys = IdentityKeys::generate().unwrap();
+    let mut router = router();
+    let expiry = RouterConfig::default().path_expiry.0;
+    let current = announce_bytes(&keys, 5, 3, Some(1));
+    router.on_announce(&verified(&current), IFACE, Millis(0));
+    let same_time = announce_with(&keys, [7, 7, 7, 7, 7, 5, 5, 5, 5, 5], 1, Some(2));
+    let earlier = announce_bytes(&keys, 4, 1, Some(2));
+    let earlier_still = announce_bytes(&keys, 3, 1, Some(2));
+    // Fewer hops don't help, nor does the path having expired.
+    for (bytes, now) in [
+        (&same_time, Millis(1)),
+        (&earlier, Millis(1)),
+        (&earlier_still, Millis(expiry)),
+    ] {
+        assert_eq!(
+            router.on_announce(&verified(bytes), IFACE, now),
+            AnnounceOutcome::Stale
+        );
+    }
+    let destination = verified(&current).destination();
+    let path = router.path(&destination, Millis(1)).unwrap();
+    assert_eq!((path.hops(), path.next_hop()), (3, Some([1; 16])));
+    // A later one replaces it as usual.
+    let later = announce_bytes(&keys, 6, 3, Some(3));
+    assert_eq!(
+        router.on_announce(&verified(&later), IFACE, Millis(2)),
+        AnnounceOutcome::Replaced
+    );
+}
+
+#[test]
+fn route_2_an_older_announce_already_seen_never_moves_the_path() {
+    let keys = IdentityKeys::generate().unwrap();
+    let mut router = router();
+    let older = announce_bytes(&keys, 4, 3, Some(1));
+    let current = announce_bytes(&keys, 5, 3, Some(2));
+    router.on_announce(&verified(&older), IFACE, Millis(0));
+    router.on_announce(&verified(&current), IFACE, Millis(1));
+    // A retried or replayed copy of the older one, over fewer hops through
+    // anyone, is a duplicate: only the current announce's copies shorten.
+    let replayed = announce_bytes(&keys, 4, 0, Some(9));
+    assert_eq!(
+        router.on_announce(&verified(&replayed), IFACE, Millis(2)),
+        AnnounceOutcome::Duplicate
+    );
+    let path = router
+        .path(&verified(&current).destination(), Millis(2))
+        .unwrap();
+    assert_eq!((path.hops(), path.next_hop()), (3, Some([2; 16])));
 }
 
 #[test]

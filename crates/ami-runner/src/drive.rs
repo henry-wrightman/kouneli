@@ -15,8 +15,8 @@ use ami_node::{Engine, Millis};
 use tokio::sync::{Notify, mpsc};
 use tokio::time::{Instant, sleep_until};
 
-use crate::clock;
 use crate::node::{Backend, Shared};
+use crate::{clock, emission};
 
 /// How soon to look again when frames wait for a full interface.
 const RETRY: Duration = Duration::from_millis(5);
@@ -72,11 +72,21 @@ fn prepare(
     now: Millis,
 ) -> Instant {
     let mut engine = network.backend().engine();
+    if let Some(unix) = clock::unix_now() {
+        engine.set_unix_time(now, unix);
+    }
     if now >= engine.next_wake() {
         engine.tick(now);
     }
+    // Before any frame leaves: they wait for a new emission time (D58).
+    emission::store_due(&shared.emission, &mut engine);
     flush(&mut engine, interfaces, shared, now);
     let at = Instant::from_std(clock::instant(engine.next_wake()));
+    if engine.emission_to_store().is_some() {
+        // A write failed and frames wait: try again in a second (D58).
+        let soon = Instant::now();
+        return at.min(soon.checked_add(emission::RETRY_AFTER).unwrap_or(soon));
+    }
     // A relay held for a full interface isn't in `next_wake` (D40).
     if engine.queued() == 0 && !engine.relays_held() {
         return at;
@@ -228,6 +238,18 @@ mod tests {
             .backend()
             .engine()
             .register(&Aspect::new("kizuna.zone").unwrap(), now);
+    }
+
+    #[test]
+    fn frames_held_for_an_unstored_time_wake_the_driver_a_second_later() {
+        let (network, shared) = (network(), Shared::default());
+        open(&network, InterfaceId::new(1), Millis(0));
+        network.backend().engine().keep_emission_times(0);
+        register(&network, Millis(0));
+        let before = Instant::now();
+        let at = prepare(&network, &[], &shared, Millis(0));
+        assert!(at >= before + Duration::from_millis(900));
+        assert!(at <= Instant::now() + Duration::from_secs(1));
     }
 
     #[test]

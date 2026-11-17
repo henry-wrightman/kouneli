@@ -33,6 +33,10 @@ pub enum AnnounceOutcome {
     Duplicate,
     /// A valid announce over a longer path than the current one, which stays.
     Kept,
+    /// A valid announce made no later than the current path's (spec §8,
+    /// invariant ROUTE-2): the path stays, whatever the hops, even if it has
+    /// expired but not yet been removed.
+    Stale,
     /// A valid announce that would have changed routing state, refused
     /// because its identity or interface is over its rate (spec §13).
     /// Nothing was recorded, so a later copy is not treated as a replay.
@@ -77,9 +81,9 @@ impl Router {
     /// A replay (an announce already seen, or the current path's own) never
     /// refreshes a path's expiry or brings back an expired or removed path;
     /// a replayed copy over fewer hops only moves the route. A new announce
-    /// replaces the path when it has no more hops, or when the current path
-    /// has expired. Which of two different announces is *older* (spec §8)
-    /// waits for the interop rig to observe the random hash's layout.
+    /// made no later than the current path's never replaces it (spec §8).
+    /// A later one replaces the path when it has no more hops, or when the
+    /// current path has expired.
     pub fn on_announce(
         &mut self,
         announce: &VerifiedAnnounce<'_>,

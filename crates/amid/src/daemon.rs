@@ -9,6 +9,7 @@ use std::net::SocketAddr;
 use ami_core::{InboundConfig, Network};
 use ami_iface::{TcpConfig, open_udp};
 use ami_node::NodeError;
+use ami_runner::emission::{EmissionError, EmissionStore};
 use ami_runner::keys::{KeysError, load_or_create};
 use ami_runner::{Node, NodeOptions};
 
@@ -20,6 +21,8 @@ use crate::cli::RunConfig;
 pub enum RunError {
     /// The keys file couldn't be loaded or created.
     Keys(KeysError),
+    /// The emission-time file couldn't be read (D58).
+    Emission(EmissionError),
     /// The node couldn't start.
     Node(NodeError),
     /// An interface couldn't be opened at this address.
@@ -35,6 +38,7 @@ impl fmt::Display for RunError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Keys(error) => write!(f, "keys file: {error:?}"),
+            Self::Emission(error) => write!(f, "emission-time file: {error:?}"),
             Self::Node(error) => write!(f, "node: {error:?}"),
             Self::Interface(addr, error) => write!(f, "{addr}: {error}"),
             Self::Stopped(addr) => write!(f, "{addr}: the node stopped"),
@@ -65,7 +69,9 @@ pub async fn start(config: &RunConfig) -> Result<Node, RunError> {
     let options = NodeOptions::default()
         .transport(config.transport)
         .prove_deliveries(config.prove_deliveries);
-    let node = Node::start_with(keys, InboundConfig::default(), options).map_err(RunError::Node)?;
+    let store = EmissionStore::open(&config.data).map_err(RunError::Emission)?;
+    let node = Node::start_with_store(keys, InboundConfig::default(), options, store)
+        .map_err(RunError::Node)?;
     if config.transport {
         log("relaying and forwarding for other nodes");
     }
@@ -128,6 +134,7 @@ mod tests {
 
     use super::{RunError, add};
     use ami_runner::Node;
+    use ami_runner::emission::EmissionError;
     use ami_runner::keys::KeysError;
 
     #[test]
@@ -155,6 +162,10 @@ mod tests {
             (
                 RunError::Keys(KeysError::DirectoryExposed),
                 "keys file: DirectoryExposed",
+            ),
+            (
+                RunError::Emission(EmissionError::Malformed),
+                "emission-time file: Malformed",
             ),
             (RunError::Node(ami_node::NodeError::Config), "node: Config"),
             (
