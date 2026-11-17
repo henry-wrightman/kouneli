@@ -867,6 +867,19 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Tell applications.** As in D47.
 - **Revisit when:** the reference changes its proof form, or an application needs proofs it can show a third party (they then need the hash and the packet; see the deferred §12 proposal).
 
+### D53. Radio limits in `ami-iface`
+
+- **Choice:**
+  - **One implementation.** LoRa time on air and the duty-cycle limiter move from `ami-sim` to `ami-iface::radio`, which does no I/O. The RNode driver and the simulator share them (spec §2). `ami-sim` keeps its own types (`Ppm`, `SimInstant`) as thin adapters, so its RADIO-1 tests are unchanged. The limiter measures time as an offset from any fixed start, so a driver's monotonic clock fits as well as simulated time.
+  - **Regions.** A channel (its centre frequency and bandwidth) and a region give the rules: an airtime limit, if any, and whether encryption is allowed. The whole channel must lie inside the region's band, or it is refused. There's no "no region" setting, so a radio can't open without rules.
+    - **EU 863–870 MHz:** 1% an hour in 868.0–868.6 MHz, 10% in 869.4–869.65 MHz, and 0.1% anywhere else, including a channel that crosses a sub-band's edge. Spec §7 says "1% or 0.1%" for most sub-bands, so the stricter value applies outside the two it names. *Verify*
+    - **US 902–928 MHz:** no limit at 500 kHz (digital modulation), and 400 ms in 20 s otherwise. An RNode stays on one channel, so the per-channel dwell limit applies to all of its airtime. A frame longer than 400 ms is never sent. Whether a non-hopping channel narrower than 500 kHz is allowed at all is for the regulations check (§7 *verify*), not this code.
+    - **Amateur:** no airtime limit, which is the licence holder's to keep, and no encryption (CRYPTO-1).
+  - **Not covered yet:** transmit power limits (such as §7's 500 mW at 869.4–869.65 MHz), and enforcement. Both come with the RNode driver, which applies the limit to every frame it sends and refuses encrypted packets on an amateur channel.
+- **What it doesn't do:**
+  - **Other bands.** EU 433 MHz, other countries' bands and frequency hopping aren't in spec §7, so they're refused.
+- **Revisit when:** the regulations check (Left to the human) corrects a value, or a deployment needs a region spec §7 doesn't list.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

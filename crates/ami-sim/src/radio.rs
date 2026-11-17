@@ -20,7 +20,7 @@ use crate::clock::{ClockError, SimInstant};
 use crate::config::{ConfigError, MAX_LINK_CAPACITY};
 use crate::duty::{DutyCycleLimit, DutyCycleLimiter};
 use crate::link::SendError;
-use crate::lora::{LoraParams, MAX_LORA_PAYLOAD};
+use ami_iface::radio::{LoraParams, MAX_LORA_PAYLOAD};
 use core::time::Duration;
 use std::collections::VecDeque;
 
