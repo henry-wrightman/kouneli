@@ -200,11 +200,16 @@ impl Engine {
             .is_ok_and(|bytes| self.outbound.push(class, (interface, bytes)))
     }
 
-    /// Queues what the links produced, frames in the `control` class (D31),
-    /// and delivers their messages.
+    /// Queues what the links produced, and delivers their messages. A retry
+    /// goes in the highest class of the messages waiting on it; handshake,
+    /// acknowledgement, keepalive and close packets in `control` (D31, D60).
     pub(super) fn apply(&mut self, produced: Produced) {
         for (interface, packet) in produced.frames {
-            self.queue_link(Priority::Control, interface, &packet);
+            let class = packet
+                .tag()
+                .and_then(|rank| Priority::ALL.get(usize::from(rank)).copied())
+                .unwrap_or(Priority::Control);
+            self.queue_link(class, interface, &packet);
         }
         for (destination, class, payload) in produced.deliveries {
             self.inboxes.deliver(&destination, None, class, &payload);

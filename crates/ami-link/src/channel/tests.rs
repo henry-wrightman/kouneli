@@ -121,16 +121,16 @@ fn another_message_type_or_a_bad_envelope_is_refused() {
 fn res_1_the_send_window_spans_sequence_numbers_not_a_count() {
     let mut channel = initiator();
     for _ in 0..CHANNEL_WINDOW {
-        channel.send(&key(), id(), b"m", 0).unwrap();
+        channel.send(&key(), id(), b"m", None, 0).unwrap();
     }
     // Every message but the oldest is acknowledged.
     channel.outstanding.retain(|o| o.sequence == 0);
     assert_eq!(
-        channel.send(&key(), id(), b"m", 0).err(),
+        channel.send(&key(), id(), b"m", None, 0).err(),
         Some(LinkError::WindowFull)
     );
     channel.outstanding.clear();
-    assert!(channel.send(&key(), id(), b"m", 0).is_ok());
+    assert!(channel.send(&key(), id(), b"m", None, 0).is_ok());
 }
 
 #[test]
@@ -139,9 +139,9 @@ fn the_last_sequence_number_is_used_and_then_the_link_is_spent() {
         next_send: u32::from(u16::MAX),
         ..initiator()
     };
-    assert!(channel.send(&key(), id(), b"last", 0).is_ok());
+    assert!(channel.send(&key(), id(), b"last", None, 0).is_ok());
     assert_eq!(
-        channel.send(&key(), id(), b"one more", 0).err(),
+        channel.send(&key(), id(), b"one more", None, 0).err(),
         Some(LinkError::Exhausted)
     );
     assert_eq!(channel.outstanding(), 1);
@@ -170,6 +170,7 @@ fn outstanding(sequence: u32, tries: u8) -> Outstanding {
         first_sent_us: 0,
         last_sent_us: 0,
         tries,
+        tag: None,
     }
 }
 

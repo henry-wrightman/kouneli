@@ -69,6 +69,7 @@ pub struct LinkPacket {
     destination: Destination,
     context: u8,
     payload: Vec<u8>,
+    tag: Option<u8>,
 }
 
 impl LinkPacket {
@@ -85,7 +86,25 @@ impl LinkPacket {
             destination,
             context,
             payload,
+            tag: None,
         }
+    }
+
+    /// This packet, tagged `tag` (decision register D60).
+    pub(crate) const fn tagged(mut self, tag: Option<u8>) -> Self {
+        self.tag = tag;
+        self
+    }
+
+    /// The tag the table's classifier read from the message this packet
+    /// carries, or for a retry the highest tag of the messages that may wait
+    /// on it at the receiver, acknowledged or not (D60), so the node can
+    /// queue it in that class. `None` for handshake,
+    /// acknowledgement, keepalive and close packets, and from a table with
+    /// no classifier.
+    #[must_use]
+    pub const fn tag(&self) -> Option<u8> {
+        self.tag
     }
 
     /// The packet, borrowing its payload.

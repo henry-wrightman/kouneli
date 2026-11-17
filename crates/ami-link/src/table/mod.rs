@@ -54,11 +54,22 @@ pub enum CloseReason {
     Failed,
 }
 
+/// Reads the tag of a link message (D60): the node's class for it, which
+/// the message and its retries carry. A lower tag is a higher class, and an
+/// untagged message counts as the highest when a retry's tag is chosen.
+pub type Classifier = fn(&[u8]) -> Option<u8>;
+
+/// The classifier of a table given none: nothing is tagged.
+pub(crate) const fn untagged(_message: &[u8]) -> Option<u8> {
+    None
+}
+
 /// Every link a node has, open or opening.
 #[derive(Debug)]
 pub struct LinkTable {
     entries: BTreeMap<LinkId, Entry>,
     capacity: usize,
+    classify: Classifier,
 }
 
 #[derive(Debug)]
@@ -93,7 +104,16 @@ impl LinkTable {
         Self {
             entries: BTreeMap::new(),
             capacity: capacity.min(LINK_TABLE_MAX),
+            classify: untagged,
         }
+    }
+
+    /// This table, tagging each link's messages and their retries with what
+    /// `classify` reads from the messages (D60).
+    #[must_use]
+    pub fn with_classifier(mut self, classify: Classifier) -> Self {
+        self.classify = classify;
+        self
     }
 
     /// The most links the table holds.
@@ -187,7 +207,8 @@ impl LinkTable {
             .ok_or(LinkError::Malformed);
         }
         self.check_room(true)?;
-        let (link, proof) = respond(keys, destination, request, now_us)?;
+        let (mut link, proof) = respond(keys, destination, request, now_us)?;
+        link.set_classifier(self.classify);
         let open = Open::new(link, now_us, now_us, Some(proof.clone()));
         self.entries.insert(id, Entry::Open(Box::new(open)));
         Ok(Output::sending(proof))
@@ -209,7 +230,8 @@ impl LinkTable {
                 pending,
                 started_us,
             } => {
-                let (link, rtt) = pending.accept_proof(packet, now_us)?;
+                let (mut link, rtt) = pending.accept_proof(packet, now_us)?;
+                link.set_classifier(self.classify);
                 let open = Open::new(link, *started_us, now_us, None);
                 *entry = Entry::Open(Box::new(open));
                 Ok(Output {

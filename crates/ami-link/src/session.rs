@@ -21,6 +21,7 @@ use crate::channel::{CONTEXT_CHANNEL, Channel, Role, seal_packet};
 use crate::control::Keepalives;
 use crate::packet::{CONTEXT_LINK_RTT, CONTEXT_NONE, LinkPacket, is_addressed};
 use crate::shape::is_token_shape;
+use crate::table::{Classifier, untagged};
 use crate::{DeliveryProof, LinkError, LinkId};
 
 /// One end of a link.
@@ -33,6 +34,8 @@ pub struct Link {
     rtt_mac: Option<[u8; SHA256_LEN]>,
     channel: Channel,
     pub(crate) keepalives: Keepalives,
+    /// Reads a message's tag (D60).
+    classify: Classifier,
 }
 
 /// A link's keys: the token key both ends share, this end's signing key for
@@ -86,7 +89,14 @@ impl Link {
             rtt_mac: None,
             channel: Channel::new(role),
             keepalives: Keepalives::NONE,
+            classify: untagged,
         }
+    }
+
+    /// Tags this link's messages and their retries with what `classify`
+    /// reads from each message (D60).
+    pub(crate) fn set_classifier(&mut self, classify: Classifier) {
+        self.classify = classify;
     }
 
     /// The link's ID.
@@ -149,8 +159,9 @@ impl Link {
         if !self.is_established() {
             return Err(LinkError::NotEstablished);
         }
+        let tag = (self.classify)(message);
         self.channel
-            .send(&self.keys.token, self.id, message, now_us)
+            .send(&self.keys.token, self.id, message, tag, now_us)
     }
 
     /// Opens a message packet received at `now_us`. Its type, address and
@@ -180,6 +191,8 @@ impl Link {
         }
         let duplicate = delivered.is_none();
         let messages = delivered.unwrap_or_default();
+        // Untagged: an acknowledgement keeps the peer's link alive whatever
+        // this node is busy sending (D60).
         let proof = DeliveryProof::signed_with(&self.keys.signing, packet);
         let proof = LinkPacket::new(
             PacketType::Proof,

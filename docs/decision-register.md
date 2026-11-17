@@ -451,7 +451,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Fallback.** A send on a link that can't take it (its window full, its sequence numbers used up, or not yet open) goes as a single packet instead.
   - **Which way messages flow.** The responder delivers link messages to the stream of the destination the link was opened to. The initiator delivers nothing from a link: a reply goes the replier's own way, by its own single packet or link, so the initiator has no stream to name.
   - **Neighbours only** (lifted by D42, which lets links cross relays). A link starts only to a destination one hop away, until the node forwards for others; further destinations get single packets. A link whose destination's path moves to another interface or beyond a hop is closed at the next send, and a new one starts. So is a link that has used up its sequence numbers (D24). A request that finds no room in the queue is abandoned, so it doesn't block another until the handshake times out.
-  - **Interfaces.** A link's packets go out on the interface its path used (initiator) or its request arrived on (responder). Requests and packets for links the node holds count against the interface's inbound budget (D30) before any key work; packets for links it lacks are dropped without counting. A message goes in its own class. Handshake, acknowledgement and keepalive packets, and retries, queue in the `control` class, as the link table doesn't say which class a retry carries. A peer can make this node send acknowledgements in `control` at up to the inbound budget, and a replayed link packet spends budget before the link finds it a duplicate; both are bounded by the budget, like junk single packets, until reserved capacity per class (D9) arrives. A request repeated on another interface keeps the first interface, so a replay can't move a link.
+  - **Interfaces.** A link's packets go out on the interface its path used (initiator) or its request arrived on (responder). Requests and packets for links the node holds count against the interface's inbound budget (D30) before any key work; packets for links it lacks are dropped without counting. A message goes in its own class. Handshake, acknowledgement and keepalive packets, and retries, queue in the `control` class, as the link table doesn't say which class a retry carries. *Changed by D60: a retry now goes in the highest class of the messages waiting on it. Acknowledgements stay in `control`.* A peer can make this node send acknowledgements in `control` at up to the inbound budget, and a replayed link packet spends budget before the link finds it a duplicate; both are bounded by the budget, like junk single packets, until reserved capacity per class (D9) arrives. A request repeated on another interface keeps the first interface, so a replay can't move a link.
   - **Link quality.** `link_quality` reports the smoothed round-trip time of an open link the node started to that peer's identity (D14). Loss isn't counted yet, and reads as 0 until it is. Once the link closes idle (D43) the peer reads `None`.
   - **Losses.** Messages a link hasn't had acknowledged when it closes are lost, though `send` accepted them; applications that need certainty confirm end to end, as Kizuna does.
   - **Timers.** A send or a received packet can bring `next_wake` earlier, so a driver reads it again after each.
@@ -1006,6 +1006,31 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Protect opens.** Anyone can fill the anonymous flow with single packets, so link requests to this node, and proofs of its packets, can be refused during such a flood. Before, the same flood took the whole interface.
   - **Serve a flow at once after a quiet spell.** A link quiet for a second claims nothing, so in its first second back it gets only unclaimed capacity. Its retry gets its share a second later.
 - **Revisit when:** Kizuna's measurements (its PR 17d-3) show consensus refused on a busy link, or radios need shares weighted by airtime.
+
+### D60. Link retries in the class of the messages waiting on them
+
+- **Why:** Kizuna's state sync (item 2 of its 17d requests) found that a link's retries went in `control`, ahead of `consensus` (D31). A burst of bulk or sync messages on a lossy link could then send its retries ahead of the node's consensus. D31 put them there because the link table didn't know which class a retry carries.
+- **What reviews ruled out.** The first version also sent acknowledgements, and each retry, in its own message's class. Running it showed two failures:
+  - **A starved bulk retry held up the payments behind it on the same link,** which the receiver delivers in order. The link then ran out of tries and closed, losing them.
+  - **A bulk message's acknowledgement waited behind the receiver's own payments,** so the sender's link failed.
+
+  A second version counted only the later messages still outstanding. A payment acknowledged ahead of the gap then dropped out of the count, and the first failure came back.
+- **Choice:**
+  - **`ami-link` tags packets.** A `LinkTable` may be given a classifier, a function that reads a tag from a message's bytes; `ami-link` still knows nothing of classes.
+    - A message packet carries its message's tag.
+    - A retry carries the highest tag, the lowest rank, of its message and every message sent after it, whether still outstanding or already acknowledged. The receiver delivers in order and acknowledges a message that arrives ahead of a gap, so the sender can't tell whether it is held; it assumes so. An untagged message counts as the highest, as the node queues it in `control`.
+    - Handshake, RTT, acknowledgement, keepalive and close packets carry none, and neither does anything from a table with no classifier.
+  - **`ami-node`'s classifier** reads an application message's class byte (D29), and gives `bulk` to anything else.
+  - **Queueing.** The engine queues each link packet in the class its tag names, and untagged ones in `control`.
+  - **So:**
+    - a retry of a bulk or sync message stays in its class, behind consensus, unless something higher waits on it;
+    - acknowledgements stay in `control`, so a link stays alive whatever this node is busy sending.
+  - **Acknowledgements** are one per message packet received. That is already bounded by the receiver's inbound budget (D59), and they count against the budget of the node that receives them, the message's sender, in the link's flow.
+  - **Retries stay capped as before:** at most 5 transmissions of a message (`MAX_TRIES`), waiting 2.5 round trips, doubling each time, between 0.5 and 60 seconds; then the link closes as unacknowledged. The window stays at 8 messages each way (`CHANNEL_WINDOW`).
+- **What it doesn't do:**
+  - **Count only tries that leave.** A retry counts when it is queued. If this node's own higher classes keep a lower-class retry from leaving, the link can run out of tries and close, losing its outstanding messages. Its first sends already wait the same way under strict priority (D9).
+  - **Separate one link's classes on the receiving end.** They share the link's flow (D59).
+- **Revisit when:** Kizuna's measurements show links closing under its own load, which would call for counting a try only once it leaves; or transfers (D32) need their own class.
 
 ## Deferred past the MVP
 

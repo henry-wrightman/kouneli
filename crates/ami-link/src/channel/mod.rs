@@ -77,6 +77,10 @@ struct Outstanding {
     first_sent_us: u64,
     last_sent_us: u64,
     tries: u8,
+    /// The highest tag of this message and of every later one acknowledged
+    /// while this one was outstanding, which the receiver may be holding
+    /// for it (D60).
+    tag: Option<u8>,
 }
 
 impl Channel {
@@ -99,6 +103,7 @@ impl Channel {
         key: &TokenKey,
         id: LinkId,
         message: &[u8],
+        tag: Option<u8>,
         now_us: u64,
     ) -> Result<LinkPacket, LinkError> {
         if message.len() > CHANNEL_MDU {
@@ -117,7 +122,7 @@ impl Channel {
             message,
         }
         .encode()?;
-        let packet = seal_packet(key, id, CONTEXT_CHANNEL, &envelope)?;
+        let packet = seal_packet(key, id, CONTEXT_CHANNEL, &envelope)?.tagged(tag);
         self.outstanding.push(Outstanding {
             sequence: self.next_send,
             envelope,
@@ -125,6 +130,7 @@ impl Channel {
             first_sent_us: now_us,
             last_sent_us: now_us,
             tries: 1,
+            tag,
         });
         self.next_send = self.next_send.saturating_add(1);
         Ok(packet)
@@ -181,11 +187,22 @@ impl Channel {
             .ok_or(LinkError::Malformed)?;
         proof.verify_key(peer, &hash)?;
         let acked = self.outstanding.swap_remove(index);
+        // The receiver may hold it until the earlier ones arrive, so their
+        // retries take its class (D60).
+        for earlier in &mut self.outstanding {
+            if earlier.sequence < acked.sequence {
+                earlier.tag = higher(earlier.tag, acked.tag);
+            }
+        }
         Ok((acked.tries == 1).then(|| now_us.saturating_sub(acked.first_sent_us)))
     }
 
     /// Seals again every message whose wait has passed. Nothing is recorded
     /// unless every one of them seals, so an error loses no retry.
+    ///
+    /// A retry carries the highest tag, the lowest rank, of its message and
+    /// every message sent after it, outstanding or already acknowledged: the
+    /// receiver delivers in order, so they all wait for it (D60).
     pub(crate) fn poll(
         &mut self,
         key: &TokenKey,
@@ -201,8 +218,13 @@ impl Channel {
             if outstanding.tries >= MAX_TRIES {
                 return Err(LinkError::Unacknowledged);
             }
+            let tag = self
+                .outstanding
+                .iter()
+                .filter(|later| later.sequence > outstanding.sequence)
+                .fold(outstanding.tag, |tag, later| higher(tag, later.tag));
             let packet = seal_packet(key, id, CONTEXT_CHANNEL, &outstanding.envelope)?;
-            sealed.push((index, packet));
+            sealed.push((index, packet.tagged(tag)));
         }
         for (index, packet) in &sealed {
             if let Some(outstanding) = self.outstanding.get_mut(*index) {
@@ -228,6 +250,16 @@ impl Outstanding {
     fn deadline(&self, rtt_us: u64) -> u64 {
         self.last_sent_us
             .saturating_add(retry_wait(rtt_us, self.tries))
+    }
+}
+
+/// The higher of two tags: the lower rank, or untagged, which a node keeps
+/// in its highest class (D60).
+const fn higher(a: Option<u8>, b: Option<u8>) -> Option<u8> {
+    match (a, b) {
+        (Some(a), Some(b)) if a <= b => Some(a),
+        (Some(_), Some(b)) => Some(b),
+        _ => None,
     }
 }
 
