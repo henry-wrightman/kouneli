@@ -7,6 +7,11 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# Opens RNodes on serial ports (D57, D67). Only `amid` turns it on, so
+# builds that don't drive radios don't link `nix` (ADR 0003).
+serial = ["ami-iface/serial"]
+
 [dependencies]
 ami-core.workspace = true
 ami-iface.workspace = true

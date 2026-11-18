@@ -9,9 +9,14 @@
 //! hardware confirms ADR 0005, a real device sends nothing. The thread stops
 //! when the interface is dropped, the session fails, the port fails, or the
 //! port hangs up; the interface then reads as closed.
+//!
+//! An [`Rnode`] keeps one airtime history and one clock for every time its
+//! port is opened (D67), so reopening the port doesn't start a fresh
+//! budget.
 
 use core::time::Duration;
 use std::io::{self, ErrorKind, Read, Write};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Instant;
 
@@ -20,6 +25,9 @@ use tokio::sync::mpsc::{self, error::TryRecvError};
 
 use super::drive::{READ_LEN, retried};
 use super::{ConfigError, Event, Output, RnodeConfig, Session, TransmitGate, encode_packet};
+use crate::driver::Uplink;
+use crate::radio::LoraParams;
+use crate::{Interface, InterfaceKind};
 
 /// A read that returns nothing sooner than this didn't wait: the port's
 /// reads must wait for bytes, as `open_port`'s do for 100 ms.
@@ -28,12 +36,11 @@ const QUICK_READ: Duration = Duration::from_millis(5);
 /// Quick, empty reads in a row that mean the port has hung up, such as a
 /// USB device unplugged, whose reads return nothing at once (D57).
 const HANGUP_READS: u32 = 50;
-use crate::driver::Uplink;
-use crate::{Interface, InterfaceKind};
 
 /// Starts an RNode on `port`, which must be open and whose reads must time
 /// out (as `open_port`'s do, with the `serial` feature), configured as
-/// `config` says.
+/// `config` says. Its airtime history lasts only as long as this interface;
+/// an [`Rnode`] keeps one across reopening the port.
 ///
 /// # Errors
 ///
@@ -44,40 +51,106 @@ pub fn start<P>(id: InterfaceId, port: P, config: RnodeConfig) -> io::Result<Int
 where
     P: Read + Write + Send + 'static,
 {
-    let invalid = |error: ConfigError| io::Error::new(ErrorKind::InvalidInput, error);
-    let session = Session::new(config).map_err(invalid)?;
-    let gate = TransmitGate::new(&config).map_err(invalid)?;
-    let (mut interface, uplink, outgoing) = Interface::new(id, InterfaceKind::Rnode, None);
-    if !session.rules().encryption {
-        interface.refuse_encryption();
+    Rnode::new(config).map_err(invalid)?.start(id, port)
+}
+
+fn invalid(error: ConfigError) -> io::Error {
+    io::Error::new(ErrorKind::InvalidInput, error)
+}
+
+/// One RNode: its configuration, and the airtime history and clock it keeps
+/// for every time its port is opened (D67). Clones share them.
+#[derive(Clone, Debug)]
+pub struct Rnode {
+    config: RnodeConfig,
+    gate: Arc<Mutex<TransmitGate>>,
+    epoch: Instant,
+}
+
+impl Rnode {
+    /// An RNode configured as `config` says, with no airtime used yet.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError`] if the region refuses the channel or the transmit
+    /// power, or the device can't be set to the frequency.
+    pub fn new(config: RnodeConfig) -> Result<Self, ConfigError> {
+        Session::new(config)?;
+        let gate = TransmitGate::new(&config)?;
+        Ok(Self {
+            config,
+            gate: Arc::new(Mutex::new(gate)),
+            epoch: Instant::now(),
+        })
     }
-    let mut driver = Driver {
-        port,
-        session,
-        gate,
-        uplink,
-        outgoing,
-        quick_reads: 0,
-        bad_frames: 0,
-        started: Instant::now(),
-    };
-    thread::Builder::new()
-        .name("ami-rnode".into())
-        .spawn(move || driver.run())?;
-    Ok(interface)
+
+    /// Its configuration.
+    #[must_use]
+    pub const fn config(&self) -> RnodeConfig {
+        self.config
+    }
+
+    /// The raw bit rate of its LoRa settings, for the announce budget.
+    #[must_use]
+    pub fn bitrate_bps(&self) -> u64 {
+        let config = self.config;
+        LoraParams::new(
+            config.spreading_factor,
+            config.channel.bandwidth,
+            config.coding_rate,
+        )
+        .nominal_bit_rate_bps()
+    }
+
+    /// Starts it on `port`, as [`start`] does, sharing this RNode's airtime
+    /// history with every other time it was started.
+    ///
+    /// # Errors
+    ///
+    /// The error starting the thread.
+    pub fn start<P>(&self, id: InterfaceId, port: P) -> io::Result<Interface>
+    where
+        P: Read + Write + Send + 'static,
+    {
+        let session = Session::new(self.config).map_err(invalid)?;
+        let (mut interface, uplink, outgoing) = Interface::new(id, InterfaceKind::Rnode, None);
+        if !session.rules().encryption {
+            interface.refuse_encryption();
+        }
+        interface.set_bitrate_bps(self.bitrate_bps());
+        let mut driver = Driver {
+            port,
+            session,
+            gate: Arc::clone(&self.gate),
+            epoch: self.epoch,
+            uplink,
+            outgoing,
+            quick_reads: 0,
+            bad_frames: 0,
+            started: Instant::now(),
+        };
+        thread::Builder::new()
+            .name("ami-rnode".into())
+            .spawn(move || driver.run())?;
+        Ok(interface)
+    }
 }
 
 /// The driver's state, owned by its thread.
 struct Driver<P> {
     port: P,
     session: Session,
-    gate: TransmitGate,
+    /// Shared with every other start of the same RNode.
+    gate: Arc<Mutex<TransmitGate>>,
+    /// The gate's clock, which outlives this port.
+    epoch: Instant,
     uplink: Uplink,
     outgoing: mpsc::Receiver<Vec<u8>>,
     /// Quick, empty reads in a row.
     quick_reads: u32,
     /// The session's malformed frames already counted.
     bad_frames: u64,
+    /// When this port opened: the session's clock.
     started: Instant,
 }
 
@@ -155,22 +228,28 @@ impl<P: Read + Write> Driver<P> {
     /// Writes queued packets while the radio is free: each is admitted by
     /// the gate at the time it is written, so its charge starts then. A
     /// packet that can't be encoded, such as an empty one, is refused before
-    /// the gate charges anything. Returns false once the interface is gone.
+    /// the gate charges anything. Returns false once the interface is gone,
+    /// or if the shared gate was poisoned by a panic elsewhere.
     fn send(&mut self) -> io::Result<bool> {
         loop {
-            let now = self.now();
-            if now < self.gate.free_at() {
-                return Ok(true);
-            }
-            let packet = match self.outgoing.try_recv() {
-                Ok(packet) => packet,
-                Err(TryRecvError::Empty) => return Ok(true),
-                Err(TryRecvError::Disconnected) => return Ok(false),
+            let next = {
+                let Ok(mut gate) = self.gate.lock() else {
+                    return Ok(false);
+                };
+                let now = self.epoch.elapsed();
+                if now < gate.free_at() {
+                    return Ok(true);
+                }
+                let packet = match self.outgoing.try_recv() {
+                    Ok(packet) => packet,
+                    Err(TryRecvError::Empty) => return Ok(true),
+                    Err(TryRecvError::Disconnected) => return Ok(false),
+                };
+                encode_packet(&packet)
+                    .ok()
+                    .filter(|_| gate.admit(&packet, now).is_ok())
             };
-            let admitted = encode_packet(&packet)
-                .ok()
-                .filter(|_| self.gate.admit(&packet, now).is_ok());
-            match admitted {
+            match next {
                 Some(frame) => self.write(&frame)?,
                 None => self.uplink.refused_radio(),
             }

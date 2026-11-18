@@ -1,0 +1,196 @@
+//! RNodes in the runner (decision register D67): opened on the blocking
+//! pool, handed to the node with the bitrate of their LoRa settings, marked
+//! when the channel keeps encryption out (D65), and opened again after a
+//! hangup. An in-memory device answers as the ADR 0005 captures did; the
+//! radio is never turned on.
+
+// Marks this file as test code, so Clippy lets it unwrap and index.
+#![cfg(test)]
+
+mod support;
+
+use std::collections::VecDeque;
+use std::future::Future;
+use std::io::{self, Read, Write};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::thread;
+use std::time::Duration;
+
+use ami_core::InboundConfig;
+use ami_iface::radio::{Bandwidth, Channel, CodingRate, Region, SpreadingFactor};
+use ami_iface::rnode::{Rnode, RnodeConfig};
+use ami_iface::{FrameDecoder, Framing, InterfaceId};
+use ami_runner::{Node, NodeOptions};
+use tokio::time::{Instant, sleep};
+
+fn run<F: Future>(future: F) -> F::Output {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(future)
+}
+
+/// A device that answers detection and echoes every setting, or, if
+/// `hung_up`, one whose reads return nothing at once, as an unplugged one's
+/// do. Reads with nothing to give otherwise wait 20 ms.
+struct Device {
+    to_host: VecDeque<u8>,
+    decoder: FrameDecoder,
+    hung_up: bool,
+}
+
+impl Device {
+    fn new(hung_up: bool) -> Self {
+        Self {
+            to_host: VecDeque::new(),
+            decoder: FrameDecoder::with_framing(Framing::Kiss, usize::MAX),
+            hung_up,
+        }
+    }
+}
+
+impl Read for Device {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.hung_up {
+            return Ok(0);
+        }
+        if self.to_host.is_empty() {
+            thread::sleep(Duration::from_millis(20));
+            return Ok(0);
+        }
+        let len = buf.len().min(self.to_host.len());
+        for (slot, byte) in buf.iter_mut().zip(self.to_host.drain(..len)) {
+            *slot = byte;
+        }
+        Ok(len)
+    }
+}
+
+impl Write for Device {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        for frame in self.decoder.push(bytes) {
+            let answer = match frame[0] {
+                0x00 => continue,
+                0x08 => vec![0x08, 0x46],
+                _ => frame,
+            };
+            self.to_host.extend(Framing::Kiss.encode(&answer));
+        }
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn rnode(region: Region, frequency_hz: u64) -> Rnode {
+    Rnode::new(RnodeConfig {
+        region,
+        channel: Channel {
+            frequency_hz,
+            bandwidth: Bandwidth::Khz125,
+        },
+        spreading_factor: SpreadingFactor::new(7).unwrap(),
+        coding_rate: CodingRate::Cr4_5,
+        tx_power_dbm: 10,
+    })
+    .unwrap()
+}
+
+fn node() -> support::TestNode {
+    support::start_with(InboundConfig::default(), NodeOptions::default())
+}
+
+/// Waits until `check` holds, for at most `limit`.
+async fn soon(limit: Duration, check: impl Fn() -> bool) {
+    let deadline = Instant::now().checked_add(limit).unwrap();
+    while !check() {
+        assert!(Instant::now() < deadline, "not within {limit:?}");
+        sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[test]
+fn crypto_1_an_amateur_rnode_is_marked_in_the_node() {
+    run(async {
+        let node = node();
+        let amateur = rnode(Region::Amateur, 433_775_000);
+        node.open_rnode(amateur, || Ok(Device::new(false)));
+        soon(Duration::from_secs(5), || node.interfaces() == 1).await;
+        // The first interface the node opens takes the first ID.
+        let id = InterfaceId::new(1);
+        assert!(!node.inspect(|engine| engine.encryption_allowed(id)));
+    });
+}
+
+#[test]
+fn an_ism_rnode_carries_encryption() {
+    run(async {
+        let node = node();
+        node.open_rnode(rnode(Region::Eu868, 868_100_000), || Ok(Device::new(false)));
+        soon(Duration::from_secs(5), || node.interfaces() == 1).await;
+        assert!(node.inspect(|engine| engine.encryption_allowed(InterfaceId::new(1))));
+    });
+}
+
+#[test]
+fn an_rnode_is_opened_again_after_it_hangs_up() {
+    run(async {
+        let node = node();
+        let opened = Arc::new(AtomicU32::new(0));
+        let counting = Arc::clone(&opened);
+        node.open_rnode(rnode(Region::Eu868, 868_100_000), move || {
+            // The first port hangs up at once; the next one answers.
+            let first = counting.fetch_add(1, Ordering::Relaxed) == 0;
+            Ok(Device::new(first))
+        });
+        soon(Duration::from_secs(8), || {
+            opened.load(Ordering::Relaxed) >= 2 && node.interfaces() == 1
+        })
+        .await;
+    });
+}
+
+#[test]
+fn a_port_that_wont_open_is_tried_again() {
+    run(async {
+        let node = node();
+        let tries = Arc::new(AtomicU32::new(0));
+        let counting = Arc::clone(&tries);
+        node.open_rnode(rnode(Region::Eu868, 868_100_000), move || {
+            counting.fetch_add(1, Ordering::Relaxed);
+            Err::<Device, _>(io::ErrorKind::NotFound.into())
+        });
+        soon(Duration::from_secs(5), || {
+            tries.load(Ordering::Relaxed) >= 2
+        })
+        .await;
+        assert_eq!(node.interfaces(), 0);
+    });
+}
+
+#[test]
+fn opening_stops_with_the_node() {
+    run(async {
+        let tries = Arc::new(AtomicU32::new(0));
+        let counting = Arc::clone(&tries);
+        let node: support::TestNode = node();
+        let handle: &Node = &node;
+        handle.open_rnode(rnode(Region::Eu868, 868_100_000), move || {
+            counting.fetch_add(1, Ordering::Relaxed);
+            Err::<Device, _>(io::ErrorKind::NotFound.into())
+        });
+        soon(Duration::from_secs(5), || {
+            tries.load(Ordering::Relaxed) >= 1
+        })
+        .await;
+        handle.shutdown();
+        let after = tries.load(Ordering::Relaxed);
+        // Still running, it would try again after 1 s and 3 s.
+        sleep(Duration::from_millis(4_500)).await;
+        assert_eq!(tries.load(Ordering::Relaxed), after);
+    });
+}

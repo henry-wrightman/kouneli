@@ -1,0 +1,71 @@
+//! Opening RNodes (decision register D67): a task on the caller's runtime
+//! that opens the port on the blocking pool, hands the node the interface,
+//! and opens it again whenever it closes, such as after the device was
+//! unplugged, waiting as dialling does. Every opening shares the RNode's
+//! airtime history, so reopening never starts a fresh budget.
+
+use std::io::{self, Read, Write};
+use std::sync::Arc;
+
+use ami_iface::rnode::Rnode;
+use tokio::task::spawn_blocking;
+use tokio::time::{Instant, sleep};
+
+use crate::Node;
+use crate::connect::{REDIAL_MIN, Tasks, after_close, backoff, held};
+
+impl Node {
+    /// Opens `rnode` on the port `open` gives, whose reads must time out,
+    /// and hands the node its interface. Opens it again whenever it closes
+    /// or can't be opened, waiting longer each time up to a minute. Stops
+    /// with the node, though an `open` already running on the blocking pool
+    /// runs to its end, so `open` must return promptly, as opening a
+    /// serial port does.
+    pub fn open_rnode<P, F>(&self, rnode: Rnode, open: F)
+    where
+        P: Read + Write + Send + 'static,
+        F: Fn() -> io::Result<P> + Send + Sync + 'static,
+    {
+        let (shared, adding) = self.parts();
+        tokio::spawn(reopen(rnode, Arc::new(open), Tasks { shared, adding }));
+    }
+
+    /// Opens `rnode` on the serial port at `path`, as
+    /// [`Node::open_rnode`] does. Needs the `serial` feature (Unix).
+    #[cfg(all(feature = "serial", unix))]
+    pub fn open_rnode_at(&self, rnode: Rnode, path: std::path::PathBuf) {
+        self.open_rnode(rnode, move || ami_iface::rnode::open_port(&path));
+    }
+}
+
+async fn reopen<P, F>(rnode: Rnode, open: Arc<F>, tasks: Tasks)
+where
+    P: Read + Write + Send + 'static,
+    F: Fn() -> io::Result<P> + Send + Sync + 'static,
+{
+    let mut wait = REDIAL_MIN;
+    loop {
+        let id = tasks.shared.next_id();
+        let opening = Arc::clone(&open);
+        match tasks
+            .unless_stopped(spawn_blocking(move || opening()))
+            .await
+        {
+            None => return,
+            Some(Ok(Ok(port))) => {
+                if let Ok(interface) = rnode.start(id, port) {
+                    let since = Instant::now();
+                    if !tasks.add(interface) || !held(&tasks, id).await {
+                        return;
+                    }
+                    wait = after_close(wait, since.elapsed());
+                }
+            }
+            Some(_) => {}
+        }
+        if tasks.unless_stopped(sleep(wait)).await.is_none() {
+            return;
+        }
+        wait = backoff(wait);
+    }
+}

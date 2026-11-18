@@ -183,8 +183,16 @@ fn apply(network: &Ami<Backend>, shared: &Shared, interfaces: &mut Vec<Interface
         if !fresh {
             // The ID belongs to the open interface, which stays live.
             shared.interfaces_refused.fetch_add(1, Ordering::Relaxed);
-        } else if engine.open_interface(id, kind.default_bitrate_bps(), kind.is_shared(), now) {
-            interfaces.push(interface);
+        } else if engine.open_interface(id, interface.bitrate_bps(), kind.is_shared(), now) {
+            // Marked before the driver takes any frame: only the node's own
+            // announces are queued by then (D65).
+            if interface.encryption_allowed() || engine.set_encryption_allowed(id, false) {
+                interfaces.push(interface);
+            } else {
+                engine.close_interface(id);
+                shared.forget(id);
+                shared.interfaces_refused.fetch_add(1, Ordering::Relaxed);
+            }
         } else {
             shared.forget(id);
             shared.interfaces_refused.fetch_add(1, Ordering::Relaxed);

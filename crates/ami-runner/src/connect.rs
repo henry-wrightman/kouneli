@@ -18,7 +18,7 @@ use crate::node::Shared;
 /// The wait after an accept error (D28).
 const ACCEPT_RETRY: Duration = Duration::from_secs(1);
 /// The first wait before dialling again; it doubles up to [`REDIAL_MAX`].
-const REDIAL_MIN: Duration = Duration::from_secs(1);
+pub(crate) const REDIAL_MIN: Duration = Duration::from_secs(1);
 /// The longest wait before dialling again.
 const REDIAL_MAX: Duration = Duration::from_secs(60);
 /// A connection up this long resets the wait to [`REDIAL_MIN`].
@@ -28,16 +28,16 @@ const CHECK: Duration = Duration::from_millis(250);
 
 /// What a listening or dialling task holds: never the node itself, so
 /// dropping the node still stops it.
-struct Tasks {
-    shared: Arc<Shared>,
-    adding: WeakSender<Interface>,
+pub(crate) struct Tasks {
+    pub(crate) shared: Arc<Shared>,
+    pub(crate) adding: WeakSender<Interface>,
 }
 
 impl Tasks {
     /// Hands `interface` to the node. False once the node has gone. When
     /// too many interfaces are waiting to be added, this one is closed and
     /// counted, and the task carries on.
-    fn add(&self, interface: Interface) -> bool {
+    pub(crate) fn add(&self, interface: Interface) -> bool {
         let Some(adding) = self.adding.upgrade() else {
             return false;
         };
@@ -54,7 +54,7 @@ impl Tasks {
     }
 
     /// Runs `future` unless the node stops first.
-    async fn unless_stopped<F: Future>(&self, future: F) -> Option<F::Output> {
+    pub(crate) async fn unless_stopped<F: Future>(&self, future: F) -> Option<F::Output> {
         self.shared.unless_stopped(future).await
     }
 }
@@ -137,7 +137,7 @@ async fn redial(addr: SocketAddr, config: TcpConfig, tasks: Tasks) {
 }
 
 /// Waits while interface `id` is live. False if the node stopped meanwhile.
-async fn held(tasks: &Tasks, id: ami_iface::InterfaceId) -> bool {
+pub(crate) async fn held(tasks: &Tasks, id: ami_iface::InterfaceId) -> bool {
     while tasks.shared.is_live(id) {
         if tasks.unless_stopped(sleep(CHECK)).await.is_none() {
             return false;
@@ -158,12 +158,12 @@ fn accept_retry(kind: io::ErrorKind) -> Duration {
 
 /// The wait before dialling again after a connection that was up for
 /// `held_for` closed: back to the shortest if it had held steady.
-fn after_close(wait: Duration, held_for: Duration) -> Duration {
+pub(crate) fn after_close(wait: Duration, held_for: Duration) -> Duration {
     if held_for >= STABLE { REDIAL_MIN } else { wait }
 }
 
 /// The next wait after an attempt that didn't hold: double, up to a minute.
-fn backoff(wait: Duration) -> Duration {
+pub(crate) fn backoff(wait: Duration) -> Duration {
     wait.saturating_mul(2).min(REDIAL_MAX)
 }
 

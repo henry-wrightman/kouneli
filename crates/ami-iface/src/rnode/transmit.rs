@@ -138,8 +138,9 @@ impl TransmitGate {
         self.free_at
     }
 
-    /// Admits `packet` at `now`, the time since the port opened, and says
-    /// when to write it. A refused packet changes nothing.
+    /// Admits `packet` at `now`, on the gate's own clock (for an
+    /// [`super::Rnode`], the time since it was made), and says when to write
+    /// it. A refused packet changes nothing.
     ///
     /// # Errors
     ///

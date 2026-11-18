@@ -47,6 +47,8 @@ tests = [
     "ami-iface::radio_limits::crypto_1_only_amateur_channels_refuse_encryption",
     "ami-iface::rnode_transmit::crypto_1_an_amateur_channel_sends_only_what_isnt_encrypted",
     "ami-iface::rnode_transmit::crypto_1_an_ism_channel_sends_encrypted_packets",
+    "ami-iface::rnode_driver::crypto_1_an_amateur_rnode_writes_nothing_encrypted",
+    "ami-runner::rnode::crypto_1_an_amateur_rnode_is_marked_in_the_node",
     "ami-wire::encryption::crypto_1_only_plain_packets_and_announces_without_a_ratchet_carry_no_encryption",
     "ami-node::plain_interfaces::crypto_1_the_nodes_own_sends_are_not_permitted_on_a_plain_interface",
     "ami-node::plain_interfaces::crypto_1_an_open_link_stops_carrying_messages_once_its_interface_refuses",
@@ -76,6 +78,9 @@ tests = [
     "ami-iface::rnode_transmit::radio_1_frames_keep_within_the_duty_cycle",
     "ami-iface::rnode_transmit::radio_1_a_channel_without_a_limit_queues_no_further_than_its_backlog",
     "ami-iface::rnode_transmit::radio_1_the_ten_percent_band_caps_transmit_power_at_500_mw",
+    "ami-iface::rnode_driver::radio_1_the_driver_writes_a_frame_only_once_the_radio_is_free",
+    "ami-iface::rnode_driver::radio_1_a_frame_over_the_airtime_limit_is_refused",
+    "ami-iface::rnode_reopen::radio_1_a_reopened_rnode_keeps_its_airtime_history",
 ]
 
 [[invariant]]
