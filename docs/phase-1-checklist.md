@@ -2,9 +2,9 @@
 
 Goal (spec §16): Ami's own Reticulum-compatible backend behind the public API in spec §12, over TCP, UDP and LoRa through RNode, with a Linux daemon.
 
-**Gate:** the interop suite passes against the pinned reference Reticulum (COMPAT-1), real-radio measurements are published (spec §15), and every invariant names a passing test (`--require-tests` on).
+**Gate:** the interop suite passes against the pinned reference Reticulum (COMPAT-1), and every invariant names a passing test (`--require-tests` on). Both hold. Real-radio measurements moved to before Phase 3's field test (spec §15, §16, decision register D69), so item 15 is no longer part of this gate.
 
-**MVP first:** items 4–14 over TCP and UDP, without RNode. Then the RNode half of item 11 and item 15 complete the gate. The decisions behind this cut, and everything deferred past it, are in `docs/decision-register.md`.
+**MVP first:** items 4–14 over TCP and UDP, without RNode, then the RNode half of item 11 with the radio off. The decisions behind this cut, and everything deferred past it, are in `docs/decision-register.md`.
 
 ## Before protocol code (human)
 
@@ -24,7 +24,7 @@ Goal (spec §16): Ami's own Reticulum-compatible backend behind the public API i
    - header layout and the 500-byte packet limit (§6)
    - the token format (§9)
    - **Kizuna depends on two of these.** It caps every one-packet message at 380 bytes, assuming about 465 bytes of payload in an encrypted single packet. It also keeps votes at about 100 bytes to fit a 124-byte LoRa frame. Send Kizuna the pinned payload size, and flag anything that breaks either assumption.
-5. [ ] **Interop rig.** Run the pinned reference daemon as a separate program, never a Cargo dependency, so tests can exchange packets with it. Install it with hash checking (ADR 0004). Add a nightly CI job for it. COMPAT-1.
+5. [x] **Interop rig.** Run the pinned reference daemon as a separate program, never a Cargo dependency, so tests can exchange packets with it. Install it with hash checking (ADR 0004). Add a nightly CI job for it. COMPAT-1.
    - Confirm every fact ADR 0004 marks *observe*, from captured packets. These include the name-hash length, the hash inputs, the link payload, HKDF parameters, context values, how announces are ordered, and where stamps sit.
    - Save known-answer values for items 7 and 8.
    - **Done:**
@@ -32,7 +32,7 @@ Goal (spec §16): Ami's own Reticulum-compatible backend behind the public API i
      - a transport node's relaying and announce ordering (ADR 0004, D58);
      - stamps and link costs with default settings, with stamping on and with enforcement on (ADR 0004, `interop_costs`);
      - known-answer values from `interop/known_answers.py`.
-   - **Left:** two relay behaviours in ADR 0004, "Still to observe": why a transport node relays only some announces it takes, and how a new connection per announce changes which it drops.
+   - **Deferred (D69):** two relay behaviours in ADR 0004, "Still to observe": why a transport node relays only some announces it takes, and how a new connection per announce changes which it drops. Neither is needed for the interop suite, which passes.
 6. [x] **`ami-types`.** Identity hashes, destinations, aspects, priority classes and limits. Also the §12 types that carry no payload: `SendError`, receipts and `LinkQuality`. `ami-types` depends on nothing (§3).
 7. [x] **`ami-crypto`.** Thin wrappers over the approved libraries:
    - secrets are zeroized and never logged
@@ -60,28 +60,28 @@ Goal (spec §16): Ami's own Reticulum-compatible backend behind the public API i
     - Signed delivery receipts.
     - Chunked transfer (§9, §10), in its own crate, `ami-transfer` (decision register D26).
     - Chunked transfers over links wait for Kizuna's measured sync times (D32), in the deferred table. Delivery status on `SendReceipt` is in (D61).
-11. [ ] **`ami-iface`.**
+11. [x] **`ami-iface`.**
     - TCP and UDP broadcast for the MVP, then RNode over USB serial.
     - The largest payload per interface.
     - Region radio limits (§7, RADIO-1).
     - No encrypted traffic on amateur-band interfaces (CRYPTO-1).
-    - **Left:** TCP and UDP are in (D27, D28). RNode, region limits and the amateur-band refusal come together, after the MVP.
+    - **Done:** TCP and UDP (D27, D28); RNode with the radio off, its region limits, transmit gate and the amateur-band refusal (D53–D57, D64–D67). Turning the radio on waits for real hardware (ADR 0005, D69).
 12. [x] **`ami-core`.**
     - The internal backend trait.
     - The Reticulum-compatible backend, and `ami-sim` as a second backend.
     - `Inbound` with the §12 drop and order rules, a non-blocking `try_recv` and an `async fn recv` that works on any executor (decision register D5). This needs the §12 change from the human, agreed with Kizuna, first. Kizuna then swaps out its placeholder copy.
     - The §12 `Network` implementation. `send_group` returns `SendError::Unsupported` until Phase 3 (decision register D6).
     - A runner for `spec/vectors/` against both backends: API-1, API-2, RES-1, PRIO-1. This closes Phase 0 item 9.
-13. [ ] **`amid`.**
+13. [x] **`amid`.**
     - The Linux daemon and command-line interface.
     - Identity keys generated and kept on the device (§5).
     - Configuration for interfaces, region and inbound capacity.
     - Status, plus send and subscribe for testing.
     - Inbound capacity: `--inbound-messages`, `--inbound-bytes` and `--aspect-messages` (spec §12, D8).
-    - **Left:** region settings, which arrive with RNode (D34).
+    - **Done:** region settings, with the RNode flags (D68).
 14. [x] **Interop suite.** Announces, links and single packets against the pinned reference over TCP and UDP. COMPAT-1. Turn on `--require-tests` in `just check`.
     - The suite passes over TCP and UDP, through a transport node, and against destinations that use stamps. `just check` runs the harness checks with `--require-tests`, so every invariant names a test.
-15. [ ] **Real hardware (human runs it; agent writes the tooling).** At least three RNodes and two Raspberry Pis. Publish throughput and latency per LoRa setting (§15), because Kizuna's design depends on them. Agents never transmit on real radios unless the human asks (agent guide, rule 7).
+15. [ ] **Real hardware (human runs it; agent writes the tooling).** *Moved to before Phase 3's field test (spec §16, D69).* At least three RNodes and two Raspberry Pis. Publish throughput and latency per LoRa setting (§15), because Kizuna's design depends on them. Agents never transmit on real radios unless the human asks (agent guide, rule 7).
 
 Items 7 and 11, and the TCP and UDP half of 5, can run in parallel once 6 lands. Item 8 needs 7; items 9 and 10 need 8; item 12 needs 9 and 10.
 
