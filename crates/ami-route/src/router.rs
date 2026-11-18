@@ -243,6 +243,13 @@ impl Router {
         self.admission.admit_proof_verification(interface, now)
     }
 
+    /// Takes a signature check for a proof or acknowledgement on one of the
+    /// node's own links, from the interface's proofs budget and a node
+    /// budget of its own (D63), so proofs passed back can't starve them.
+    pub fn admit_own_link_verification(&mut self, interface: InterfaceId, now: Millis) -> bool {
+        self.admission.admit_own_link_verification(interface, now)
+    }
+
     /// Records an announce from `interface` that failed to parse or verify,
     /// lowering the interface's score (spec §8).
     pub fn report_bad_announce(&mut self, interface: InterfaceId, now: Millis) {

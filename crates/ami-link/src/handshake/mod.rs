@@ -29,7 +29,9 @@ use ami_wire::{DestinationType, IdentityKeys, IdentityPublic, Packet, PacketType
 use crate::packet::{CONTEXT_LINK_PROOF, CONTEXT_NONE, is_addressed, unrouted};
 use crate::session::LinkKeys;
 use crate::{Link, LinkError, LinkId, LinkPacket};
-use parts::{InitiatorKeys, parse_request, signed_by_proof, split_proof, split_proof_shape};
+use parts::{
+    InitiatorKeys, ProofParts, parse_request, signed_by_proof, split_proof, split_proof_shape,
+};
 use signalling::OWN;
 pub use signalling::SIGNALLING_LEN;
 pub(crate) use signalling::without_signalling;
@@ -178,17 +180,7 @@ impl PendingLink {
         proof: &Packet<'_>,
         secret: &X25519Secret,
     ) -> Result<TokenKey, LinkError> {
-        let addressed = is_addressed(
-            proof,
-            PacketType::Proof,
-            DestinationType::Link,
-            self.id.destination(),
-            CONTEXT_LINK_PROOF,
-        );
-        if !addressed {
-            return Err(LinkError::Malformed);
-        }
-        let (signature, key, signalling) = split_proof(proof.payload)?;
+        let (signature, key, signalling) = self.proof_in(proof)?;
         let signer = self.identity.ed25519();
         signer
             .verify(
@@ -200,6 +192,29 @@ impl PendingLink {
             .diffie_hellman(&key)
             .map_err(|_| LinkError::InvalidKey)?;
         link_key(&shared, self.id)
+    }
+
+    /// Whether `proof` would reach the signature check in
+    /// [`PendingLink::accept_proof`]: addressed as this link's proof and of
+    /// the right shape, while the link still waits for one (D63).
+    pub(crate) fn proof_needs_check(&self, proof: &Packet<'_>) -> bool {
+        self.ephemeral.is_some() && self.proof_in(proof).is_ok()
+    }
+
+    /// The parts of `proof`, if it is addressed as this link's proof and has
+    /// the right shape. Nothing in it is trusted yet.
+    fn proof_in(&self, proof: &Packet<'_>) -> Result<ProofParts, LinkError> {
+        let addressed = is_addressed(
+            proof,
+            PacketType::Proof,
+            DestinationType::Link,
+            self.id.destination(),
+            CONTEXT_LINK_PROOF,
+        );
+        if !addressed {
+            return Err(LinkError::Malformed);
+        }
+        split_proof(proof.payload)
     }
 }
 

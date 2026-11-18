@@ -103,3 +103,61 @@ fn proofs_get_the_inbound_budget_per_interface_by_default() {
         assert_eq!(zero.validate(), Err(ConfigError::Zero));
     }
 }
+
+#[test]
+fn own_links_have_a_node_budget_of_their_own() {
+    let mut router = router_with(AdmissionConfig {
+        verify_proofs_node: rate(1, SECOND, 1),
+        verify_own_links_node: rate(1, SECOND, 2),
+        ..AdmissionConfig::default()
+    });
+    assert!(router.admit_proof_verification(IFACE, Millis(0)));
+    assert!(!router.admit_proof_verification(OTHER, Millis(0)));
+    // Proofs passed back have spent theirs; the own links' is untouched (D63).
+    assert!(router.admit_own_link_verification(OTHER, Millis(0)));
+    assert!(router.admit_own_link_verification(IFACE, Millis(0)));
+    assert!(!router.admit_own_link_verification(OTHER, Millis(0)));
+}
+
+#[test]
+fn own_links_share_the_interfaces_proofs_budget() {
+    let mut router = router_with(AdmissionConfig {
+        verify_proofs_per_interface: rate(1, SECOND, 2),
+        ..AdmissionConfig::default()
+    });
+    assert!(router.admit_own_link_verification(IFACE, Millis(0)));
+    assert!(router.admit_proof_verification(IFACE, Millis(0)));
+    assert!(!router.admit_own_link_verification(IFACE, Millis(0)));
+    assert!(!router.admit_proof_verification(IFACE, Millis(0)));
+    assert!(router.admit_own_link_verification(OTHER, Millis(0)));
+}
+
+#[test]
+fn one_interface_takes_at_most_a_quarter_of_the_own_links_budget() {
+    let mut router = router_with(AdmissionConfig::default());
+    let one = (0..1_000)
+        .filter(|_| router.admit_own_link_verification(IFACE, Millis(0)))
+        .count();
+    assert_eq!(one, 100);
+    // The rest stays for the node's links on other interfaces.
+    let all = (2..10)
+        .map(InterfaceId::new)
+        .map(|id| {
+            (0..1_000)
+                .filter(|_| router.admit_own_link_verification(id, Millis(0)))
+                .count()
+        })
+        .sum::<usize>();
+    assert_eq!(all, 300);
+}
+
+#[test]
+fn own_links_get_four_interfaces_worth_by_default() {
+    let config = AdmissionConfig::default();
+    assert_eq!(config.verify_own_links_node, rate(400, SECOND, 400));
+    let zero = AdmissionConfig {
+        verify_own_links_node: rate(1, SECOND, 0),
+        ..config
+    };
+    assert_eq!(zero.validate(), Err(ConfigError::Zero));
+}
