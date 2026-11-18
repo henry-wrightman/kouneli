@@ -11,7 +11,8 @@ publish.workspace = true
 ami-core.workspace = true
 ami-iface.workspace = true
 ami-node.workspace = true
-ami-runner.workspace = true
+# The daemon drives radios, so it opens serial ports (D57, D67).
+ami-runner = { workspace = true, features = ["serial"] }
 tokio = { workspace = true, features = ["rt", "time", "sync", "net", "io-util"] }
 
 [dev-dependencies]

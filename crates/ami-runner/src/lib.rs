@@ -17,6 +17,7 @@ mod handle;
 pub mod keys;
 mod node;
 mod options;
+mod radio;
 mod watch;
 
 pub use handle::NetworkHandle;

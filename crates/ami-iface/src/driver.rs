@@ -29,6 +29,8 @@ pub struct Interface {
     tasks: Vec<AbortHandle>,
     /// Whether it may carry encrypted traffic (spec §7, CRYPTO-1).
     encryption: bool,
+    /// The bitrate the node's announce budget should assume.
+    bitrate_bps: u64,
 }
 
 /// What an interface has dropped so far.
@@ -107,6 +109,7 @@ impl Interface {
             local,
             tasks: Vec::new(),
             encryption: true,
+            bitrate_bps: kind.default_bitrate_bps(),
         };
         let uplink = Uplink {
             incoming: incoming_tx,
@@ -123,6 +126,18 @@ impl Interface {
     /// Marks the interface as one that may carry nothing encrypted.
     pub(crate) const fn refuse_encryption(&mut self) {
         self.encryption = false;
+    }
+
+    /// Sets the bitrate the node's announce budget should assume.
+    pub(crate) const fn set_bitrate_bps(&mut self, bitrate_bps: u64) {
+        self.bitrate_bps = bitrate_bps;
+    }
+
+    /// The bitrate the node's announce budget should assume (D21): the
+    /// kind's default, or a radio's from its settings.
+    #[must_use]
+    pub const fn bitrate_bps(&self) -> u64 {
+        self.bitrate_bps
     }
 
     /// Whether the interface may carry encrypted traffic: false on a radio

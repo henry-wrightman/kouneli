@@ -1110,7 +1110,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Power as radiated.** Regulations limit radiated power, which depends on the antenna. The limit applies to the power the device is set to.
   - **Tell the engine.** The node doesn't know an interface refuses encryption, so it may still try to send there, and the gate drops it. Telling the engine, so it routes encrypted traffic elsewhere, waits for the driver. *Resolved by D65.*
   - **Learn the real split.** Part sizes, the device's header, its preamble and its delay wait for hardware; the allowances then become measured figures. A device that waits longer than 50 ms to start, say for a busy channel, breaks the bound; the driver will need to learn when frames really went out.
-  - **Keep the airtime history across restarts.** The limiter lives in the gate, and the gate in one process for one opening of the port. Reopening the port with a new gate, restarting `amid`, or a second program on the same port (D57) each start with a full budget. The driver should keep one gate for the life of the interface on a monotonic clock.
+  - **Keep the airtime history across restarts.** The limiter lives in the gate, and the gate in one process for one opening of the port. Reopening the port with a new gate, restarting `amid`, or a second program on the same port (D57) each start with a full budget. The driver should keep one gate for the life of the interface on a monotonic clock. *Partly resolved by D67: reopening the port within a process keeps it; a restart or a second program still doesn't.*
 - **Revisit when:** hardware confirms how the device splits packets and its preamble (ADR 0005), or the driver thread arrives.
 
 ### D65. Interfaces that refuse encryption, in the engine
@@ -1143,8 +1143,23 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Reopen.** A closed interface stays closed; reopening the port with a new gate, and so a fresh airtime history (D64), is the runner's.
   - **Say why it closed.** The session's error or the port's is dropped; the interface only reads as closed. Nor does the driver keep the hardware record `drive` gives (D57); the probe tool keeps that.
   - **Time out writes** (D57). A device that stops reading blocks a write, and the thread with it, until it reads again.
-  - **Wire it into the runner or `amid`.** Opening an RNode from configuration, its bitrate from the LoRa settings, and marking the engine's interface come next.
+  - **Wire it into the runner or `amid`.** Opening an RNode from configuration, its bitrate from the LoRa settings, and marking the engine's interface come next. *The runner's part is D67.*
 - **Revisit when:** hardware confirms ADR 0005, which turns the radio on, or the runner opens RNodes.
+
+### D67. RNodes in the runner
+
+- **Why:** D66's driver runs an RNode behind an `Interface`, but nothing opened one for a node: the runner didn't know the interface's bitrate or that it may refuse encryption, and a closed port wasn't reopened. A reopened port also started a fresh airtime budget (D64).
+- **Choice:**
+  - **`ami_iface::rnode::Rnode`** holds a configuration, checked once, with one transmit gate and one clock for every time its port is opened. `Rnode::start(id, port)` starts the driver as D66's `start` does, sharing that gate, so a port reopened after a hangup keeps the airtime it already used. The plain `start` makes a fresh `Rnode` each time.
+  - **Interfaces carry their bitrate.** `Interface::bitrate_bps` is the kind's default, or for an RNode the raw bit rate of its LoRa settings, and the runner opens the node's interface with it, so the announce budget (D21) fits the radio.
+  - **Marked before any frame leaves.** When the runner opens an interface that may not carry encryption, it marks the node's interface (D65) in the same step, holding the engine, before the driver takes a frame. Only the node's own announces, which carry no ratchet, are queued by then.
+  - **`Node::open_rnode(rnode, open)`** opens the port with `open` on Tokio's blocking pool, starts the RNode on it, and hands the node the interface. When the interface closes, or the port won't open, it tries again, waiting as TCP dialling does: from a second, doubling to a minute, back to a second after an interface that held for a minute. It stops with the node, though an `open` already running on the blocking pool runs to its end, so `open` must return promptly, as opening a serial port does. `Node::open_rnode_at(rnode, path)` opens a serial port (Unix), behind a `serial` feature of the runner that forwards to `ami-iface`'s and that only `amid` turns on, so an application linking the runner, such as Kizuna, doesn't link `nix` (ADR 0003, D57).
+  - **A poisoned gate stops every start.** If a thread ever panicked while holding the shared gate, every later start of the RNode stops at its first send, and the runner keeps reopening it: failing closed keeps RADIO-1. Nothing under the lock can panic today.
+- **What it doesn't do:**
+  - **Keep airtime across restarts.** A new process starts with a full budget; persisting the history waits until the radio is on and measured.
+  - **Tell anyone why it reopened.** Each closing and reopening is silent, as for TCP.
+  - **Give `amid` flags.** The daemon's options for an RNode come next.
+- **Revisit when:** the radio is turned on (ADR 0005), or a node needs several RNodes to share one channel's budget.
 
 ## Deferred past the MVP
 
