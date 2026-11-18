@@ -77,9 +77,10 @@ Goal (spec §16): Ami's own Reticulum-compatible backend behind the public API i
     - Identity keys generated and kept on the device (§5).
     - Configuration for interfaces, region and inbound capacity.
     - Status, plus send and subscribe for testing.
-    - **Left:** a flag for inbound capacity, and region settings, which arrive with RNode (D34).
-14. [ ] **Interop suite.** Announces, links and single packets against the pinned reference over TCP and UDP. COMPAT-1. Turn on `--require-tests` in `just check`.
-    - **Left:** the suite passes over TCP and UDP, through a transport node, and against a destination with a link cost. `cargo xtask check-trace --require-tests` passes, so what remains is the human turning it on in `just check`, a harness change.
+    - Inbound capacity: `--inbound-messages`, `--inbound-bytes` and `--aspect-messages` (spec §12, D8).
+    - **Left:** region settings, which arrive with RNode (D34).
+14. [x] **Interop suite.** Announces, links and single packets against the pinned reference over TCP and UDP. COMPAT-1. Turn on `--require-tests` in `just check`.
+    - The suite passes over TCP and UDP, through a transport node, and against destinations that use stamps. `just check` runs the harness checks with `--require-tests`, so every invariant names a test.
 15. [ ] **Real hardware (human runs it; agent writes the tooling).** At least three RNodes and two Raspberry Pis. Publish throughput and latency per LoRa setting (§15), because Kizuna's design depends on them. Agents never transmit on real radios unless the human asks (agent guide, rule 7).
 
 Items 7 and 11, and the TCP and UDP half of 5, can run in parallel once 6 lands. Item 8 needs 7; items 9 and 10 need 8; item 12 needs 9 and 10.
