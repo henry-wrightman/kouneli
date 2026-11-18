@@ -51,17 +51,7 @@ impl Engine {
         };
         let request = packet.flags.packet_type == PacketType::LinkRequest;
         let link = request.then(|| LinkId::of_request(packet).destination());
-        // A link that turned back on its own interface couldn't tell its
-        // two directions apart (D42). A link already carried isn't asked
-        // for again, in this form or with other signalling bytes (D50).
-        if let Some(link) = link
-            && (out == arrival
-                || self.relay_links.contains(&link)
-                || !self.relay_links.has_room(arrival, now))
-        {
-            return;
-        }
-        if !self.outbound.has_room(FORWARDED_CLASS, out) || !self.budget.allow(arrival, FLOW, now) {
+        if !self.may_forward(link, (arrival, out), now) {
             return;
         }
         let Some(bytes) = onward_bytes(packet, hops, next_hop) else {
@@ -81,6 +71,33 @@ impl Engine {
             // proven (D48).
             self.reverses.record(hash, signer, arrival, out, now);
         }
+    }
+
+    /// The checks before a packet is passed on from `arrival` to `out`, for
+    /// the relayed link `link` if it is a link request. The arrival
+    /// interface's budget is spent last, and only if all the others pass.
+    fn may_forward(
+        &mut self,
+        link: Option<Destination>,
+        (arrival, out): (InterfaceId, InterfaceId),
+        now: Millis,
+    ) -> bool {
+        // A link that turned back on its own interface couldn't tell its
+        // two directions apart (D42). A link already carried isn't asked
+        // for again, in this form or with other signalling bytes (D50).
+        if let Some(link) = link
+            && (out == arrival
+                || self.relay_links.contains(&link)
+                || !self.relay_links.has_room(arrival, now))
+        {
+            return false;
+        }
+        // What a relay passes on is encrypted, and a link's proof would come
+        // back on the arrival interface, so neither may be marked (D65).
+        if self.refuses_encryption(out) || (link.is_some() && self.refuses_encryption(arrival)) {
+            return false;
+        }
+        self.outbound.has_room(FORWARDED_CLASS, out) && self.budget.allow(arrival, FLOW, now)
     }
 
     /// The open interface and next transport node of this node's path to

@@ -6,6 +6,7 @@
 mod announce;
 mod forward;
 mod path;
+mod plain;
 mod proofs;
 mod receive;
 mod relay_link;
@@ -303,11 +304,9 @@ impl Engine {
             .copied()
             .filter(|interface| ready(*interface))
             .collect();
-        interfaces.into_iter().find_map(|interface| {
-            self.router
-                .next_announce(interface, now)
-                .map(|bytes| (interface, bytes))
-        })
+        interfaces
+            .into_iter()
+            .find_map(|interface| self.next_relayed_announce(interface, now))
     }
 
     /// Frames waiting to be sent.

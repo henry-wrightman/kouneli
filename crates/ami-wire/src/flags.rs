@@ -103,6 +103,25 @@ impl Flags {
         })
     }
 
+    /// Whether a packet with these flags carries, sets up or announces
+    /// encrypted traffic, so it may not be sent on an interface configured
+    /// for amateur use (spec §7, CRYPTO-1, decision register D64, D65).
+    ///
+    /// An announce is signed, not encrypted, unless it carries a ratchet key
+    /// (the context flag), which asks others to encrypt to it. A link
+    /// request's only use is an encrypted link. Packets to plain
+    /// destinations are sent as they are; everything else to a single,
+    /// group or link destination is encrypted or proves encrypted traffic.
+    #[must_use]
+    pub const fn carries_encryption(self) -> bool {
+        match (self.packet_type, self.destination_type) {
+            (PacketType::Announce, _) => self.context_flag,
+            (PacketType::LinkRequest, _) => true,
+            (_, DestinationType::Plain) => false,
+            (_, DestinationType::Single | DestinationType::Group | DestinationType::Link) => true,
+        }
+    }
+
     /// Whether these flags make sense with the given header type. Until the
     /// interop rig shows the reference's behaviour, Ami takes the stricter
     /// reading of the spec and ADR 0004 (decision register D7):

@@ -27,7 +27,8 @@ impl Engine {
     ///
     /// [`SendError::NoPath`] until `to` has announced on an open interface,
     /// [`SendError::PayloadTooLarge`], [`SendError::QueueFull`], or
-    /// [`SendError::NotPermitted`] if sealing failed. A send refused for
+    /// [`SendError::NotPermitted`] if the path's interface may not carry
+    /// encrypted traffic or sealing failed. A send refused for
     /// want of a path asks for one (D44), so a later send can succeed
     /// without waiting for `to`'s next announce.
     pub fn send(
@@ -61,6 +62,10 @@ impl Engine {
         // Routing keeps paths through a closed interface until they expire.
         if !self.interfaces.contains(&interface) {
             return Err(SendError::NoPath);
+        }
+        // Everything the node sends to a destination is encrypted (D65).
+        if !self.outbound.encryption_allowed(interface) {
+            return Err(SendError::NotPermitted);
         }
         // Checked first, so a message the link takes is never refused after.
         if !self.outbound.has_room(class, interface) {

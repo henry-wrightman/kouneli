@@ -1108,10 +1108,25 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **What it doesn't do:**
   - **Turn the radio on, or send.** The gate decides; the driver thread that writes packets comes after hardware (ADR 0005, D57).
   - **Power as radiated.** Regulations limit radiated power, which depends on the antenna. The limit applies to the power the device is set to.
-  - **Tell the engine.** The node doesn't know an interface refuses encryption, so it may still try to send there, and the gate drops it. Telling the engine, so it routes encrypted traffic elsewhere, waits for the driver.
+  - **Tell the engine.** The node doesn't know an interface refuses encryption, so it may still try to send there, and the gate drops it. Telling the engine, so it routes encrypted traffic elsewhere, waits for the driver. *Resolved by D65.*
   - **Learn the real split.** Part sizes, the device's header, its preamble and its delay wait for hardware; the allowances then become measured figures. A device that waits longer than 50 ms to start, say for a busy channel, breaks the bound; the driver will need to learn when frames really went out.
   - **Keep the airtime history across restarts.** The limiter lives in the gate, and the gate in one process for one opening of the port. Reopening the port with a new gate, restarting `amid`, or a second program on the same port (D57) each start with a full budget. The driver should keep one gate for the life of the interface on a monotonic clock.
 - **Revisit when:** hardware confirms how the device splits packets and its preamble (ADR 0005), or the driver thread arrives.
+
+### D65. Interfaces that refuse encryption, in the engine
+
+- **Why:** D64's gate drops encrypted packets on an amateur channel, but the engine didn't know an interface refused them. So the node's own sends there were accepted and then lost at the gate, and a relay passed on encrypted packets for others only to have them dropped below it. Spec §7 says Ami MUST NOT enable encrypted traffic on such an interface, which is the node's job as much as the driver's.
+- **Choice:**
+  - **One classification.** `ami_wire::Flags::carries_encryption` says whether a packet carries, sets up or announces encrypted traffic, and both the RNode gate (D64) and the engine use it. The rules are D64's: announces without a ratchet key and packets to plain destinations other than link requests are clear; everything else is not.
+  - **`Engine::set_encryption_allowed(interface, false)`** marks an open interface, and returns false, changing nothing, for one that isn't open. Closing the interface forgets the mark, so a driver sets it after each open and before it takes or hands the engine any frame. In between, only the node's own announces, which carry no ratchet, are queued.
+  - **Refused where frames pass.** The outbound queues refuse a frame that carries encryption for a marked interface, whoever queued it: the node's own sends and link packets, proofs, packets forwarded for others, and relayed links and their proofs. Marking an interface also drops what is already queued for it. Announces the router relays or sends in answer to a path request don't pass through those queues, so the same test is applied as each leaves, and one with a ratchet key is dropped there. A frame that doesn't parse counts as encrypted. Each refusal is counted (`Engine::encrypted_refused`).
+  - **No work toward a reply that couldn't leave.** On a marked interface, the node signs no delivery proof, answers no link request (no key work), and passes back no proof (no signature check). A relay forwards nothing to a marked interface, forwards no link request whose proof would come back on one, and carries no relayed link's packets to one, all before spending any budget. Each of these counts as a refusal.
+  - **The node's own sends say why.** A send whose path leaves by a marked interface returns `SendError::NotPermitted` ("no allowed interface can carry it", §12), before a link or a single packet is tried, so nothing is started there. An open link on it carries nothing more; its retries and keepalives are refused, and it goes stale.
+- **What it doesn't do:**
+  - **Find another way.** The path table keeps one path per destination and knows nothing of marks, so a destination whose path runs through a marked interface is refused, even if another interface could reach it. Hop counts are unsigned, so anyone on the amateur channel can relay an announce with fewer hops and pull a destination's path there; sends to it are then refused as not permitted until a better path replaces it. Before D65 such sends were lost at the gate instead.
+  - **Refuse to receive.** Encrypted packets arriving on a marked interface are opened and delivered as usual; spec §7 forbids sending them, and nothing is sent back.
+  - **Mark interfaces from configuration.** No driver opens an amateur interface yet; the RNode driver will mark one from its region (`RadioRules::encryption`).
+- **Revisit when:** the RNode driver arrives, or paths can be chosen among interfaces, which would let the node's own traffic avoid marked ones.
 
 ## Deferred past the MVP
 
