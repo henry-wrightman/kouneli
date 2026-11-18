@@ -55,7 +55,7 @@ Status: draft for Phase 0. Values marked *provisional* must be confirmed by meas
 | Crate | Responsibility | May depend on | Line budget |
 | --- | --- | --- | --- |
 | `ami-types` | Identity hashes, destinations, priority classes, limits, errors | none | 1,500 |
-| `ami-crypto` | Wrappers over reviewed crypto libraries | types | 1,200 |
+| `ami-crypto` | Wrappers over reviewed crypto libraries | types | 1,400 |
 | `ami-wire` | Packet encoding, strict parsing, packet hashes, and announce signing and verification for each mode | types, crypto | 2,500 |
 | `ami-route` | Announces, path tables, bandwidth budgets | types, wire | 4,000 |
 | `ami-link` | Encrypted sessions, delivery | types, crypto, wire | 6,000 |
@@ -66,7 +66,7 @@ Status: draft for Phase 0. Values marked *provisional* must be confirmed by meas
 | `ami-sim` | Deterministic link simulator and simulator backend, dev-only | all | 4,500 |
 | `ami-ffi` | UniFFI (Kotlin, Swift) and WASM bindings | core | 1,000 |
 | `ami-runner` | Runs a node on Tokio over real interfaces: the driver, connections, the keys and emission-time files, and the handle applications link in-process | core, iface, node | 4,000 |
-| `amid` | Daemon and command-line interface: flags and the control socket | core, iface, node, runner | 3,500 |
+| `amid` | Daemon and command-line interface: flags and the control socket | core, iface, node, runner | 4,000 |
 
 ## 4. Compatibility and backends
 

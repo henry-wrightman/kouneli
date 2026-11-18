@@ -21,7 +21,7 @@ Each test starts `amid` listening on 127.0.0.1 and the reference as its TCP clie
 ## Files
 
 - **`reference_peer.py`:** Ami's own driver for the reference, written against its public API.
-  - It writes the reference's config: one TCP client or UDP interface on 127.0.0.1, no shared instance, no transport and no LAN discovery.
+  - It writes the reference's config: one TCP client, TCP server or UDP interface on 127.0.0.1, no shared instance, and no LAN discovery. Flags turn on transport, stamping and stamp enforcement, all off by default.
   - It prints events as JSON lines and takes commands on stdin. The list is in the file.
 - **`frame_proxy.py`:** a TCP proxy that sits between two peers and writes every frame it sees, in hex, to a JSON lines file. Use it to capture what the reference sends, for example to confirm a fact ADR 0004 marks *observe*:
 
@@ -30,6 +30,13 @@ Each test starts `amid` listening on 127.0.0.1 and the reference as its TCP clie
   ```
 
   Here `amid` listens on 47311, and the reference connects to 47312.
+- **`known_answers.py`:** writes the known-answer fixtures Ami's tests read, from the reference's library on fixed inputs (ADR 0004, "Known answers"). Run it again when the pin moves:
+
+  ```sh
+  target/interop/venv/bin/python -I interop/known_answers.py crates/ami-crypto/tests/fixtures/reference.txt crates/ami-wire/tests/fixtures/reference.txt
+  ```
+
+  A token, a sealed packet and the announces carry randomness or the time, so those lines change on every run, and so does the emission time `ami-wire`'s test expects.
 - **`rnode_capture.py`:** captures what the reference writes to an RNode, with a pseudo-terminal standing in for the device (ADR 0005, D54).
   - It opens the pty itself and takes no port, so it can't reach a real radio.
   - It logs both directions in hex to a JSON lines file, and answers only by the rules it is given.

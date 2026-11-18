@@ -122,9 +122,9 @@ Its declared dependencies are `cryptography` and `pyserial`. The rig pins those 
   - Before the pin moves to 1.6.2 or later, Ami must generate and check stamps.
   - That conflicts with spec §13, which leaves proof of work out of v0. It needs a spec change when the pin moves.
   - Until then, Ami accepts stamps it receives and produces none.
-  - In 1.6.0, a destination may already announce a cost for link requests, and an operator may configure it to require one. The MVP can't open links to such a destination. It still reaches it with single packets.
+  - In 1.6.0, a destination may set a cost for link requests, and an operator may turn on stamping and enforcement. *Observed (2026-11-17):* with default settings the cost is neither announced nor enforced, so Ami opens links. With enforcement on, the reference ignores Ami's announces, which carry no stamp. See "Stamps and link costs" below.
 - **The interop rig (item 5)** confirms every *observe* fact by capturing the pinned reference's packets. It also produces the known-answer values for `ami-crypto` and `ami-wire` (items 7 and 8).
-- **Moving the pin** is a deliberate PR that updates this ADR's hashes and reruns the interop suite.
+- **Moving the pin** is a deliberate PR that updates this ADR's hashes, reruns the interop suite, and reruns `interop/known_answers.py` so the known answers come from the new release.
 - **License.** The reference uses the "Reticulum License". The spec §17 review of it remains deferred (decision register).
 
 ## Observed by the interop rig (2026-11-16)
@@ -196,10 +196,27 @@ The reference ran with `enable_transport` as a TCP server, with two `amid`s conn
 - **Still to observe:**
   - With time-based announces 9 seconds apart, the transport node took all 11 but relayed only the first 6. It may limit how often it relays a destination's announces.
   - When each announce came over a new connection, which ones it dropped depended on more than their times.
-  - Where stamps sit.
+
+## Stamps and link costs (2026-11-17)
+
+The reference instance has two settings, `enable_stamping` and `enforce_stamps`, both off by default; a destination sets its own link-request cost with `Destination.set_link_cost`. Observed with the pinned 1.6.0 run as a separate program, and pinned by `interop_costs`:
+
+- **With default settings, nothing is stamped or enforced.** With the link cost at 0, 8 and 16, every announce was the same 148 bytes, with no app data, and Ami took each. With a cost of 8, Ami's link request, which carries no stamp, opened a link, and its single packet arrived. *Confirmed by an interop test*
+- **With stamping on, announces carry a stamp, and Ami takes them.** 18 bytes follow the signature, where app data goes: a byte `0xc1`, a zero byte, 14 bytes (the reference's `STAMPLENGTH`) and two zero bytes. The signature covers them, so Ami's verifier, which signs over app data, accepts the announce; they reach Ami as the announce's app data, which no application sees yet. They were the same in every announce, and a link cost set later didn't change them. Making the stamp takes work, so the announce goes out late. *Confirmed by an interop test; the layout is observed, not explained*
+- **With enforcement on, the reference ignores Ami's announces,** which carry no stamp. Ami still learns the reference's path from its stamped announce, but the reference never learns Ami's, so it can't reach Ami. *Confirmed by an interop test*
+- So with default settings, which the reference ships, Ami interoperates. An operator who turns on enforcement shuts Ami out until Ami makes stamps. When the pin moves to a release that stamps or enforces by default (see Consequences), `interop_costs` fails.
+
+## Known answers (2026-11-17)
+
+`interop/known_answers.py` calls the reference's library, run as a separate program, on fixed inputs, and Ami's tests check the values it writes (Phase 1 items 5, 7 and 8):
+
+- **`ami-crypto`:** SHA-256 and the truncated hash, HKDF-SHA256 (64 bytes, with salt and context, and with neither, as links and single packets use), X25519 public keys and agreement both ways, and an Ed25519 public key and signature. Ami produces each byte for byte; Ed25519 is deterministic, so Ami's signature is the reference's. Ami also opens the reference's token. *Confirmed*
+- **`ami-wire`:** a 64-byte secret gives the same public keys and identity hash in both, so the secret's layout matches (X25519, then Ed25519). The name hash of `kizuna.zone` and the destination hash match. The reference's signed announces, without and with app data, verify and re-encode to their exact bytes, and the app data reads back. The emission time reads as the time it was made. *Confirmed*
+- **`ami-link`:** a single packet the reference sealed for that identity opens to its plaintext. *Confirmed*
+- A token, a sealed packet and an announce carry randomness or the time, so they are recorded once and checked by opening or verifying, not reproduced.
 
 ## Not verified
 
 - The interop rig observed only the facts listed in the previous section. Every other *inferred* and *observe* fact can still change.
-- With default settings, 1.6.0 announces carry no stamp, so the strict parser takes them. A destination that turns stamps on hasn't been observed. If its stamps sit where §6's rules would reject them, a spec patch must follow.
+- **Stamps beyond what was observed.** Whether the 18 bytes' layout changes with other settings or costs, how a stamped link request looks, and where a later release puts stamps by default. If §6's rules would reject them, a spec patch must follow.
 - The GitHub release notes were read in summary only. The stamp plan rests on that summary.
