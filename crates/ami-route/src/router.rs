@@ -236,6 +236,13 @@ impl Router {
         self.admission.admit_for_verification(interface, now)
     }
 
+    /// Takes a signature check for a link or delivery proof that arrived on
+    /// `interface`, from the proofs' own budgets (D62), so proofs passed back
+    /// can't starve announce verification.
+    pub fn admit_proof_verification(&mut self, interface: InterfaceId, now: Millis) -> bool {
+        self.admission.admit_proof_verification(interface, now)
+    }
+
     /// Records an announce from `interface` that failed to parse or verify,
     /// lowering the interface's score (spec §8).
     pub fn report_bad_announce(&mut self, interface: InterfaceId, now: Millis) {

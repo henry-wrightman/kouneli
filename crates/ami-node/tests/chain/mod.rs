@@ -4,7 +4,7 @@
 use ami_core::{InboundConfig, Inboxes};
 use ami_crypto::{Ed25519Secret, X25519Secret};
 use ami_node::Engine;
-use ami_route::{Millis, RouterConfig};
+use ami_route::{AdmissionConfig, Millis, RouterConfig};
 use ami_types::limits::MTU;
 use ami_types::{Aspect, Destination, InterfaceId};
 use ami_wire::{DestinationType, Flags, IdentityKeys, Packet, PacketType, Propagation};
@@ -31,9 +31,15 @@ pub fn transport_id(seed: u8) -> [u8; 16] {
 
 /// A node with both interfaces open, relaying if `transport`.
 pub fn node(seed: u8, transport: bool) -> (Engine, Inboxes) {
+    node_with(seed, transport, AdmissionConfig::default())
+}
+
+/// As `node`, with the router's admission budgets set by the caller.
+pub fn node_with(seed: u8, transport: bool, admission: AdmissionConfig) -> (Engine, Inboxes) {
     let inboxes = Inboxes::new(InboundConfig::default());
     let config = RouterConfig {
         transport: transport.then(|| transport_id(seed)),
+        admission,
         ..RouterConfig::default()
     };
     let mut engine = Engine::new(keys(seed), config, inboxes.clone()).unwrap();
@@ -110,8 +116,13 @@ pub fn parse(bytes: &[u8]) -> Packet<'_> {
 /// has registered [`aspect`], once its announce has spread. Returns the
 /// line, the far end's inboxes and its destination.
 pub fn three() -> (Vec<Engine>, Inboxes, Destination) {
+    three_with(AdmissionConfig::default())
+}
+
+/// As `three`, with the relay's admission budgets set by the caller.
+pub fn three_with(relay: AdmissionConfig) -> (Vec<Engine>, Inboxes, Destination) {
     let (a, _) = node(1, false);
-    let (r, _) = node(2, true);
+    let (r, _) = node_with(2, true, relay);
     let (mut b, b_inboxes) = node(3, false);
     let to = b.register(&aspect(), NOW);
     let mut line = vec![a, r, b];

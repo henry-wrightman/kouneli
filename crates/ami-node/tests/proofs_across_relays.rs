@@ -8,7 +8,7 @@
 use ami_core::Inbound;
 use ami_link::{DeliveryProof, ProofPacket};
 use ami_node::Engine;
-use ami_route::{Millis, REVERSE_PER_INTERFACE, REVERSE_WAIT};
+use ami_route::{AdmissionConfig, Millis, REVERSE_PER_INTERFACE, REVERSE_WAIT, Rate};
 use ami_types::limits::{MAX_HOPS, MTU};
 use ami_types::{Destination, Priority};
 use ami_wire::{Packet, PacketType, Propagation};
@@ -16,13 +16,25 @@ use ami_wire::{Packet, PacketType, Propagation};
 mod chain;
 
 use chain::{
-    BACK, LATER, NOW, ON, aspect, flood, keys, node, parse, take, three, through, transport_id,
+    BACK, LATER, NOW, ON, aspect, flood, keys, node, parse, take, three, three_with, through,
+    transport_id,
 };
 
 /// A, a relay and B, where B proves deliveries and A sends single packets
 /// only. The relay doesn't prove deliveries itself.
 fn line_of_three() -> (Vec<Engine>, Destination, Inbound) {
-    let (mut line, b_inboxes, to) = three();
+    proving(three())
+}
+
+/// As `line_of_three`, with the relay's admission budgets set by the caller.
+fn line_of_three_with(relay: AdmissionConfig) -> (Vec<Engine>, Destination, Inbound) {
+    proving(three_with(relay))
+}
+
+/// Sets the line up as `line_of_three` describes.
+fn proving(
+    (mut line, b_inboxes, to): (Vec<Engine>, ami_core::Inboxes, Destination),
+) -> (Vec<Engine>, Destination, Inbound) {
     let stream = b_inboxes.stream(to, &aspect());
     line[0].set_open_links(false);
     line[2].set_prove_deliveries(true);
@@ -164,7 +176,17 @@ fn proofs_a_relay_has_no_entry_for_cost_nothing() {
 
 #[test]
 fn proofs_a_relay_awaits_spend_the_signature_budget() {
-    let (mut line, to, _stream) = line_of_three();
+    // The proofs' budget at 20 checks a second on the interface, 40 at once.
+    // By default it matches the interface's inbound packets (D62), which
+    // would refuse a flood before this budget could.
+    let (mut line, to, _stream) = line_of_three_with(AdmissionConfig {
+        verify_proofs_per_interface: Rate {
+            count: 20,
+            per: Millis(1_000),
+            burst: 40,
+        },
+        ..AdmissionConfig::default()
+    });
     let (sent, proof) = sent_and_proven(&mut line, &to);
     let forged = ProofPacket::implicit(&keys(99), &parse(&sent)).packet_bytes();
     for _ in 0..50 {

@@ -11,17 +11,22 @@ mod common;
 use ami_core::Inbound;
 use ami_link::{DeliveryProof, ProofPacket};
 use ami_node::{Engine, PROOF_WAIT, RECEIPTS_MAX};
-use ami_route::Millis;
+use ami_route::{AdmissionConfig, Millis, Rate, RouterConfig};
 use ami_types::limits::MTU;
 use ami_types::{Aspect, Destination, Priority};
 use ami_wire::{Announce, DestinationType, Flags, Packet, PacketType, Propagation};
-use common::{LINK, NOW, aspect, engine, keys, pump};
+use common::{LINK, NOW, aspect, engine, engine_with, keys, pump};
 
 /// A and B, where A heard B's announce and sends single packets only, and
 /// B proves deliveries if `proving`. The stream keeps B's destination
 /// subscribed.
 fn pair(proving: bool) -> (Engine, Engine, Destination, Inbound) {
-    let (mut a, _) = engine(1);
+    pair_with(RouterConfig::default(), proving)
+}
+
+/// As `pair`, with A's router configured by the caller.
+fn pair_with(config: RouterConfig, proving: bool) -> (Engine, Engine, Destination, Inbound) {
+    let (mut a, _) = engine_with(1, config);
     let (mut b, b_inboxes) = engine(10);
     a.set_open_links(false);
     b.set_prove_deliveries(proving);
@@ -218,7 +223,22 @@ fn proofs_of_packets_never_sent_cost_nothing() {
 
 #[test]
 fn proofs_of_an_awaited_packet_spend_the_signature_budget() {
-    let (mut a, mut b, to, _stream) = pair(true);
+    // The proofs' budget at 20 checks a second on the interface, 40 at once.
+    // By default it matches the interface's inbound packets (D62), which
+    // would refuse a flood before this budget could.
+    let admission = AdmissionConfig {
+        verify_proofs_per_interface: Rate {
+            count: 20,
+            per: Millis(1_000),
+            burst: 40,
+        },
+        ..AdmissionConfig::default()
+    };
+    let config = RouterConfig {
+        admission,
+        ..RouterConfig::default()
+    };
+    let (mut a, mut b, to, _stream) = pair_with(config, true);
     let (sent, proof) = sent_and_proven(&mut a, &mut b, &to);
     let packet = Packet::parse(&sent, MTU).unwrap();
     let forged = ProofPacket::implicit(&keys(99), &packet).packet_bytes();
