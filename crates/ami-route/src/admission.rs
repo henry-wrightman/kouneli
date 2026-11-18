@@ -2,9 +2,12 @@
 //!
 //! Before verification: each interface and the node as a whole have a budget
 //! of signature checks, taken together or not at all. That state is keyed only
-//! by interface, never by anything inside an announce (§8). Announces that
-//! fail lower the interface's score. The score is recorded, not used to mute
-//! the interface: on a shared medium that would let anyone silence it cheaply.
+//! by interface, never by anything inside an announce (§8). Link and delivery
+//! proofs have budgets of their own, alike in shape, so a relay passing many
+//! proofs back can't spend what its announces need (decision register D62).
+//! Announces that fail lower the interface's score. The score is recorded,
+//! not used to mute the interface: on a shared medium that would let anyone
+//! silence it cheaply.
 //!
 //! After verification: each identity may change routing state only so often
 //! (§13), and each interface may introduce only so many new destinations.
@@ -34,6 +37,10 @@ pub struct AdmissionConfig {
     pub verify_per_interface: Rate,
     /// Signature checks for the whole node.
     pub verify_node: Rate,
+    /// Signature checks of link and delivery proofs per interface (D62).
+    pub verify_proofs_per_interface: Rate,
+    /// Signature checks of proofs for the whole node (D62).
+    pub verify_proofs_node: Rate,
     /// How fast an interface's score recovers from failed announces, and the
     /// most it holds.
     pub bad_announces_per_interface: Rate,
@@ -56,6 +63,10 @@ impl Default for AdmissionConfig {
             max_interfaces: 64,
             verify_per_interface: rate(20, SECOND, 40),
             verify_node: rate(100, SECOND, 200),
+            // An interface's inbound packets a second (D30), so this never
+            // refuses a proof the interface admitted.
+            verify_proofs_per_interface: rate(100, SECOND, 100),
+            verify_proofs_node: rate(400, SECOND, 400),
             bad_announces_per_interface: rate(10, MINUTE, 20),
             announces_per_identity: rate(1, MINUTE, 5),
             new_paths_per_interface: rate(30, MINUTE, 60),
@@ -73,6 +84,8 @@ impl AdmissionConfig {
     pub const fn validate(&self) -> Result<(), ConfigError> {
         let rates_valid = self.verify_per_interface.is_valid()
             && self.verify_node.is_valid()
+            && self.verify_proofs_per_interface.is_valid()
+            && self.verify_proofs_node.is_valid()
             && self.bad_announces_per_interface.is_valid()
             && self.announces_per_identity.is_valid()
             && self.new_paths_per_interface.is_valid();
@@ -88,9 +101,17 @@ impl AdmissionConfig {
     }
 }
 
+/// Which signature budget a check draws on.
+#[derive(Clone, Copy, Debug)]
+enum Check {
+    Announce,
+    Proof,
+}
+
 #[derive(Debug)]
 struct InterfaceState {
     verify: TokenBucket,
+    verify_proofs: TokenBucket,
     score: TokenBucket,
     new_paths: TokenBucket,
 }
@@ -99,6 +120,7 @@ struct InterfaceState {
 pub(crate) struct Admission {
     config: AdmissionConfig,
     node: TokenBucket,
+    proofs_node: TokenBucket,
     interfaces: BTreeMap<InterfaceId, InterfaceState>,
     identities: LruMap<IdentityHash, TokenBucket>,
 }
@@ -107,6 +129,7 @@ impl Admission {
     pub(crate) fn new(config: AdmissionConfig) -> Self {
         Self {
             node: TokenBucket::full(&config.verify_node, Millis(0)),
+            proofs_node: TokenBucket::full(&config.verify_proofs_node, Millis(0)),
             interfaces: BTreeMap::new(),
             identities: LruMap::new(config.rate_limit_entries_max),
             config,
@@ -125,19 +148,45 @@ impl Admission {
         self.interfaces.remove(&id);
     }
 
-    /// Takes a signature check from the interface's budget and the node's,
-    /// or from neither. Refused for an untracked interface past the limit.
+    /// Takes an announce's signature check from the interface's budget and
+    /// the node's, or from neither. Refused for an untracked interface past
+    /// the limit.
     pub(crate) fn admit_for_verification(&mut self, id: InterfaceId, now: Millis) -> bool {
+        self.admit(id, now, Check::Announce)
+    }
+
+    /// As [`Admission::admit_for_verification`], for a proof's signature,
+    /// from the proofs' budgets (D62).
+    pub(crate) fn admit_proof_verification(&mut self, id: InterfaceId, now: Millis) -> bool {
+        self.admit(id, now, Check::Proof)
+    }
+
+    fn admit(&mut self, id: InterfaceId, now: Millis, check: Check) -> bool {
         let config = self.config;
-        let node_has = self.node.has(&config.verify_node, now);
+        let (per_interface, per_node, node) = match check {
+            Check::Announce => (
+                config.verify_per_interface,
+                config.verify_node,
+                &mut self.node,
+            ),
+            Check::Proof => (
+                config.verify_proofs_per_interface,
+                config.verify_proofs_node,
+                &mut self.proofs_node,
+            ),
+        };
+        let node_has = node.has(&per_node, now);
         let Some(state) = interface(&mut self.interfaces, &config, id, now) else {
             return false;
         };
-        if !node_has || !state.verify.has(&config.verify_per_interface, now) {
+        let bucket = match check {
+            Check::Announce => &mut state.verify,
+            Check::Proof => &mut state.verify_proofs,
+        };
+        if !node_has || !bucket.has(&per_interface, now) {
             return false;
         }
-        state.verify.take(&config.verify_per_interface, now)
-            && self.node.take(&config.verify_node, now)
+        bucket.take(&per_interface, now) && node.take(&per_node, now)
     }
 
     /// Lowers `id`'s score for an announce that failed to parse or verify.
@@ -200,6 +249,7 @@ fn interface<'a>(
     }
     Some(interfaces.entry(id).or_insert_with(|| InterfaceState {
         verify: TokenBucket::full(&config.verify_per_interface, now),
+        verify_proofs: TokenBucket::full(&config.verify_proofs_per_interface, now),
         score: TokenBucket::full(&config.bad_announces_per_interface, now),
         new_paths: TokenBucket::full(&config.new_paths_per_interface, now),
     }))

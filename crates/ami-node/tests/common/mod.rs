@@ -18,8 +18,13 @@ pub fn keys(seed: u8) -> IdentityKeys {
 }
 
 pub fn engine(seed: u8) -> (Engine, Inboxes) {
+    engine_with(seed, RouterConfig::default())
+}
+
+/// As `engine`, with the router configured by the caller.
+pub fn engine_with(seed: u8, config: RouterConfig) -> (Engine, Inboxes) {
     let inboxes = Inboxes::new(InboundConfig::default());
-    let mut engine = Engine::new(keys(seed), RouterConfig::default(), inboxes.clone()).unwrap();
+    let mut engine = Engine::new(keys(seed), config, inboxes.clone()).unwrap();
     assert!(engine.open_interface(LINK, 10_000_000, false, NOW));
     (engine, inboxes)
 }

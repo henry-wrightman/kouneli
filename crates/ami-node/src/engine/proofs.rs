@@ -49,11 +49,11 @@ impl Engine {
     }
 
     /// Only a proof of a packet this node sent and still awaits costs
-    /// anything: it spends the interface's budget and a signature check
-    /// (spec §8) before it is verified against the identity the packet was
-    /// sealed for. One that fails lowers the interface's score, as a bad
-    /// announce does; an explicit one claiming another hash fails before it
-    /// spends anything (D52).
+    /// anything: it spends the interface's budget and a signature check from
+    /// the proofs' own budget (spec §8, D62) before it is verified against
+    /// the identity the packet was sealed for. One that fails lowers the
+    /// interface's score, as a bad announce does; an explicit one claiming
+    /// another hash fails before it spends anything (D52).
     fn take_own_proof(&mut self, proof: &ProofPacket, interface: InterfaceId, now: Millis) {
         let forged = self.receipts.claims_other(proof);
         if !forged && !self.verification_allowed(interface, Flow::Anonymous, now) {
@@ -123,9 +123,10 @@ impl Engine {
         self.receipts.set_wait(wait);
     }
 
-    /// Spends `interface`'s inbound budget, in `flow`, and a signature check.
+    /// Spends `interface`'s inbound budget, in `flow`, and a signature check
+    /// from the proofs' own budgets (D62).
     fn verification_allowed(&mut self, interface: InterfaceId, flow: Flow, now: Millis) -> bool {
         self.budget.allow(interface, flow, now)
-            && self.router.admit_for_verification(interface, now)
+            && self.router.admit_proof_verification(interface, now)
     }
 }

@@ -6,8 +6,8 @@
 
 use ami_link::{CONTEXT_LINK_CLOSE, LinkId, proves_link};
 use ami_route::Millis;
-use ami_types::InterfaceId;
 use ami_types::limits::{MAX_HOPS, MTU};
+use ami_types::{Destination, InterfaceId};
 use ami_wire::Packet;
 
 use crate::budget::Flow;
@@ -18,9 +18,9 @@ use crate::relay_links::Step;
 
 impl Engine {
     /// Passes on a packet for a link this node relays. The arrival
-    /// interface's budget, and for a proof the node's signature budget, are
-    /// spent before the proof's signature is checked, and only once the
-    /// cheap checks pass.
+    /// interface's budget, and for a proof a check from the proofs' signature
+    /// budgets, are spent before the proof's signature is checked, and only
+    /// once the cheap checks pass.
     pub(super) fn relay_link_packet(
         &mut self,
         packet: &Packet<'_>,
@@ -43,16 +43,10 @@ impl Engine {
         {
             return;
         }
-        // Proofs draw on the node-wide signature budget announces use, so
-        // forged ones can't spend more CPU than forged announces (spec §8).
-        if let Step::ProofTo(_, destination) = step {
-            let proven = self.router.admit_for_verification(arrival, now)
-                && self.router.identity(&destination).is_some_and(|identity| {
-                    proves_link(LinkId::from_destination(link), &identity, packet)
-                });
-            if !proven {
-                return;
-            }
+        if let Step::ProofTo(_, destination) = step
+            && !self.relayed_proof_verifies(packet, destination, arrival, now)
+        {
+            return;
         }
         let Ok(bytes) = Packet { hops, ..*packet }.encode(MTU) else {
             return;
@@ -65,5 +59,31 @@ impl Engine {
         {
             self.relay_links.used(&link, now);
         }
+    }
+
+    /// Whether the destination's proof of a relayed link verifies. The check
+    /// draws on the proofs' own signature budgets, per interface and for the
+    /// node, so forged proofs cost bounded CPU and can't stop the node
+    /// verifying announces (spec §8, D62). A proof that fails lowers the
+    /// interface's score, as a failed delivery proof does (D48).
+    fn relayed_proof_verifies(
+        &mut self,
+        packet: &Packet<'_>,
+        destination: Destination,
+        arrival: InterfaceId,
+        now: Millis,
+    ) -> bool {
+        if !self.router.admit_proof_verification(arrival, now) {
+            return false;
+        }
+        let Some(identity) = self.router.identity(&destination) else {
+            return false;
+        };
+        let link = LinkId::from_destination(packet.destination);
+        let proven = proves_link(link, &identity, packet);
+        if !proven {
+            self.router.report_bad_announce(arrival, now);
+        }
+        proven
     }
 }

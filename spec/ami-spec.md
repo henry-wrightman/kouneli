@@ -57,7 +57,7 @@ Status: draft for Phase 0. Values marked *provisional* must be confirmed by meas
 | `ami-types` | Identity hashes, destinations, priority classes, limits, errors | none | 1,500 |
 | `ami-crypto` | Wrappers over reviewed crypto libraries | types | 1,400 |
 | `ami-wire` | Packet encoding, strict parsing, packet hashes, and announce signing and verification for each mode | types, crypto | 2,500 |
-| `ami-route` | Announces, path tables, bandwidth budgets | types, wire | 4,000 |
+| `ami-route` | Announces, path tables, bandwidth budgets | types, wire | 4,500 |
 | `ami-link` | Encrypted sessions, delivery | types, crypto, wire | 6,000 |
 | `ami-iface` | Interface drivers: TCP, UDP, RNode serial or Bluetooth | types, wire | 5,000 |
 | `ami-transfer` | Chunked transfer: splitting, reassembly and its limits | types, crypto | 2,000 |
