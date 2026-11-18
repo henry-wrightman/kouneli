@@ -136,13 +136,19 @@ impl Receipts {
         self.awaiting.retain(|_, awaiting| awaiting.is_live(now));
     }
 
+    /// Forgets every awaited packet, leaving their receipts unconfirmed, as
+    /// when the node stops.
+    pub(crate) fn clear(&mut self) {
+        self.awaiting.clear();
+    }
+
     /// When the next wait runs out, if any packet is awaited.
     pub(crate) fn next_expiry(&self) -> Option<Millis> {
         self.awaiting.values().map(|awaiting| awaiting.until).min()
     }
 
     /// Single packets whose proofs are awaited, counting any that expired
-    /// since the last send.
+    /// since the last send or tick.
     pub(crate) fn len(&self) -> usize {
         self.awaiting.len()
     }

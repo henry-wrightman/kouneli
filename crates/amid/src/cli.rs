@@ -37,8 +37,9 @@ pub struct RunConfig {
     pub aspects: Vec<Aspect>,
     /// Relay and forward for other nodes (D40).
     pub transport: bool,
-    /// Prove deliveries of single packets to the node (D47, D52).
-    pub prove_deliveries: bool,
+    /// Don't prove deliveries of single packets to the node, which nodes do
+    /// by default (D47, D52, D61).
+    pub skip_proofs: bool,
 }
 
 /// Why the command line was refused.
@@ -81,7 +82,7 @@ impl fmt::Display for ArgsError {
 /// The usage text.
 pub const USAGE: &str = "usage: amid run --data DIR [--listen ADDR]... [--connect ADDR]...
                 [--udp BIND,BROADCAST]... [--aspect NAME]... [--transport]
-                [--prove-deliveries]
+                [--no-prove-deliveries]
        amid status --data DIR
        amid send --data DIR --to DESTINATION [--class CLASS] TEXT
        amid subscribe --data DIR --aspect NAME
@@ -127,8 +128,12 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunConfig, ArgsEr
             config.transport = true;
             continue;
         }
+        // Proving is the default since D61; the old flag still parses.
         if flag == "--prove-deliveries" {
-            config.prove_deliveries = true;
+            continue;
+        }
+        if flag == "--no-prove-deliveries" {
+            config.skip_proofs = true;
             continue;
         }
         let name = flag_name(&flag)?;
@@ -231,24 +236,24 @@ mod tests {
     }
 
     #[test]
-    fn prove_deliveries_takes_no_value_and_is_off_unless_asked() {
-        let Ok(Command::Run(config)) = parse(args("run --data d")) else {
-            panic!("should parse");
-        };
-        assert!(!config.prove_deliveries);
-        for line in [
-            "run --prove-deliveries --data d",
-            "run --data d --prove-deliveries --transport",
+    fn proving_is_on_unless_turned_off_and_its_flags_take_no_value() {
+        for (line, skip) in [
+            ("run --data d", false),
+            ("run --prove-deliveries --data d", false),
+            ("run --no-prove-deliveries --data d", true),
+            ("run --data d --no-prove-deliveries --transport", true),
         ] {
             let Ok(Command::Run(config)) = parse(args(line)) else {
                 panic!("{line} should parse");
             };
-            assert!(config.prove_deliveries, "{line}");
+            assert_eq!(config.skip_proofs, skip, "{line}");
         }
-        assert_eq!(
-            parse(args("run --data d --prove-deliveries yes")),
-            Err(ArgsError::Unknown("yes".into()))
-        );
+        for line in [
+            "run --data d --prove-deliveries yes",
+            "run --data d --no-prove-deliveries yes",
+        ] {
+            assert_eq!(parse(args(line)), Err(ArgsError::Unknown("yes".into())));
+        }
     }
 
     #[test]

@@ -7,6 +7,7 @@
 //! it unresolved, when the wait runs out, the link closes or the node
 //! stops, makes the receipt unconfirmed. Waiting needs no async runtime.
 
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -29,8 +30,10 @@ pub enum Delivery {
 #[derive(Debug)]
 struct State {
     delivery: Delivery,
-    /// Tasks waiting in [`SendReceipt::delivered`], one each.
-    wakers: Vec<Waker>,
+    /// Each future waiting in [`SendReceipt::delivered`] keeps one slot,
+    /// freed when it is dropped, so the map holds only live waiters.
+    wakers: BTreeMap<u64, Waker>,
+    next_slot: u64,
 }
 
 type Shared = Arc<Mutex<State>>;
@@ -60,7 +63,8 @@ impl SendReceipt {
     pub fn tracked() -> (Self, ReceiptResolver) {
         let state = Arc::new(Mutex::new(State {
             delivery: Delivery::Pending,
-            wakers: Vec::new(),
+            wakers: BTreeMap::new(),
+            next_slot: 0,
         }));
         let receipt = Self {
             state: Some(Arc::clone(&state)),
@@ -80,28 +84,48 @@ impl SendReceipt {
     /// Waits until the message is no longer [`Delivery::Pending`], and
     /// says what became of it. Works on any async runtime, or none.
     pub async fn delivered(&self) -> Delivery {
-        Settled(self).await
+        Settled {
+            receipt: self,
+            slot: None,
+        }
+        .await
     }
 }
 
-/// The future [`SendReceipt::delivered`] waits on.
-struct Settled<'a>(&'a SendReceipt);
+/// The future [`SendReceipt::delivered`] waits on, with its waker's slot
+/// once it has one.
+struct Settled<'a> {
+    receipt: &'a SendReceipt,
+    slot: Option<u64>,
+}
 
 impl Future for Settled<'_> {
     type Output = Delivery;
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Delivery> {
-        let Some(state) = &self.0.state else {
+        let this = self.get_mut();
+        let Some(state) = &this.receipt.state else {
             return Poll::Ready(Delivery::Unconfirmed);
         };
         let mut state = lock(state);
         if state.delivery != Delivery::Pending {
             return Poll::Ready(state.delivery);
         }
-        if !state.wakers.iter().any(|waker| waker.will_wake(cx.waker())) {
-            state.wakers.push(cx.waker().clone());
+        let slot = this.slot.unwrap_or(state.next_slot);
+        if this.slot.is_none() {
+            state.next_slot = state.next_slot.wrapping_add(1);
+            this.slot = Some(slot);
         }
+        state.wakers.insert(slot, cx.waker().clone());
         Poll::Pending
+    }
+}
+
+impl Drop for Settled<'_> {
+    fn drop(&mut self) {
+        if let (Some(state), Some(slot)) = (&self.receipt.state, self.slot) {
+            lock(state).wakers.remove(&slot);
+        }
     }
 }
 
@@ -129,7 +153,7 @@ impl ReceiptResolver {
             core::mem::take(&mut state.wakers)
         };
         // Woken after the lock is released, so a waiter can take it at once.
-        for waker in wakers {
+        for waker in wakers.into_values() {
             waker.wake();
         }
     }

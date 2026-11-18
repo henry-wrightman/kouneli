@@ -91,3 +91,47 @@ fn a_link_messages_receipt_is_unconfirmed_when_the_link_goes_first() {
     a.close_interface(LINK);
     assert_eq!(receipt.delivery(), Delivery::Unconfirmed);
 }
+
+#[test]
+fn a_link_message_held_behind_a_gap_is_delivered_only_when_the_gap_fills() {
+    let (mut a, mut b, to, _stream) = pair();
+    let first = on_link(&mut a, &mut b, &to);
+    let (_, _lost) = a.next_frame(NOW).unwrap();
+    let second = a.send(&to, Priority::Payment, b"n", NOW).unwrap();
+    // The second arrives and is acknowledged, but `b` holds it for the first.
+    pump(&mut a, &mut b);
+    pump(&mut b, &mut a);
+    assert_eq!(second.delivery(), Delivery::Pending);
+    // The first's retry fills the gap; both are delivered.
+    let retry_at = a.next_wake();
+    a.tick(retry_at);
+    let frames: Vec<Vec<u8>> = std::iter::from_fn(|| a.next_frame(retry_at))
+        .map(|(_, frame)| frame)
+        .collect();
+    for frame in &frames {
+        b.receive(LINK, frame, retry_at);
+    }
+    let acks: Vec<Vec<u8>> = std::iter::from_fn(|| b.next_frame(retry_at))
+        .map(|(_, frame)| frame)
+        .collect();
+    for ack in &acks {
+        a.receive(LINK, ack, retry_at);
+    }
+    assert_eq!(first.delivery(), Delivery::Delivered);
+    assert_eq!(second.delivery(), Delivery::Delivered);
+}
+
+#[test]
+fn abandoning_receipts_leaves_them_unconfirmed() {
+    let (mut a, mut b, to, _stream) = pair();
+    let on_the_link = on_link(&mut a, &mut b, &to);
+    a.set_open_links(false);
+    let (mut c, _) = engine(20);
+    let other = c.register(&aspect(), NOW);
+    pump(&mut c, &mut a);
+    let single = a.send(&other, Priority::Bulk, b"m", NOW).unwrap();
+    assert_eq!(single.delivery(), Delivery::Pending);
+    a.abandon_receipts();
+    assert_eq!(on_the_link.delivery(), Delivery::Unconfirmed);
+    assert_eq!(single.delivery(), Delivery::Unconfirmed);
+}

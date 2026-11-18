@@ -21,8 +21,9 @@ pub const REVERSE_TABLE_MAX: usize = 4_096;
 /// interface, so one host can hold at most a quarter of the table.
 pub const REVERSE_PER_INTERFACE: usize = 256;
 
-/// How long a packet is remembered: as long as its sender waits for the
-/// proof (*provisional*).
+/// How long a relay remembers a packet for its proof (*provisional*): at
+/// least a sender's default proof wait of 10 seconds (D61). A sender set to
+/// wait longer gets no relayed proof after this.
 pub const REVERSE_WAIT: Millis = Millis(60_000);
 
 /// The bytes of a packet hash.

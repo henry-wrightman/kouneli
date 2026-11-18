@@ -33,12 +33,13 @@ struct Events {
 
 /// Stops the node when the driver ends for any reason: shutdown, the node
 /// being dropped, or a panic. Sends are then refused rather than queued with
-/// nothing to take them.
+/// nothing to take them, and receipts still waiting are unconfirmed (D61).
 struct StopOnExit<'a>(&'a Ami<Backend>, &'a Shared);
 
 impl Drop for StopOnExit<'_> {
     fn drop(&mut self) {
         self.0.close();
+        self.0.backend().engine().abandon_receipts();
         self.1.stop();
         self.1.interfaces.store(0, Ordering::Release);
     }

@@ -130,6 +130,27 @@ fn a_resolver_dropped_unresolved_leaves_its_receipt_unconfirmed() {
 }
 
 #[test]
+fn a_dropped_wait_leaves_no_waker_behind() {
+    let (receipt, resolver) = SendReceipt::tracked();
+    let kept = Arc::new(Wakes::default());
+    let mut waiting = pin!(receipt.delivered());
+    assert_eq!(poll_once(waiting.as_mut(), &kept), Poll::Pending);
+    // Many waits, each polled once with its own waker and then dropped.
+    let dropped = Arc::new(Wakes::default());
+    for _ in 0..1_000 {
+        let mut gone = pin!(receipt.delivered());
+        assert_eq!(poll_once(gone.as_mut(), &dropped), Poll::Pending);
+    }
+    // Only the waker still waiting holds a reference: the test's, and its.
+    assert_eq!(Arc::strong_count(&dropped), 1);
+    assert_eq!(Arc::strong_count(&kept), 2);
+    resolver.delivered();
+    assert_eq!(kept.0.load(Ordering::SeqCst), 1);
+    assert_eq!(dropped.0.load(Ordering::SeqCst), 0);
+    assert_eq!(poll_once(waiting, &kept), Poll::Ready(Delivery::Delivered));
+}
+
+#[test]
 fn an_untracked_receipt_needs_no_waiting() {
     let wakes = Arc::new(Wakes::default());
     let receipt = SendReceipt::accepted();
