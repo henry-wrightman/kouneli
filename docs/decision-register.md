@@ -944,7 +944,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
     - it ticks the session, reads, feeds what arrived, and writes what the session asks for;
     - interrupted or timed-out reads are retried, and any other error ends the run;
     - every byte each way and every event goes to the caller as a `Record` with its time, which is the hardware record ADR 0005 asks for. The bytes of a write that fails partway aren't recorded, and a read that finishes just after the stop time is recorded with its own time.
-    - The blocking thread and the `Interface` queues come once the radio may be turned on.
+    - The blocking thread and the `Interface` queues come once the radio may be turned on. *Changed by D66: they come now, with the radio still off.*
   - **Tests without hardware.**
     - A fake port plays the device for the loop.
     - A pseudo-terminal shows that all 256 byte values pass unchanged both ways, that reads time out, and that flow control and other flags left on the port are cleared.
@@ -1106,7 +1106,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Time on air.** A packet longer than one LoRa packet is split by the device into parts (ADR 0005), and how, including any header the device adds, is *Hardware*. The gate allows 4 bytes of header in every part (*provisional*, on the long side). So a 150-byte announce costs one 154-byte LoRa packet, and a 500-byte packet two, of 255 and 253 bytes. The preamble is taken as 20 symbols (*provisional*, on the long side), with D53's explicit header and CRC on. The device's real preamble is *Hardware* too.
   - **Transmit power.** Spec §7 allows up to 500 mW at 869.4–869.65 MHz. RNode takes whole dBm, and 27 dBm is 501 mW, so the limit there is 26 dBm. `RnodeConfig::rules` refuses a configuration above it, and the session and the gate both use it, so nothing is written to a device set too high. A channel that reaches into the band gets the limit too, the stricter rule as for its airtime. Elsewhere spec §7 names no power limit, and none is applied (D53's rule: nothing beyond the spec).
 - **What it doesn't do:**
-  - **Turn the radio on, or send.** The gate decides; the driver thread that writes packets comes after hardware (ADR 0005, D57).
+  - **Turn the radio on, or send.** The gate decides; the driver thread that writes packets comes after hardware (ADR 0005, D57). *Changed by D66: the driver writes packets now, with the radio off.*
   - **Power as radiated.** Regulations limit radiated power, which depends on the antenna. The limit applies to the power the device is set to.
   - **Tell the engine.** The node doesn't know an interface refuses encryption, so it may still try to send there, and the gate drops it. Telling the engine, so it routes encrypted traffic elsewhere, waits for the driver. *Resolved by D65.*
   - **Learn the real split.** Part sizes, the device's header, its preamble and its delay wait for hardware; the allowances then become measured figures. A device that waits longer than 50 ms to start, say for a busy channel, breaks the bound; the driver will need to learn when frames really went out.
@@ -1127,6 +1127,24 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Refuse to receive.** Encrypted packets arriving on a marked interface are opened and delivered as usual; spec §7 forbids sending them, and nothing is sent back.
   - **Mark interfaces from configuration.** No driver opens an amateur interface yet; the RNode driver will mark one from its region (`RadioRules::encryption`).
 - **Revisit when:** the RNode driver arrives, or paths can be chosen among interfaces, which would let the node's own traffic avoid marked ones.
+
+### D66. The RNode driver, radio still off
+
+- **Why:** D57 left the driver thread and the `Interface` until the radio may be turned on, which waits for a hardware session (ADR 0005). That session is some way off, and the driver doesn't need the radio to be built and tested: a pseudo-terminal plays the device as the ADR 0005 captures did. Built now, the hardware session goes straight from confirming facts to measuring (Phase 1 item 15), and only turning the radio on remains.
+- **Choice:**
+  - **`ami_iface::rnode::start(id, port, config)`** takes any blocking `Read + Write` port whose reads time out, such as `open_port`'s serial port, and returns the same `Interface` as TCP and UDP: bounded queues each way and counters. It checks the configuration first: a channel or transmit power the region refuses fails with `InvalidInput` before anything is written or any thread starts.
+  - **A thread of its own** (ADR 0003: the protocol crates use no runtime, and the port blocks). Each turn it runs the session's timers, makes one read, which must wait for bytes (`open_port`'s wait 100 ms, D57), acts on what arrived, and sends. Received packets go up the interface once the device is configured; ones the device passes on before then are dropped.
+  - **Written when the radio is free, and charged from then.** Packets to send wait in the interface's queue until the device is configured. Afterwards a packet is taken from the queue only once the gate says the radio is free, admitted at that moment and written at once, so its airtime charge (D64) starts when it is really written. Waiting for its slot after admitting it could have written it up to a read's wait late, past the margin D64 charges. A packet that can't be encoded, such as an empty one, or that the gate refuses, is dropped before anything is charged and counted in the new `refused_radio` stat. Between frames the radio may then sit idle for up to a read's wait.
+  - **The radio is never turned on.** The session writes radio state off first and nothing writes it on (D56), so a real device configured this way sends nothing. Turning it on is a single step left for after the hardware session.
+  - **Stopping.** The thread stops when the interface is dropped (its queue closes), the session fails, the port fails to read or write, or the port hangs up; the interface then reads as closed. An unplugged USB serial device's reads return nothing at once (D57), so 50 empty reads in a row that each return within 5 ms count as a hangup, rather than spinning a core. A device that never answers closes the interface after detection times out, about 4 s after it starts.
+  - **`InterfaceKind::Rnode`.** A shared medium (D21), with the MTU of the other kinds: the device splits a packet longer than one LoRa packet (ADR 0005). Its announce budget assumes 300 bits a second unless configured (*provisional*), about LoRa's slowest usual setting.
+  - **`Interface::encryption_allowed`** is false on a channel the region keeps free of encryption (amateur use), so the runner can mark the node's interface (D65).
+- **What it doesn't do:**
+  - **Reopen.** A closed interface stays closed; reopening the port with a new gate, and so a fresh airtime history (D64), is the runner's.
+  - **Say why it closed.** The session's error or the port's is dropped; the interface only reads as closed. Nor does the driver keep the hardware record `drive` gives (D57); the probe tool keeps that.
+  - **Time out writes** (D57). A device that stops reading blocks a write, and the thread with it, until it reads again.
+  - **Wire it into the runner or `amid`.** Opening an RNode from configuration, its bitrate from the LoRa settings, and marking the engine's interface come next.
+- **Revisit when:** hardware confirms ADR 0005, which turns the radio on, or the runner opens RNodes.
 
 ## Deferred past the MVP
 

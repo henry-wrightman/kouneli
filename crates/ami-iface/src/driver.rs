@@ -27,6 +27,8 @@ pub struct Interface {
     counters: Arc<Counters>,
     local: Option<std::net::SocketAddr>,
     tasks: Vec<AbortHandle>,
+    /// Whether it may carry encrypted traffic (spec §7, CRYPTO-1).
+    encryption: bool,
 }
 
 /// What an interface has dropped so far.
@@ -38,6 +40,9 @@ pub struct InterfaceStats {
     pub refused_outgoing: u64,
     /// Frames or datagrams dropped as malformed, oversized or too short.
     pub bad_frames: u64,
+    /// Packets a radio refused to send: over its airtime limit, encrypted on
+    /// an amateur channel, or that it couldn't read or encode (D64, D66).
+    pub refused_radio: u64,
 }
 
 /// Counters the driver's tasks share with the interface.
@@ -46,6 +51,7 @@ struct Counters {
     dropped_incoming: AtomicU64,
     refused_outgoing: AtomicU64,
     bad_frames: AtomicU64,
+    refused_radio: AtomicU64,
 }
 
 /// The reader's end of an interface: where received packets go, and the
@@ -60,6 +66,11 @@ impl Uplink {
     /// Counts frames or datagrams dropped as malformed.
     pub(crate) fn bad_frames(&self, count: u64) {
         self.counters.bad_frames.fetch_add(count, Ordering::Relaxed);
+    }
+
+    /// Counts a packet a radio's limits refused.
+    pub(crate) fn refused_radio(&self) {
+        self.counters.refused_radio.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Hands a received packet up. Returns false once the interface is gone.
@@ -95,6 +106,7 @@ impl Interface {
             counters: Arc::clone(&counters),
             local,
             tasks: Vec::new(),
+            encryption: true,
         };
         let uplink = Uplink {
             incoming: incoming_tx,
@@ -106,6 +118,19 @@ impl Interface {
     /// Keeps the driver's tasks, so dropping the interface stops them.
     pub(crate) fn hold(&mut self, tasks: impl IntoIterator<Item = AbortHandle>) {
         self.tasks.extend(tasks);
+    }
+
+    /// Marks the interface as one that may carry nothing encrypted.
+    pub(crate) const fn refuse_encryption(&mut self) {
+        self.encryption = false;
+    }
+
+    /// Whether the interface may carry encrypted traffic: false on a radio
+    /// channel configured for amateur use (spec §7, CRYPTO-1). The node
+    /// should be told, so it sends nothing encrypted there (D65).
+    #[must_use]
+    pub const fn encryption_allowed(&self) -> bool {
+        self.encryption
     }
 
     /// The interface's ID, chosen by whoever opened it.
@@ -179,6 +204,7 @@ impl Interface {
             dropped_incoming: self.counters.dropped_incoming.load(Ordering::Relaxed),
             refused_outgoing: self.counters.refused_outgoing.load(Ordering::Relaxed),
             bad_frames: self.counters.bad_frames.load(Ordering::Relaxed),
+            refused_radio: self.counters.refused_radio.load(Ordering::Relaxed),
         }
     }
 }

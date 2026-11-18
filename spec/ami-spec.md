@@ -59,7 +59,7 @@ Status: draft for Phase 0. Values marked *provisional* must be confirmed by meas
 | `ami-wire` | Packet encoding, strict parsing, packet hashes, and announce signing and verification for each mode | types, crypto | 2,500 |
 | `ami-route` | Announces, path tables, bandwidth budgets | types, wire | 4,500 |
 | `ami-link` | Encrypted sessions, delivery | types, crypto, wire | 6,500 |
-| `ami-iface` | Interface drivers: TCP, UDP, RNode serial or Bluetooth | types, wire | 5,000 |
+| `ami-iface` | Interface drivers: TCP, UDP, RNode serial or Bluetooth | types, wire | 6,500 |
 | `ami-transfer` | Chunked transfer: splitting, reassembly and its limits | types, crypto | 2,000 |
 | `ami-core` | Public API, wiring, backend trait | all of the above | 1,500 |
 | `ami-node` | The Reticulum-compatible backend: a node engine with no I/O that wires routing, links, transfers and identity | types, crypto, wire, route, link, transfer, core | 9,000 |
