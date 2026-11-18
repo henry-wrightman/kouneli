@@ -1,0 +1,42 @@
+# Testing routine
+
+Agreed with the human on 2026-11-18, for Ami and Kizuna alike. The full suite was running at every stop in both repositories, and their heavy runs overlapped on one machine, so a pull request's checks took 90 minutes or more. The routine below runs each tier as often as it is useful, and no more.
+
+## Tiers
+
+| Tier | When | What |
+| --- | --- | --- |
+| `just quick` | While iterating, and in the Stop hook | Format, Clippy, harness checks, and the unit tests (`--lib`) of the crates changed since `origin/main` |
+| `just feature [crates]` | When a piece of a feature is done, before a review | `quick`, then every test of the changed crates, or of the ones named |
+| `just check` | Once per pull request, inside `gate` | Format, Clippy, harness checks, docs, every test of every crate, and the supply chain |
+| `just gate [base]` | Once per pull request, after its reviews | `check`, then mutation testing of the protocol code changed since `base` |
+| `just interop` | When the wire format or the daemon changed | The interop suite against the pinned reference (ADR 0004) |
+| QA session | At milestones the human plans | Full mutation testing, the interop suite with `--test-threads 1`, and a Kizuna devnet run, then the fixes they need |
+
+**Most of Ami's tests are integration tests** in each crate's `tests/` directory, not unit tests. So `quick` checks little beyond lints and the harness, and `feature` is the tier that runs a change's tests. Run it before every review.
+
+## Rules
+
+- **While iterating, run the one test you're changing:** `cargo test -p <crate> --all-features --test <file> <name>`. Use `--all-features`, as every tier does, so cargo reuses one set of builds. Don't run a heavier tier to check a small fix.
+- **The Stop hook runs `just quick`.** It skips the run if nothing changed since the last green one (`target/.quick-green`). Don't also run the full suite by hand before stopping.
+- **Reviews come before the heavy tiers,** so their fixes don't make you run them again. Run `gate` once, after the last review round. After that, rerun only what a later change touches: its crates with `feature`, and `interop` if the wire format or the daemon changed.
+- **Heavy runs take one lock** (`tools/testing/heavy.sh`), shared by every Rust repository on the machine at `~/.cache/rust-heavy.lock`. Ami's and Kizuna's full suites queue instead of overlapping. `check`, `feature`, `gate`, `mutants` and `interop` take it themselves.
+- **Mutation testing** covers the protocol crates (spec §15's `ami-wire`, `ami-route` and `ami-link`, plus `ami-node`) changed since the base, on the diff only, at `--jobs 2` at most. Add new files to git first: the diff leaves out untracked ones. To recheck a gap you closed, run one function: `cargo mutants -p <crate> -f <file> --re <name>`.
+- **A test that fails under load but passes alone** is noted in the PR as a flake, not chased with reruns of the whole tier.
+
+## Build profiles
+
+- **Dependencies are built optimized in every build** (`[profile.dev.package."*"]`, `opt-level = 2`). They change rarely, and signing and verifying dominate the simulator and interop tests.
+- **The heavy tiers build tests with the `sim` profile:** Ami's crates at `opt-level = 1`, with overflow checks and debug assertions on, as in dev.
+- **`quick` stays unoptimized,** so an edit rebuilds fast.
+
+## QA sessions
+
+At milestones, Ami and Kizuna get a planned block, one repository at a time: each Kizuna re-pin of Ami, the end of Kizuna's item 17d, and the end of Phase 1. In it:
+
+- full mutation testing of the protocol crates;
+- the interop suite with `--test-threads 1`;
+- a Kizuna devnet run over Ami;
+- fixing what these find.
+
+Pull requests between milestones pay only for their own `gate`.

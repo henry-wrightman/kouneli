@@ -28,7 +28,7 @@ If the spec and the code disagree, the spec wins. If the spec is wrong or unclea
 1. Pick one task from the checklist or an issue. One concern per change.
 2. Write the failing test or invariant first. For a bug, the test must fail on the current code.
 3. Make the smallest change that passes. Add an abstraction only when a second real use exists.
-4. Run `just check` (format, lints, architecture and size checks, fast tests). The Stop hook runs it too.
+4. While iterating, run the tests you're changing and `just quick` (format, lints, architecture and size checks, the changed crates' unit tests); the Stop hook runs `just quick` too. Before a review, `just feature`. Once per pull request, after its reviews, `just gate`. See `docs/testing.md`.
 5. Ask for a fresh review: a separate reviewer gets the diff and the spec, not your reasoning.
 6. Open a PR using the template: requirement, threat considered, tests added, what isn't verified.
 
