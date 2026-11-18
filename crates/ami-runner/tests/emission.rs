@@ -62,7 +62,7 @@ fn stored_after_registering(dir: &Dir, before: Option<String>) -> u64 {
         .unwrap()
         .block_on(async {
             let keys = IdentityKeys::generate().unwrap();
-            let node = Node::start_with_store(
+            let node = Node::start_with(
                 keys,
                 InboundConfig::default(),
                 NodeOptions::default(),

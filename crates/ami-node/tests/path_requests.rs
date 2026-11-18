@@ -81,8 +81,8 @@ fn a_send_with_no_path_asks_for_one_and_the_destination_answers() {
     let (mut a, mut b, b_inboxes, to) = unheard();
     let stream = b_inboxes.stream(to, &aspect());
     assert_eq!(
-        a.send(&to, Priority::Bulk, b"m", NOW),
-        Err(SendError::NoPath)
+        a.send(&to, Priority::Bulk, b"m", NOW).err(),
+        Some(SendError::NoPath),
     );
     let asked = frames(&mut a, NOW);
     let wanted = requests(&asked);
@@ -261,8 +261,8 @@ fn requests_take_at_most_a_quarter_of_the_control_queue() {
 fn a_send_to_the_nodes_own_destination_asks_nothing() {
     let (_, mut b, _, to) = unheard();
     assert_eq!(
-        b.send(&to, Priority::Bulk, b"m", NOW),
-        Err(SendError::NoPath)
+        b.send(&to, Priority::Bulk, b"m", NOW).err(),
+        Some(SendError::NoPath),
     );
     assert!(frames(&mut b, NOW).is_empty());
 }

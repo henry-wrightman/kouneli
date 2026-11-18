@@ -6,6 +6,7 @@
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
 
+mod support;
 mod vectors;
 
 use vectors::nodes::NodeHarness;

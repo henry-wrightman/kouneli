@@ -70,8 +70,8 @@ pub async fn start(config: &RunConfig) -> Result<Node, RunError> {
         .transport(config.transport)
         .prove_deliveries(config.prove_deliveries);
     let store = EmissionStore::open(&config.data).map_err(RunError::Emission)?;
-    let node = Node::start_with_store(keys, InboundConfig::default(), options, store)
-        .map_err(RunError::Node)?;
+    let node =
+        Node::start_with(keys, InboundConfig::default(), options, store).map_err(RunError::Node)?;
     if config.transport {
         log("relaying and forwarding for other nodes");
     }
@@ -134,7 +134,7 @@ mod tests {
 
     use super::{RunError, add};
     use ami_runner::Node;
-    use ami_runner::emission::EmissionError;
+    use ami_runner::emission::{EmissionError, EmissionStore};
     use ami_runner::keys::KeysError;
 
     #[test]
@@ -143,9 +143,13 @@ mod tests {
             .enable_all()
             .build()
             .unwrap();
+        let dir = std::env::temp_dir().join(format!("amid-stopped-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir(&dir).unwrap();
+        let store = EmissionStore::open(&dir).unwrap();
         runtime.block_on(async {
-            let node =
-                Node::start(IdentityKeys::generate().unwrap(), InboundConfig::default()).unwrap();
+            let keys = IdentityKeys::generate().unwrap();
+            let node = Node::start(keys, InboundConfig::default(), store).unwrap();
             node.shutdown();
             assert!(node.is_stopped());
             let any = "127.0.0.1:0".parse().unwrap();
@@ -153,6 +157,7 @@ mod tests {
             let added = tokio::time::timeout(Duration::from_secs(1), add(&node, udp)).await;
             assert_eq!(added, Ok(Err(())));
         });
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

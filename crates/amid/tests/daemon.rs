@@ -75,7 +75,7 @@ fn two_daemons_talk_and_keep_their_identities() {
                 .network()
                 .send(&to_b, Priority::Bulk, Bytes::from_static(b"hello"))
                 .await;
-            if sent != Err(SendError::NoPath) {
+            if !matches!(sent, Err(SendError::NoPath)) {
                 break;
             }
             sleep(Duration::from_millis(10)).await;

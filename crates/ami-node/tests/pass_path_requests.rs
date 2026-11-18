@@ -93,8 +93,8 @@ fn a_sender_two_relays_away_asks_and_the_answer_comes_back() {
     let (mut line, b_inboxes, to) = line(true);
     let stream = b_inboxes.stream(to, &aspect());
     assert_eq!(
-        line[0].send(&to, Priority::Bulk, b"m", LATER),
-        Err(SendError::NoPath)
+        line[0].send(&to, Priority::Bulk, b"m", LATER).err(),
+        Some(SendError::NoPath),
     );
     let asked = requests(&hop(&mut line, 0, ON, 1, LATER));
     let onward = requests(&hop(&mut line, 1, ON, 2, LATER));
@@ -230,8 +230,8 @@ fn a_copy_back_round_a_loop_is_dropped() {
 fn a_destination_the_relay_asks_for_itself_is_not_passed_on_again() {
     let (mut line, _, to) = line(true);
     assert_eq!(
-        line[1].send(&to, Priority::Bulk, b"m", LATER),
-        Err(SendError::NoPath)
+        line[1].send(&to, Priority::Bulk, b"m", LATER).err(),
+        Some(SendError::NoPath),
     );
     assert_eq!(requests(&take(&mut line[1], ON, LATER)).len(), 1);
     line[1].receive(BACK, &request(to, 1), LATER);

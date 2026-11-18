@@ -72,7 +72,7 @@ fn nodes_that_share_no_link_have_no_path() {
     let sent = now(a
         .network()
         .send(&to_c, Priority::Bulk, Bytes::from_static(b"m")));
-    assert_eq!(sent, Err(SendError::NoPath), "b is an end node");
+    assert_eq!(sent.err(), Some(SendError::NoPath), "b is an end node");
 }
 
 /// Runs until `from` has an open link to `to`'s node, sending once to start
@@ -252,7 +252,9 @@ fn settling_waits_for_frames_in_flight_and_can_give_up() {
         .network()
         .send(&to, Priority::Bulk, Bytes::from_static(b"m")))
     .unwrap();
-    assert!(net.settle(), "only a single packet in flight");
+    assert!(net.settle(), "only a single packet and its proof in flight");
     assert_eq!(inbound.len(), 1);
-    assert_eq!(net.now(), Duration::from_millis(200));
+    // The packet arrives at 200 ms; `b` proves it by default (spec §12),
+    // and its proof reaches `a` at 300 ms.
+    assert_eq!(net.now(), Duration::from_millis(300));
 }

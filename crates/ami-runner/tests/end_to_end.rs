@@ -4,15 +4,17 @@
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
 
+mod support;
+
 use std::future::Future;
 use std::net::SocketAddr;
 use std::time::Duration;
 
 use ami_core::{Aspect, InboundConfig, Network, Priority, SendError};
 use ami_iface::{Interface, TcpConfig, connect_tcp, listen_tcp, open_udp};
-use ami_node::IdentityKeys;
-use ami_runner::Node;
+use ami_runner::{Node, NodeOptions};
 use bytes::Bytes;
+use support::TestNode;
 use tokio::time::{sleep, timeout};
 
 fn run<F: Future>(future: F) -> F::Output {
@@ -23,8 +25,8 @@ fn run<F: Future>(future: F) -> F::Output {
         .block_on(future)
 }
 
-fn node() -> Node {
-    Node::start(IdentityKeys::generate().unwrap(), InboundConfig::default()).unwrap()
+fn node() -> TestNode {
+    support::start_with(InboundConfig::default(), NodeOptions::default())
 }
 
 fn aspect() -> Aspect {
@@ -209,8 +211,9 @@ fn a_shut_down_node_refuses_sends_and_interfaces() {
         assert_eq!(
             a.network()
                 .send(&to_b, Priority::Bulk, Bytes::from_static(b"m"))
-                .await,
-            Err(SendError::Closed)
+                .await
+                .err(),
+            Some(SendError::Closed)
         );
     });
 }
@@ -262,8 +265,9 @@ fn dropping_a_node_shuts_it_down_and_closes_its_connections() {
         assert_eq!(b.interfaces(), 0);
         assert_eq!(
             kept.send(&to_b, Priority::Bulk, Bytes::from_static(b"m"))
-                .await,
-            Err(SendError::Closed)
+                .await
+                .err(),
+            Some(SendError::Closed)
         );
     });
 }

@@ -86,5 +86,5 @@ fn an_end_node_in_the_middle_carries_nothing() {
     let sent = now(a
         .network()
         .send(&to_b, Priority::Bulk, Bytes::from_static(b"m")));
-    assert_eq!(sent, Err(SendError::NoPath));
+    assert_eq!(sent.err(), Some(SendError::NoPath));
 }

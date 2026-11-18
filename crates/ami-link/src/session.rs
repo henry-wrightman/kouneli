@@ -99,6 +99,11 @@ impl Link {
         self.classify = classify;
     }
 
+    /// The sequence number the next message sent will take.
+    pub(crate) const fn next_sequence(&self) -> u32 {
+        self.channel.next_sequence()
+    }
+
     /// The link's ID.
     #[must_use]
     pub const fn id(&self) -> LinkId {
@@ -218,6 +223,16 @@ impl Link {
     /// isn't an acknowledgement on this link or matches nothing outstanding,
     /// or [`LinkError::BadProof`] if the peer didn't sign it.
     pub fn accept_ack(&mut self, packet: &Packet<'_>, now_us: u64) -> Result<(), LinkError> {
+        self.accept_ack_numbered(packet, now_us).map(|_| ())
+    }
+
+    /// As [`Link::accept_ack`], returning the acknowledged message's
+    /// sequence number.
+    pub(crate) fn accept_ack_numbered(
+        &mut self,
+        packet: &Packet<'_>,
+        now_us: u64,
+    ) -> Result<u32, LinkError> {
         let State::Established { rtt_us } = self.state else {
             return Err(LinkError::NotEstablished);
         };
@@ -233,11 +248,12 @@ impl Link {
             return Err(LinkError::Malformed);
         }
         let proof = DeliveryProof::parse(packet.payload)?;
-        if let Some(sample) = self.channel.acknowledge(&proof, &self.keys.peer, now_us)? {
+        let (sequence, sample) = self.channel.acknowledge(&proof, &self.keys.peer, now_us)?;
+        if let Some(sample) = sample {
             let smoothed = rtt_us.saturating_mul(7).saturating_add(sample) / 8;
             self.state = State::Established { rtt_us: smoothed };
         }
-        Ok(())
+        Ok(sequence)
     }
 
     /// Sends again every message whose acknowledgement is overdue at

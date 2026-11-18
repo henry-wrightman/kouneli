@@ -38,7 +38,7 @@ impl Engine {
         now: Millis,
     ) -> Result<SendReceipt, SendError> {
         let sent = self.send_routed(to, class, payload, now);
-        if sent == Err(SendError::NoPath) {
+        if matches!(sent, Err(SendError::NoPath)) {
             self.request_path(to, now);
         }
         sent
@@ -67,22 +67,24 @@ impl Engine {
             return Err(SendError::QueueFull { class });
         }
         let route = (interface, next_hop);
-        if self.send_on_link(to, route, class, payload, now) {
-            return Ok(SendReceipt::accepted());
+        if let Some(receipt) = self.send_on_link(to, route, class, payload, now) {
+            return Ok(receipt);
         }
         let identity = self.router.identity(to).ok_or(SendError::NoPath)?;
         let hash = self.send_single(to, &identity, next_hop, class, payload, interface)?;
-        self.receipts.expect(hash, identity, now);
+        let (receipt, resolver) = SendReceipt::tracked();
+        self.receipts.expect(hash, identity, resolver, now);
         if self.open_links && !self.links.has_link_to(to) {
             self.start_link(to, &identity, route, now);
         }
-        Ok(SendReceipt::accepted())
+        Ok(receipt)
     }
 
     /// Sends on the link this node started to `to`, if it is open, still on
-    /// `to`'s path, and can take the message. A link whose path has moved to
-    /// another interface or another next relay, or that can't take more, is
-    /// closed so a new one can start.
+    /// `to`'s path, and can take the message, and returns its receipt, which
+    /// the link's acknowledgement settles (D61). A link whose path has moved
+    /// to another interface or another next relay, or that can't take more,
+    /// is closed so a new one can start.
     fn send_on_link(
         &mut self,
         to: &Destination,
@@ -90,24 +92,27 @@ impl Engine {
         class: Priority,
         payload: &[u8],
         now: Millis,
-    ) -> bool {
-        let Some(on) = self.links.route_to(to) else {
-            return false;
-        };
+    ) -> Option<SendReceipt> {
+        let on = self.links.route_to(to)?;
         if on != route {
             let closing = self.links.close_to(to);
             self.queue_control(closing);
-            return false;
+            return None;
         }
-        let Some(id) = self.links.established_to(to) else {
-            return false;
-        };
+        let id = self.links.established_to(to)?;
         match self.links.send(id, class, payload, micros(now)) {
-            LinkSend::Sent(on, packet) => self.queue_link(class, on, &packet),
-            LinkSend::Busy => false,
+            LinkSend::Sent(on, packet, sequence) => {
+                if !self.queue_link(class, on, &packet) {
+                    return None;
+                }
+                let (receipt, resolver) = SendReceipt::tracked();
+                self.links.expect(id, sequence, resolver);
+                Some(receipt)
+            }
+            LinkSend::Busy => None,
             LinkSend::Closed(closing) => {
                 self.queue_control(closing);
-                false
+                None
             }
         }
     }

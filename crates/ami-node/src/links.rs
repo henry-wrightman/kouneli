@@ -7,8 +7,10 @@ use std::collections::BTreeMap;
 use ami_link::{KEEPALIVE_US, LinkError, LinkEvent, LinkId, LinkPacket, LinkTable, Output};
 use ami_transfer::{Frame, message};
 use ami_types::limits::LINK_TABLE_MAX;
-use ami_types::{Destination, IdentityHash, InterfaceId, LinkQuality, Priority};
+use ami_types::{Destination, IdentityHash, InterfaceId, LinkQuality, Priority, ReceiptResolver};
 use ami_wire::{IdentityKeys, IdentityPublic, Packet, TransportId};
+
+use crate::link_receipts::LinkReceipts;
 
 /// How long a link this node opened may carry no message before the node
 /// closes it (D43, *provisional*): as long as it may stay quiet before its
@@ -35,8 +37,8 @@ struct Info {
 /// What became of a message sent on a link.
 #[derive(Debug)]
 pub(crate) enum LinkSend {
-    /// The link took it: send this packet.
-    Sent(InterfaceId, LinkPacket),
+    /// The link took it as this sequence number: send this packet.
+    Sent(InterfaceId, LinkPacket, u32),
     /// The link's window is full; it stays open.
     Busy,
     /// The link can't take more and was closed, with its close packet.
@@ -57,6 +59,8 @@ pub(crate) struct Links {
     info: BTreeMap<Destination, Info>,
     /// The link this node opened to each destination.
     opened: BTreeMap<Destination, LinkId>,
+    /// Receipts for messages sent on those links (D61).
+    receipts: LinkReceipts,
 }
 
 impl Links {
@@ -65,6 +69,7 @@ impl Links {
             table: LinkTable::new(LINK_TABLE_MAX).with_classifier(class_rank),
             info: BTreeMap::new(),
             opened: BTreeMap::new(),
+            receipts: LinkReceipts::default(),
         }
     }
 
@@ -153,18 +158,28 @@ impl Links {
         let Ok(frame) = message(&body) else {
             return LinkSend::Busy;
         };
-        match self.table.send(id, &frame, now_us) {
-            Ok(packet) => {
+        let sequence = self.table.next_sequence(id);
+        match (self.table.send(id, &frame, now_us), sequence) {
+            (Ok(packet), Some(sequence)) => {
                 if let Some(info) = self.info.get_mut(&id.destination()) {
                     info.last_used_us = info.last_used_us.max(now_us);
                 }
-                LinkSend::Sent(interface, packet)
+                LinkSend::Sent(interface, packet, sequence)
             }
-            Err(LinkError::WindowFull) => LinkSend::Busy,
+            // Sent while the table had no number for it can't happen: only
+            // an open link takes a message.
+            (Ok(_), None) => LinkSend::Closed(self.close(id)),
+            (Err(LinkError::WindowFull), _) => LinkSend::Busy,
             // Sequence numbers used up, or the link failed: a new one is
             // needed (D24).
-            Err(_) => LinkSend::Closed(self.close(id)),
+            (Err(_), _) => LinkSend::Closed(self.close(id)),
         }
+    }
+
+    /// Settles `resolver` when the peer acknowledges message `sequence` on
+    /// link `id`, or unconfirmed if the link goes first (D61).
+    pub(crate) fn expect(&mut self, id: LinkId, sequence: u32, resolver: ReceiptResolver) {
+        self.receipts.expect(id.destination(), sequence, resolver);
     }
 
     /// Closes link `id` and forgets it.
@@ -292,6 +307,9 @@ impl Links {
             match event {
                 LinkEvent::Messages(id, messages) => self.deliver(id, messages, &mut produced),
                 LinkEvent::Closed(id, _) => self.forget(id.destination()),
+                LinkEvent::Acknowledged(id, sequence) => {
+                    self.receipts.delivered(id.destination(), sequence);
+                }
                 _ => {}
             }
         }
@@ -324,6 +342,7 @@ impl Links {
 
     /// Drops a link's record, and its entry among those this node opened.
     fn forget(&mut self, link: Destination) {
+        self.receipts.forget(link);
         if let Some(info) = self.info.remove(&link)
             && info.peer.is_some()
         {

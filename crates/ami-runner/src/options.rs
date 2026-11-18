@@ -1,8 +1,10 @@
 //! How a [`crate::Node`] runs, beyond its keys and streams.
 
+use core::time::Duration;
+
 /// How a [`crate::Node`] runs, beyond its keys and streams. Start from
 /// [`NodeOptions::default`]; more options may come.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct NodeOptions {
     /// Relay announces and forward single packets for other nodes, with the
@@ -10,9 +12,23 @@ pub struct NodeOptions {
     /// a relay spends its own bandwidth on others' traffic.
     pub transport: bool,
     /// Sign a delivery proof for each single packet the node hands to a
-    /// stream (D47, D52). Off by default: each costs a signature and a
-    /// packet back.
+    /// stream (D47, D52), which settles the sender's receipt (spec §12,
+    /// D61). On by default; each costs a signature and a packet back.
     pub prove_deliveries: bool,
+    /// How long to wait for the proof of a single packet this node sent
+    /// before its receipt is unconfirmed (spec §12, D61). 10 seconds by
+    /// default.
+    pub proof_wait: Duration,
+}
+
+impl Default for NodeOptions {
+    fn default() -> Self {
+        Self {
+            transport: false,
+            prove_deliveries: true,
+            proof_wait: Duration::from_secs(10),
+        }
+    }
 }
 
 impl NodeOptions {
@@ -27,6 +43,13 @@ impl NodeOptions {
     #[must_use]
     pub const fn prove_deliveries(mut self, on: bool) -> Self {
         self.prove_deliveries = on;
+        self
+    }
+
+    /// These options, waiting `wait` for each single packet's proof.
+    #[must_use]
+    pub const fn proof_wait(mut self, wait: Duration) -> Self {
+        self.proof_wait = wait;
         self
     }
 }

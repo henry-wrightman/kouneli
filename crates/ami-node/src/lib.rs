@@ -8,6 +8,7 @@ mod backend;
 mod budget;
 mod emission;
 mod engine;
+mod link_receipts;
 mod links;
 mod outbound;
 mod path_requests;

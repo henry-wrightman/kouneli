@@ -22,4 +22,4 @@ pub use hash::{Destination, GroupId, IdentityHash, TRUNCATED_HASH_LEN};
 pub use interface::InterfaceId;
 pub use priority::Priority;
 pub use quality::{ALL_LOST_PPM, LinkQuality};
-pub use receipt::{GroupReceipt, SendReceipt};
+pub use receipt::{Delivery, GroupReceipt, ReceiptResolver, SendReceipt};

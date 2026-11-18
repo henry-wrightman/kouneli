@@ -7,12 +7,12 @@ use std::time::Duration;
 
 use ami_core::{Aspect, Destination, Inbound, InboundConfig, Network, Priority, SendError};
 use ami_iface::TcpConfig;
-use ami_node::IdentityKeys;
-use ami_runner::Node;
+use ami_runner::NodeOptions;
 use bytes::Bytes;
 use tokio::runtime::Runtime;
 
 use super::{Case, Harness};
+use crate::support::{self, TestNode};
 
 /// How often waits look again, and how long they may take in all.
 const POLL: Duration = Duration::from_millis(10);
@@ -23,7 +23,7 @@ const QUIET_CHECKS: usize = 2;
 
 pub struct NodeHarness {
     runtime: Runtime,
-    nodes: BTreeMap<String, Node>,
+    nodes: BTreeMap<String, TestNode>,
     streams: BTreeMap<(String, String), Inbound>,
     registered: BTreeSet<(String, String)>,
 }
@@ -37,14 +37,14 @@ impl NodeHarness {
         let capacity = case
             .inbound_capacity
             .unwrap_or_else(|| InboundConfig::default().default_capacity());
-        let nodes: BTreeMap<String, Node> = runtime.block_on(async {
+        let nodes: BTreeMap<String, TestNode> = runtime.block_on(async {
             let mut nodes = BTreeMap::new();
             for name in &case.nodes {
                 let inbound = InboundConfig::new(capacity, InboundConfig::default().total_bytes());
-                let node = Node::start(IdentityKeys::generate().unwrap(), inbound).unwrap();
+                let node = support::start_with(inbound, NodeOptions::default());
                 nodes.insert(name.clone(), node);
             }
-            let all: Vec<&Node> = nodes.values().collect();
+            let all: Vec<&TestNode> = nodes.values().collect();
             for (i, listener) in all.iter().enumerate() {
                 let any = "127.0.0.1:0".parse().unwrap();
                 let addr = listener.listen(any, TcpConfig::default()).await.unwrap();
@@ -65,12 +65,12 @@ impl NodeHarness {
         harness
     }
 
-    fn node(&self, name: &str) -> &Node {
+    fn node(&self, name: &str) -> &TestNode {
         &self.nodes[name]
     }
 
     /// Lets the nodes run until `done` holds, for at most [`WAIT_MAX`].
-    fn wait_until(&self, mut done: impl FnMut(&BTreeMap<String, Node>) -> bool) {
+    fn wait_until(&self, mut done: impl FnMut(&BTreeMap<String, TestNode>) -> bool) {
         let tries = WAIT_MAX.as_millis().checked_div(POLL.as_millis()).unwrap();
         for _ in 0..tries {
             if done(&self.nodes) {
@@ -138,7 +138,7 @@ impl Harness for NodeHarness {
                 .all(|node| node.inspect(|engine| engine.queued() == 0 && !engine.links_busy()));
             let (sent, received) = nodes
                 .values()
-                .map(Node::traffic)
+                .map(|node| node.traffic())
                 .fold((0_u64, 0_u64), |(s, r), (a, b)| {
                     (s.checked_add(a).unwrap(), r.checked_add(b).unwrap())
                 });

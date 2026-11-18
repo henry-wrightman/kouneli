@@ -162,8 +162,8 @@ fn api_1_a_link_takes_no_more_than_a_single_packet() {
     pump(&mut a, &mut b);
     pump(&mut b, &mut a);
     assert_eq!(
-        a.send(&to, Priority::Bulk, &[0; 383], NOW),
-        Err(SendError::PayloadTooLarge { max: 382 })
+        a.send(&to, Priority::Bulk, &[0; 383], NOW).err(),
+        Some(SendError::PayloadTooLarge { max: 382 })
     );
     assert!(a.send(&to, Priority::Bulk, &[0; 382], NOW).is_ok());
 }

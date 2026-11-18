@@ -26,8 +26,8 @@ fn a_single_packet_arrives_with_its_class() {
     let to = b.register(&aspect(), NOW);
     let stream = b_inboxes.stream(to, &aspect());
     assert_eq!(
-        a.send(&to, Priority::Payment, b"spend", NOW),
-        Err(SendError::NoPath)
+        a.send(&to, Priority::Payment, b"spend", NOW).err(),
+        Some(SendError::NoPath),
     );
     assert_eq!(pump(&mut a, &mut b), 1, "a path request (D44)");
     assert_eq!(pump(&mut b, &mut a), 2, "the announce and the answer");
@@ -51,8 +51,9 @@ fn api_1_the_largest_payload_fits_and_one_more_byte_is_refused() {
     a.send(&to, Priority::Bulk, &[7; SINGLE_PAYLOAD_MAX], NOW)
         .unwrap();
     assert_eq!(
-        a.send(&to, Priority::Bulk, &[7; SINGLE_PAYLOAD_MAX + 1], NOW),
-        Err(SendError::PayloadTooLarge {
+        a.send(&to, Priority::Bulk, &[7; SINGLE_PAYLOAD_MAX + 1], NOW)
+            .err(),
+        Some(SendError::PayloadTooLarge {
             max: SINGLE_PAYLOAD_MAX
         })
     );
@@ -108,10 +109,10 @@ fn res_1_a_full_class_queue_refuses_more() {
         a.send(&to, Priority::Sync, b"m", NOW).unwrap();
     }
     assert_eq!(
-        a.send(&to, Priority::Sync, b"m", NOW),
-        Err(SendError::QueueFull {
+        a.send(&to, Priority::Sync, b"m", NOW).err(),
+        Some(SendError::QueueFull {
             class: Priority::Sync
-        })
+        }),
     );
     assert!(a.send(&to, Priority::Control, b"m", NOW).is_ok());
     assert_eq!(a.queued(), OUTBOUND_QUEUE_PER_CLASS + 1);
@@ -159,8 +160,8 @@ fn closing_an_interface_drops_what_is_queued_for_it() {
     a.close_interface(LINK);
     assert_eq!(a.queued(), 0);
     assert_eq!(
-        a.send(&to, Priority::Bulk, b"m", NOW),
-        Err(SendError::NoPath)
+        a.send(&to, Priority::Bulk, b"m", NOW).err(),
+        Some(SendError::NoPath),
     );
 }
 
@@ -268,8 +269,10 @@ fn the_backend_says_when_it_queued_something() {
     let to = backend.register(&aspect());
     assert_eq!(calls.load(Ordering::Relaxed), 1);
     assert_eq!(
-        backend.send(&to, Priority::Bulk, Bytes::from_static(b"m")),
-        Err(SendError::NoPath)
+        backend
+            .send(&to, Priority::Bulk, Bytes::from_static(b"m"))
+            .err(),
+        Some(SendError::NoPath),
     );
     // Its own destination: no path, and no path request either (D44).
     assert_eq!(calls.load(Ordering::Relaxed), 1, "nothing was queued");

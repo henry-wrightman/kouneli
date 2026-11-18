@@ -152,7 +152,10 @@ pub struct Node {
 
 impl Node {
     /// Starts a node with `keys`, delivering into streams sized by
-    /// `inbound`, on the current Tokio runtime.
+    /// `inbound`, on the current Tokio runtime. It keeps announces' emission
+    /// times in `store`, so they stay later than the last even after a
+    /// restart with the clock behind (spec §8, D58); frames wait until each
+    /// new time is stored.
     ///
     /// # Errors
     ///
@@ -161,8 +164,12 @@ impl Node {
     /// # Panics
     ///
     /// Outside a Tokio runtime, as Tokio does.
-    pub fn start(keys: IdentityKeys, inbound: InboundConfig) -> Result<Self, NodeError> {
-        Self::start_with(keys, inbound, NodeOptions::default())
+    pub fn start(
+        keys: IdentityKeys,
+        inbound: InboundConfig,
+        store: EmissionStore,
+    ) -> Result<Self, NodeError> {
+        Self::start_with(keys, inbound, NodeOptions::default(), store)
     }
 
     /// As [`Node::start`], with `options`.
@@ -178,36 +185,7 @@ impl Node {
         keys: IdentityKeys,
         inbound: InboundConfig,
         options: NodeOptions,
-    ) -> Result<Self, NodeError> {
-        Self::start_storing(keys, inbound, options, None)
-    }
-
-    /// As [`Node::start_with`], keeping announces' emission times in
-    /// `store` so they stay later than the last even after a restart with
-    /// the clock behind (spec §8, D58). Frames wait until each new time is
-    /// stored.
-    ///
-    /// # Errors
-    ///
-    /// [`NodeError::Config`] if the routing settings are out of range.
-    ///
-    /// # Panics
-    ///
-    /// Outside a Tokio runtime, as Tokio does.
-    pub fn start_with_store(
-        keys: IdentityKeys,
-        inbound: InboundConfig,
-        options: NodeOptions,
         store: EmissionStore,
-    ) -> Result<Self, NodeError> {
-        Self::start_storing(keys, inbound, options, Some(store))
-    }
-
-    fn start_storing(
-        keys: IdentityKeys,
-        inbound: InboundConfig,
-        options: NodeOptions,
-        store: Option<EmissionStore>,
     ) -> Result<Self, NodeError> {
         let inboxes = Inboxes::new(inbound);
         let router = RouterConfig {
@@ -216,14 +194,15 @@ impl Node {
         };
         let mut engine = Engine::new(keys, router, inboxes.clone())?;
         engine.set_prove_deliveries(options.prove_deliveries);
+        engine.set_proof_wait(Millis(
+            u64::try_from(options.proof_wait.as_millis()).unwrap_or(u64::MAX),
+        ));
         if let Some(unix) = clock::unix_now() {
             engine.set_unix_time(clock::now(), unix);
         }
-        if let Some(store) = &store {
-            engine.keep_emission_times(store.last());
-        }
+        engine.keep_emission_times(store.last());
         let shared = Arc::new(Shared {
-            emission: Mutex::new(store),
+            emission: Mutex::new(Some(store)),
             ..Shared::default()
         });
         let waker = Arc::clone(&shared);
@@ -370,16 +349,21 @@ mod tests {
     use ami_node::IdentityKeys;
 
     use super::Node;
+    use crate::emission::EmissionStore;
 
     #[test]
     fn the_counters_report_what_the_driver_counted() {
+        let dir = std::env::temp_dir().join(format!("ami-counters-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir(&dir).unwrap();
+        let store = EmissionStore::open(&dir).unwrap();
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .unwrap();
         let _entered = runtime.enter();
-        let node =
-            Node::start(IdentityKeys::generate().unwrap(), InboundConfig::default()).unwrap();
+        let keys = IdentityKeys::generate().unwrap();
+        let node = Node::start(keys, InboundConfig::default(), store).unwrap();
         node.shared.interfaces_refused.store(2, Ordering::Relaxed);
         node.shared.frames_dropped.store(3, Ordering::Relaxed);
         node.shared.frames_sent.store(4, Ordering::Relaxed);
@@ -394,5 +378,7 @@ mod tests {
             node.interface_id(),
             "the last ID repeats"
         );
+        drop(node);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

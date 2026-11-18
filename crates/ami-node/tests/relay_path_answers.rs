@@ -57,8 +57,8 @@ fn a_sender_beyond_a_relay_asks_and_the_relay_answers() {
     let (mut line, b_inboxes, to) = heard_by_relay_only(true);
     let stream = b_inboxes.stream(to, &aspect());
     assert_eq!(
-        line[0].send(&to, Priority::Bulk, b"m", LATER),
-        Err(SendError::NoPath)
+        line[0].send(&to, Priority::Bulk, b"m", LATER).err(),
+        Some(SendError::NoPath),
     );
     for bytes in take(&mut line[0], ON, LATER) {
         line[1].receive(BACK, &bytes, LATER);

@@ -62,7 +62,7 @@ Status: draft for Phase 0. Values marked *provisional* must be confirmed by meas
 | `ami-iface` | Interface drivers: TCP, UDP, RNode serial or Bluetooth | types, wire | 5,000 |
 | `ami-transfer` | Chunked transfer: splitting, reassembly and its limits | types, crypto | 2,000 |
 | `ami-core` | Public API, wiring, backend trait | all of the above | 1,500 |
-| `ami-node` | The Reticulum-compatible backend: a node engine with no I/O that wires routing, links, transfers and identity | types, crypto, wire, route, link, transfer, core | 7,000 |
+| `ami-node` | The Reticulum-compatible backend: a node engine with no I/O that wires routing, links, transfers and identity | types, crypto, wire, route, link, transfer, core | 8,000 |
 | `ami-sim` | Deterministic link simulator and simulator backend, dev-only | all | 4,500 |
 | `ami-ffi` | UniFFI (Kotlin, Swift) and WASM bindings | core | 1,000 |
 | `ami-runner` | Runs a node on Tokio over real interfaces: the driver, connections, the keys and emission-time files, and the handle applications link in-process | core, iface, node | 4,000 |
@@ -201,11 +201,29 @@ pub enum SendError {
     Closed,                         // the node is shutting down
     Unsupported,                    // this node doesn't offer the operation yet
 }
+
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct SendReceipt { /* opaque */ }
+
+impl SendReceipt {
+    pub fn delivery(&self) -> Delivery;        // now, never waits
+    pub async fn delivered(&self) -> Delivery; // waits until it is no longer Pending
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Delivery {
+    Pending,     // sent; no answer yet
+    Delivered,   // the destination's node took it: a signed proof, or the link's acknowledgement
+    Unconfirmed, // no answer is coming: the wait ran out, the link closed, or the node stopped
+}
 ```
 
 Rules:
 
 - `payload` above `max_payload` is rejected with `SendError::PayloadTooLarge`, never silently split. Applications ask for chunked transfer explicitly.
+- A `SendReceipt` starts `Pending` and changes once, to `Delivered` or `Unconfirmed`, never back. `Delivered` means the destination's node accepted the message for its application, not that the application has read it. `Unconfirmed` doesn't mean lost: the message may still have arrived. `delivered` needs no particular async runtime. Nodes prove the single packets they receive by default, and wait for a single packet's proof for a time set in node configuration, 10 seconds by default.
 - Every inbound stream is bounded. Its capacity comes from node configuration: a default per stream, optional overrides per aspect, and a total in bytes across all streams.
 - When a stream is full, the message to drop is chosen from the queued messages and the arriving one: the lowest priority class present, and within that class the oldest. Every drop is counted. A lower class never displaces a higher one.
 - A stream yields higher classes first and, within a class, messages in the order they arrived at this node. No other order is guaranteed: not across classes, not across senders, and not the order a sender sent in.

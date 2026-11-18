@@ -4,7 +4,15 @@
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
 
-use ami_types::{ALL_LOST_PPM, GroupReceipt, LinkQuality, Priority, SendError, SendReceipt};
+use std::future::Future;
+use std::pin::{Pin, pin};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::task::{Context, Poll, Wake, Waker};
+
+use ami_types::{
+    ALL_LOST_PPM, Delivery, GroupReceipt, LinkQuality, Priority, SendError, SendReceipt,
+};
 
 #[test]
 fn classes_run_from_highest_to_lowest() {
@@ -71,8 +79,65 @@ fn send_error_is_a_std_error() {
 
 #[test]
 fn receipts_record_acceptance() {
-    assert_eq!(SendReceipt::accepted(), SendReceipt::accepted());
+    // Nothing tracks a plain accepted receipt, so no answer is coming.
+    assert_eq!(SendReceipt::accepted().delivery(), Delivery::Unconfirmed);
     assert_eq!(GroupReceipt::accepted(4).members, 4);
+}
+
+/// Polls `future` once with a waker that counts its wakes.
+fn poll_once<F: Future>(future: Pin<&mut F>, wakes: &Arc<Wakes>) -> Poll<F::Output> {
+    let waker = Waker::from(Arc::clone(wakes));
+    future.poll(&mut Context::from_waker(&waker))
+}
+
+#[derive(Default)]
+struct Wakes(AtomicUsize);
+
+impl Wake for Wakes {
+    fn wake(self: Arc<Self>) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+#[test]
+fn a_tracked_receipt_is_pending_until_its_resolver_settles_it() {
+    let (receipt, resolver) = SendReceipt::tracked();
+    let copy = receipt.clone();
+    assert_eq!(receipt.delivery(), Delivery::Pending);
+    let wakes = Arc::new(Wakes::default());
+    let mut waiting = pin!(receipt.delivered());
+    assert_eq!(poll_once(waiting.as_mut(), &wakes), Poll::Pending);
+    resolver.delivered();
+    // The waiter is woken once, and every clone sees the same answer.
+    assert_eq!(wakes.0.load(Ordering::SeqCst), 1);
+    assert_eq!(poll_once(waiting, &wakes), Poll::Ready(Delivery::Delivered));
+    assert_eq!(copy.delivery(), Delivery::Delivered);
+}
+
+#[test]
+fn a_resolver_dropped_unresolved_leaves_its_receipt_unconfirmed() {
+    let (receipt, resolver) = SendReceipt::tracked();
+    let wakes = Arc::new(Wakes::default());
+    let mut waiting = pin!(receipt.delivered());
+    assert_eq!(poll_once(waiting.as_mut(), &wakes), Poll::Pending);
+    drop(resolver);
+    assert_eq!(wakes.0.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        poll_once(waiting, &wakes),
+        Poll::Ready(Delivery::Unconfirmed)
+    );
+    assert_eq!(receipt.delivery(), Delivery::Unconfirmed);
+}
+
+#[test]
+fn an_untracked_receipt_needs_no_waiting() {
+    let wakes = Arc::new(Wakes::default());
+    let receipt = SendReceipt::accepted();
+    let waiting = pin!(receipt.delivered());
+    assert_eq!(
+        poll_once(waiting, &wakes),
+        Poll::Ready(Delivery::Unconfirmed)
+    );
 }
 
 #[test]

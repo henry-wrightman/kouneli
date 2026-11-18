@@ -112,7 +112,7 @@ impl Engine {
             path_requests: PathRequests::new(),
             path_waits: PathWaits::default(),
             receipts: Receipts::default(),
-            prove_deliveries: false,
+            prove_deliveries: true,
             flushed_at: Millis(0),
         })
     }
@@ -228,6 +228,7 @@ impl Engine {
     /// [`Engine::next_wake`] passes.
     pub fn tick(&mut self, now: Millis) {
         self.router.expire(now);
+        self.receipts.expire(now);
         self.relay_links.expire(now);
         let produced = self.links.poll(micros(now));
         self.apply(produced);
@@ -265,7 +266,9 @@ impl Engine {
             .router
             .next_relay_due(self.flushed_at)
             .map_or(u64::MAX, |due| due.0);
-        Millis(announce.min(links).min(relays))
+        // A receipt whose proof wait runs out is settled on the next tick.
+        let receipts = self.receipts.next_expiry().map_or(u64::MAX, |at| at.0);
+        Millis(announce.min(links).min(relays).min(receipts))
     }
 
     /// The next frame to send: the node's announces, then relayed announces
@@ -326,8 +329,8 @@ impl Engine {
     }
 
     /// Whether the node sends a delivery proof for each single packet it
-    /// delivers (D47). Off by default: each proof costs a signature and a
-    /// packet back, and no application can see them yet.
+    /// delivers (D47), which settles the sender's receipt (spec §12, D61).
+    /// On by default; each proof costs a signature and a packet back.
     pub fn set_prove_deliveries(&mut self, prove: bool) {
         self.prove_deliveries = prove;
     }

@@ -108,6 +108,13 @@ impl Engine {
         }
     }
 
+    /// How long a single packet's proof is awaited before its receipt is
+    /// unconfirmed (spec §12, D61), [`crate::PROOF_WAIT`] by default.
+    /// Packets already sent keep the wait they were sent with.
+    pub fn set_proof_wait(&mut self, wait: Millis) {
+        self.receipts.set_wait(wait);
+    }
+
     /// Spends `interface`'s inbound budget, in `flow`, and a signature check.
     fn verification_allowed(&mut self, interface: InterfaceId, flow: Flow, now: Millis) -> bool {
         self.budget.allow(interface, flow, now)

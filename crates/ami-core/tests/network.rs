@@ -11,7 +11,8 @@ use std::sync::Mutex;
 
 use ami_core::{Ami, Backend, InboundConfig, Inboxes, Network};
 use ami_types::{
-    Aspect, Destination, GroupId, IdentityHash, LinkQuality, Priority, SendError, SendReceipt,
+    Aspect, Delivery, Destination, GroupId, IdentityHash, LinkQuality, Priority, SendError,
+    SendReceipt,
 };
 use bytes::Bytes;
 use common::block_on;
@@ -74,7 +75,8 @@ fn a_subscribed_aspect_receives_what_is_sent_to_it() {
     let inbound = ami.subscribe(&aspect("kizuna.zone"));
     let to = ami.backend().register(&aspect("kizuna.zone"));
     let receipt = block_on(ami.send(&to, Priority::Payment, Bytes::from_static(b"spend")));
-    assert_eq!(receipt, Ok(SendReceipt::accepted()));
+    // The fake backend tracks nothing, so no answer is coming.
+    assert_eq!(receipt.unwrap().delivery(), Delivery::Unconfirmed);
     let got = inbound.try_recv().unwrap();
     assert_eq!(got.class, Priority::Payment);
     assert_eq!(got.payload, Bytes::from_static(b"spend"));
@@ -87,9 +89,9 @@ fn api_1_a_payload_over_max_payload_never_reaches_the_backend() {
     let to = ami.backend().register(&aspect("kizuna.zone"));
     assert_eq!(ami.max_payload(&to), 100);
     let fits = block_on(ami.send(&to, Priority::Bulk, Bytes::from(vec![0; 100])));
-    assert_eq!(fits, Err(SendError::NoPath));
+    assert_eq!(fits.err(), Some(SendError::NoPath));
     let over = block_on(ami.send(&to, Priority::Bulk, Bytes::from(vec![0; 101])));
-    assert_eq!(over, Err(SendError::PayloadTooLarge { max: 100 }));
+    assert_eq!(over.err(), Some(SendError::PayloadTooLarge { max: 100 }));
     let sent = ami.backend().sent.lock().unwrap().clone();
     assert_eq!(sent, [(to, Priority::Bulk, 100)]);
 }
@@ -100,9 +102,9 @@ fn a_destination_that_takes_nothing_refuses_even_an_empty_payload() {
     let nowhere = Destination::from_bytes([0xFF; 16]);
     assert_eq!(ami.max_payload(&nowhere), 0);
     let empty = block_on(ami.send(&nowhere, Priority::Bulk, Bytes::new()));
-    assert_eq!(empty, Err(SendError::NoPath));
+    assert_eq!(empty.err(), Some(SendError::NoPath));
     let one = block_on(ami.send(&nowhere, Priority::Bulk, Bytes::from_static(b"x")));
-    assert_eq!(one, Err(SendError::PayloadTooLarge { max: 0 }));
+    assert_eq!(one.err(), Some(SendError::PayloadTooLarge { max: 0 }));
 }
 
 #[test]
@@ -110,7 +112,7 @@ fn group_sends_are_unsupported_until_phase_3() {
     let ami = node();
     let group = GroupId::from_bytes([3; 16]);
     let result = block_on(ami.send_group(&group, Priority::Consensus, Bytes::new()));
-    assert_eq!(result, Err(SendError::Unsupported));
+    assert_eq!(result.err(), Some(SendError::Unsupported));
     assert!(ami.backend().sent.lock().unwrap().is_empty());
 }
 
@@ -133,7 +135,7 @@ fn after_close_sends_are_refused_and_streams_drain() {
     block_on(ami.send(&to, Priority::Bulk, Bytes::from_static(b"one"))).unwrap();
     ami.close();
     let after = block_on(ami.send(&to, Priority::Bulk, Bytes::from_static(b"two")));
-    assert_eq!(after, Err(SendError::Closed));
+    assert_eq!(after.err(), Some(SendError::Closed));
     assert!(block_on(inbound.recv()).is_some());
     assert!(block_on(inbound.recv()).is_none());
 }
@@ -159,7 +161,7 @@ fn after_close_nothing_is_registered_and_group_sends_are_closed_too() {
     assert!(block_on(inbound.recv()).is_none());
     let group = GroupId::from_bytes([3; 16]);
     let result = block_on(ami.send_group(&group, Priority::Bulk, Bytes::new()));
-    assert_eq!(result, Err(SendError::Closed));
+    assert_eq!(result.err(), Some(SendError::Closed));
 }
 
 #[test]

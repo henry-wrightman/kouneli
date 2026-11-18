@@ -5,13 +5,15 @@
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
 
+mod support;
+
 use std::time::Duration;
 
 use ami_core::{Aspect, Destination, InboundConfig, Network, Priority, SendError};
 use ami_iface::{Interface, TcpConfig, connect_tcp, listen_tcp};
-use ami_node::IdentityKeys;
 use ami_runner::{Node, NodeOptions};
 use bytes::Bytes;
+use support::TestNode;
 use tokio::time::{sleep, timeout};
 
 fn run<F: std::future::Future>(future: F) -> F::Output {
@@ -22,14 +24,11 @@ fn run<F: std::future::Future>(future: F) -> F::Output {
         .block_on(future)
 }
 
-fn node(transport: bool) -> Node {
-    let options = NodeOptions::default().transport(transport);
-    Node::start_with(
-        IdentityKeys::generate().unwrap(),
+fn node(transport: bool) -> TestNode {
+    support::start_with(
         InboundConfig::default(),
-        options,
+        NodeOptions::default().transport(transport),
     )
-    .unwrap()
 }
 
 fn aspect() -> Aspect {
@@ -122,6 +121,6 @@ fn an_end_node_in_the_middle_carries_nothing() {
             .network()
             .send(&to_b, Priority::Bulk, Bytes::from_static(b"m"))
             .await;
-        assert_eq!(sent, Err(SendError::NoPath));
+        assert_eq!(sent.err(), Some(SendError::NoPath));
     });
 }
