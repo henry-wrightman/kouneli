@@ -6,7 +6,7 @@ use std::fmt;
 use std::io;
 use std::net::SocketAddr;
 
-use ami_core::{InboundConfig, Network};
+use ami_core::Network;
 use ami_iface::{TcpConfig, open_udp};
 use ami_node::NodeError;
 use ami_runner::emission::{EmissionError, EmissionStore};
@@ -71,7 +71,7 @@ pub async fn start(config: &RunConfig) -> Result<Node, RunError> {
         .prove_deliveries(!config.skip_proofs);
     let store = EmissionStore::open(&config.data).map_err(RunError::Emission)?;
     let node =
-        Node::start_with(keys, InboundConfig::default(), options, store).map_err(RunError::Node)?;
+        Node::start_with(keys, config.inbound.clone(), options, store).map_err(RunError::Node)?;
     if config.transport {
         log("relaying and forwarding for other nodes");
     }

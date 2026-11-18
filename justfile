@@ -76,8 +76,9 @@ lint:
     cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
 # Harness checks; PR size is measured against origin/main when it exists.
+# Every invariant must name at least one test (Phase 1 item 14).
 xtask:
-    cargo xtask check-all --base auto
+    cargo xtask check-all --base auto --require-tests
 
 # Build the API docs with warnings denied.
 docs:

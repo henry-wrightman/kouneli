@@ -3,12 +3,14 @@
 `amid run` starts a node. Its settings are flags (decision register D34):
 
 ```
-amid run --data DIR [--listen ADDR]... [--connect ADDR]... [--udp BIND,BROADCAST]... [--aspect NAME]... [--transport] [--prove-deliveries]
+amid run --data DIR [--listen ADDR]... [--connect ADDR]... [--udp BIND,BROADCAST]... [--aspect NAME]...
+         [--transport] [--no-prove-deliveries]
+         [--inbound-messages N] [--inbound-bytes N] [--aspect-messages NAME=N]...
 ```
 
 ## The data directory
 
-`DIR` holds the node's keys file, `keys`: its identity, created on the first start (D10).
+`DIR` holds the node's keys file, `keys`: its identity, created on the first start (D10). It also holds `emission-time`, the time the node's announces last reserved, so they stay later than the last after a restart (D58).
 
 - The directory must belong to the user `amid` runs as, and nobody else may write to it. Otherwise `amid` refuses to start.
 - The keys file has mode 0600. `amid` refuses to start if anyone else can read or write it, or if it is a symlink.
@@ -16,11 +18,21 @@ amid run --data DIR [--listen ADDR]... [--connect ADDR]... [--udp BIND,BROADCAST
 
 ## Proving deliveries
 
-`--prove-deliveries` makes the node sign a delivery proof for each single packet it hands to a stream, and send it back to the sender (D47, D52). It's off by default: each proof costs the node a signature and about 83 bytes back, which matters on LoRa.
+The node signs a delivery proof for each single packet it hands to a stream, and sends it back to the sender (D47, D52). This is on by default (spec §12, D61); `--no-prove-deliveries` turns it off. Each proof costs the node a signature and about 83 bytes back, which matters on LoRa. `--prove-deliveries`, from when it was off by default, still parses and changes nothing.
 
 - **Proof form:** proofs are implicit, the signature alone, as the reference sends them.
 - **Reading proofs:** whether or not the flag is set, the node reads proofs of the single packets it sent, in either form. `status` counts them as `deliveries_proven`: single packets this node sent whose delivery proofs verified. It shows this line whether or not the node relays.
-- **Applications:** nothing exposes deliveries to them yet (the §12 proposal is deferred).
+- **Applications:** a send's `SendReceipt` reports `Delivered` when its proof arrives, or `Unconfirmed` if none comes within the proof wait (spec §12, D61).
+
+## Inbound streams
+
+Each aspect's stream holds received messages until an application takes them (spec §12, D8). When a stream is full, the lowest class goes first.
+
+- `--inbound-messages N` sets how many messages each stream holds; 256 by default, which is also the most.
+- `--aspect-messages NAME=N` sets one aspect's stream instead, and may be given for up to 64 aspects.
+- `--inbound-bytes N` sets the bytes every stream holds between them; 8 MiB by default, which is also the most.
+
+A value of 0, or above its maximum, is refused rather than lowered, so a mistake shows. A small `--inbound-bytes` is allowed, but a message larger than it never fits: with `--inbound-bytes 100`, nearly every message is dropped, and only the stream's dropped count shows it. A single packet carries at most 382 bytes, and a link message at most 407.
 
 ## Relaying for others
 

@@ -5,7 +5,9 @@ use std::fmt;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
-use ami_core::Aspect;
+use ami_core::{Aspect, InboundConfig};
+
+use crate::inbound_args::{self, InboundArgs};
 
 /// Each repeatable flag may be given at most this many times: as many
 /// interfaces as routing tracks by default.
@@ -40,6 +42,8 @@ pub struct RunConfig {
     /// Don't prove deliveries of single packets to the node, which nodes do
     /// by default (D47, D52, D61).
     pub skip_proofs: bool,
+    /// How much the node's inbound streams hold (spec §12, D8).
+    pub inbound: InboundConfig,
 }
 
 /// Why the command line was refused.
@@ -82,7 +86,8 @@ impl fmt::Display for ArgsError {
 /// The usage text.
 pub const USAGE: &str = "usage: amid run --data DIR [--listen ADDR]... [--connect ADDR]...
                 [--udp BIND,BROADCAST]... [--aspect NAME]... [--transport]
-                [--no-prove-deliveries]
+                [--no-prove-deliveries] [--inbound-messages N] [--inbound-bytes N]
+                [--aspect-messages NAME=N]...
        amid status --data DIR
        amid send --data DIR --to DESTINATION [--class CLASS] TEXT
        amid subscribe --data DIR --aspect NAME
@@ -122,6 +127,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, ArgsErro
 fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunConfig, ArgsError> {
     let mut config = RunConfig::default();
     let mut data = None;
+    let mut inbound = InboundArgs::default();
     while let Some(flag) = args.next() {
         // The flags without a value.
         if flag == "--transport" {
@@ -147,18 +153,29 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunConfig, ArgsEr
             "--listen" => push(&mut config.listen, name, address(name, &value)?)?,
             "--connect" => push(&mut config.connect, name, address(name, &value)?)?,
             "--udp" => push(&mut config.udp, name, udp(&value)?)?,
-            _ => push(&mut config.aspects, name, aspect(&value)?)?,
+            "--aspect" => push(&mut config.aspects, name, aspect(&value)?)?,
+            _ => inbound.take(name, &value)?,
         }
     }
     config.data = data.ok_or(ArgsError::Data)?;
+    config.inbound = inbound.config();
     Ok(config)
 }
 
 fn flag_name(flag: &str) -> Result<&'static str, ArgsError> {
-    ["--data", "--listen", "--connect", "--udp", "--aspect"]
-        .into_iter()
-        .find(|name| *name == flag)
-        .ok_or_else(|| ArgsError::Unknown(flag.to_owned()))
+    [
+        "--data",
+        "--listen",
+        "--connect",
+        "--udp",
+        "--aspect",
+        inbound_args::MESSAGES,
+        inbound_args::BYTES,
+        inbound_args::ASPECT_MESSAGES,
+    ]
+    .into_iter()
+    .find(|name| *name == flag)
+    .ok_or_else(|| ArgsError::Unknown(flag.to_owned()))
 }
 
 fn push<T>(list: &mut Vec<T>, name: &'static str, value: T) -> Result<(), ArgsError> {
@@ -189,6 +206,8 @@ fn aspect(value: &str) -> Result<Aspect, ArgsError> {
 
 #[cfg(test)]
 mod tests {
+    use ami_core::InboundConfig;
+
     use super::{ArgsError, Command, REPEAT_MAX, RunConfig, parse};
 
     fn args(line: &str) -> Vec<String> {
@@ -196,9 +215,28 @@ mod tests {
     }
 
     #[test]
+    fn inbound_flags_parse_in_any_order_and_need_their_values() {
+        let Ok(Command::Run(config)) = parse(args("run --inbound-messages 8 --data d")) else {
+            panic!("should parse");
+        };
+        assert_eq!(config.inbound.default_capacity(), 8);
+        for flag in ["--inbound-messages", "--inbound-bytes", "--aspect-messages"] {
+            assert_eq!(
+                parse(args(&format!("run --data d {flag}"))),
+                Err(ArgsError::Missing(flag))
+            );
+            assert_eq!(
+                parse(args(&format!("run --data d {flag} --transport"))),
+                Err(ArgsError::Missing(flag))
+            );
+        }
+    }
+
+    #[test]
     fn run_takes_every_flag_and_repeats() {
         let line = "run --data /var/lib/amid --listen 0.0.0.0:4242 --connect 10.0.0.2:4242 \
-                    --connect [::1]:4242 --udp 0.0.0.0:4243,10.0.0.255:4243 --aspect kizuna.zone";
+                    --connect [::1]:4242 --udp 0.0.0.0:4243,10.0.0.255:4243 --aspect kizuna.zone \
+                    --inbound-messages 32 --inbound-bytes 65536 --aspect-messages kizuna.zone=8";
         let Ok(Command::Run(config)) = parse(args(line)) else {
             panic!("should parse");
         };
@@ -213,6 +251,10 @@ mod tests {
             )]
         );
         assert_eq!(config.aspects[0].to_string(), "kizuna.zone");
+        assert_eq!(
+            config.inbound,
+            InboundConfig::new(32, 65_536).with_capacity(config.aspects[0].clone(), 8)
+        );
         assert!(!config.transport, "an end node unless asked");
     }
 
