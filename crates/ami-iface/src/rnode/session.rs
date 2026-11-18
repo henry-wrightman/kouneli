@@ -13,7 +13,9 @@ use core::time::Duration;
 
 use super::{Command, DeviceFrame, RnodeError, encode_command, parse};
 use crate::framing::{FrameDecoder, Framing};
-use crate::radio::{Channel, CodingRate, RadioRules, Region, RegionError, SpreadingFactor};
+use crate::radio::{
+    Channel, CodingRate, LimitError, RadioRules, Region, RegionError, SpreadingFactor,
+};
 
 /// How long after the port opens the session first writes: the reference
 /// waits about this long (ADR 0005). *Provisional.*
@@ -51,6 +53,15 @@ pub enum ConfigError {
         /// The channel's centre frequency.
         frequency_hz: u64,
     },
+    /// The transmit power is above the region's limit on the channel.
+    TxPower {
+        /// The power asked for.
+        dbm: u8,
+        /// The most the region allows.
+        max_dbm: u8,
+    },
+    /// The region's airtime limit couldn't be set up.
+    Airtime(LimitError),
 }
 
 impl fmt::Display for ConfigError {
@@ -60,11 +71,38 @@ impl fmt::Display for ConfigError {
             Self::Frequency { frequency_hz } => {
                 write!(f, "an RNode can't be set to {frequency_hz} Hz")
             }
+            Self::TxPower { dbm, max_dbm } => {
+                write!(f, "{dbm} dBm is above the {max_dbm} dBm the region allows")
+            }
+            Self::Airtime(error) => error.fmt(f),
         }
     }
 }
 
 impl core::error::Error for ConfigError {}
+
+impl RnodeConfig {
+    /// What the region allows on the channel, once the transmit power is
+    /// within its limit (spec §7, D64).
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError::Region`] if the region doesn't allow the channel, or
+    /// [`ConfigError::TxPower`] if the power is above its limit.
+    pub fn rules(&self) -> Result<RadioRules, ConfigError> {
+        let rules = self
+            .region
+            .rules(self.channel)
+            .map_err(ConfigError::Region)?;
+        match rules.max_tx_power_dbm {
+            Some(max_dbm) if self.tx_power_dbm > max_dbm => Err(ConfigError::TxPower {
+                dbm: self.tx_power_dbm,
+                max_dbm,
+            }),
+            _ => Ok(rules),
+        }
+    }
+}
 
 /// Why a session failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -156,10 +194,10 @@ impl Session {
     /// # Errors
     ///
     /// [`ConfigError`] if the region doesn't allow the channel or the
-    /// device can't be set to its frequency.
+    /// transmit power, or the device can't be set to its frequency.
     pub fn new(config: RnodeConfig) -> Result<Self, ConfigError> {
         let channel = config.channel;
-        let rules = config.region.rules(channel).map_err(ConfigError::Region)?;
+        let rules = config.rules()?;
         let frequency_hz = channel.frequency_hz;
         let frequency =
             u32::try_from(frequency_hz).map_err(|_| ConfigError::Frequency { frequency_hz })?;

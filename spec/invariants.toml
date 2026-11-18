@@ -45,6 +45,8 @@ tests = [
     "ami-link::single::crypto_1_a_sealed_payload_never_contains_its_plaintext",
     "ami-link::link::crypto_1_link_data_never_contains_its_plaintext",
     "ami-iface::radio_limits::crypto_1_only_amateur_channels_refuse_encryption",
+    "ami-iface::rnode_transmit::crypto_1_an_amateur_channel_sends_only_what_isnt_encrypted",
+    "ami-iface::rnode_transmit::crypto_1_an_ism_channel_sends_encrypted_packets",
 ]
 
 [[invariant]]
@@ -64,6 +66,10 @@ tests = [
     "ami-iface::radio_limits::radio_1_a_frame_may_spend_exactly_the_budget_and_no_more",
     "ami-iface::radio_limits::radio_1_no_hour_holds_more_than_one_percent",
     "ami-iface::rnode_session::radio_1_an_rnode_on_a_channel_outside_its_region_is_never_configured",
+    "ami-iface::rnode_transmit::radio_1_a_frame_is_charged_from_its_write_until_it_must_be_over",
+    "ami-iface::rnode_transmit::radio_1_frames_keep_within_the_duty_cycle",
+    "ami-iface::rnode_transmit::radio_1_a_channel_without_a_limit_queues_no_further_than_its_backlog",
+    "ami-iface::rnode_transmit::radio_1_the_ten_percent_band_caps_transmit_power_at_500_mw",
 ]
 
 [[invariant]]

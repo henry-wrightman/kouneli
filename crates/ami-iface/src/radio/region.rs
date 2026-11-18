@@ -42,6 +42,9 @@ pub struct RadioRules {
     pub airtime: Option<AirtimeLimit>,
     /// Whether encrypted traffic may be sent (CRYPTO-1).
     pub encryption: bool,
+    /// The highest transmit power allowed, in whole dBm, or `None` where
+    /// spec §7 names none.
+    pub max_tx_power_dbm: Option<u8>,
 }
 
 /// Why a channel was refused.
@@ -89,6 +92,10 @@ impl Band {
     const fn holds(self, low: u64, high: u64) -> bool {
         self.low <= low && high <= self.high
     }
+
+    const fn overlaps(self, low: u64, high: u64) -> bool {
+        low < self.high && self.low < high
+    }
 }
 
 const HOUR: Duration = Duration::from_secs(3_600);
@@ -102,6 +109,8 @@ const EU_TEN_PERCENT: Band = Band {
     high: 869_650_000,
 };
 const EU_TEN_PERCENT_PPM: u32 = 100_000;
+/// Spec §7's 500 mW there, in whole dBm: 27 dBm is 501 mW, so 26.
+const EU_TEN_PERCENT_MAX_DBM: u8 = 26;
 /// Elsewhere in the EU band: the stricter of the spec's 1% or 0.1%.
 const EU_DEFAULT_PPM: u32 = 1_000;
 const US_915: Band = Band {
@@ -130,12 +139,18 @@ impl Region {
                 } else {
                     EU_DEFAULT_PPM
                 };
+                // The stricter rule again: a channel reaching into the band
+                // gets its power limit.
+                let max_tx_power_dbm = EU_TEN_PERCENT
+                    .overlaps(low, high)
+                    .then_some(EU_TEN_PERCENT_MAX_DBM);
                 Ok(RadioRules {
                     airtime: Some(AirtimeLimit {
                         window: HOUR,
                         max_share_ppm: ppm,
                     }),
                     encryption: true,
+                    max_tx_power_dbm,
                 })
             }
             // An RNode doesn't hop, so §7's hopping row never applies.
@@ -143,12 +158,14 @@ impl Region {
                 Bandwidth::Khz500 => Ok(RadioRules {
                     airtime: None,
                     encryption: true,
+                    max_tx_power_dbm: None,
                 }),
                 _ => Err(RegionError::NotCovered { frequency_hz }),
             },
             Self::Amateur if low > 0 => Ok(RadioRules {
                 airtime: None,
                 encryption: false,
+                max_tx_power_dbm: None,
             }),
             Self::Eu868 | Self::Us915 | Self::Amateur => Err(outside),
         }
