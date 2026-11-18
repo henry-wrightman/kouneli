@@ -11,8 +11,8 @@ mod inbound;
 mod network;
 
 pub use ami_types::{
-    Aspect, Destination, GroupId, GroupReceipt, IdentityHash, LinkQuality, Priority, SendError,
-    SendReceipt,
+    Aspect, Delivery, Destination, GroupId, GroupReceipt, IdentityHash, LinkQuality, Priority,
+    ReceiptResolver, SendError, SendReceipt,
 };
 pub use backend::Backend;
 pub use config::InboundConfig;

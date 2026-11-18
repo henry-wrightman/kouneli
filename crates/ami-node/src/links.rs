@@ -182,6 +182,11 @@ impl Links {
         self.receipts.expect(id.destination(), sequence, resolver);
     }
 
+    /// Gives up on every link message's receipt, as when the node stops.
+    pub(crate) fn abandon_receipts(&mut self) {
+        self.receipts = LinkReceipts::default();
+    }
+
     /// Closes link `id` and forgets it.
     fn close(&mut self, id: LinkId) -> Option<(InterfaceId, LinkPacket)> {
         let interface = self.info.get(&id.destination()).map(|info| info.interface);
@@ -308,7 +313,7 @@ impl Links {
                 LinkEvent::Messages(id, messages) => self.deliver(id, messages, &mut produced),
                 LinkEvent::Closed(id, _) => self.forget(id.destination()),
                 LinkEvent::Acknowledged(id, sequence) => {
-                    self.receipts.delivered(id.destination(), sequence);
+                    self.receipts.acknowledged(id.destination(), sequence);
                 }
                 _ => {}
             }

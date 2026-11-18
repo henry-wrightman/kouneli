@@ -108,6 +108,14 @@ impl Engine {
         }
     }
 
+    /// Gives up on every send still awaiting its proof or acknowledgement,
+    /// leaving their receipts unconfirmed (spec §12, D61). A driver calls
+    /// it when the node stops, as nothing will settle them after.
+    pub fn abandon_receipts(&mut self) {
+        self.receipts.clear();
+        self.links.abandon_receipts();
+    }
+
     /// How long a single packet's proof is awaited before its receipt is
     /// unconfirmed (spec §12, D61), [`crate::PROOF_WAIT`] by default.
     /// Packets already sent keep the wait they were sent with.

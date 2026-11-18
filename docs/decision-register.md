@@ -1049,15 +1049,21 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Proving.** Nodes prove the single packets they receive by default, as §12 now says. Each proof costs the receiver a signature and an 83-byte packet back in `bulk`, which lands in the sender's inbound budget. `NodeOptions::prove_deliveries(false)` turns it off. A sender can't ask for a proof per send: the receiver decides, and nothing on the wire carries a request.
   - **Link messages.**
     - `ami-link` reports each acknowledgement as `LinkEvent::Acknowledged(link, sequence)`. `LinkTable::next_sequence` gives the number a send will take.
-    - The node keeps each message's resolver by link and sequence. The acknowledgement settles it `Delivered`, and forgetting the link, however it closes, settles it `Unconfirmed`.
+    - The node keeps each message's resolver by link and sequence. The receiver acknowledges a message that arrives ahead of a gap and holds it until the gap fills, so an acknowledgement alone doesn't mean its application has it. A receipt is settled `Delivered` only once its message and every earlier one on the link are acknowledged, when the receiver has delivered them all in order. Forgetting the link, however it closes, settles the rest `Unconfirmed`.
     - At most the link window (8) waits per link, on at most the links the table holds.
+  - **Stopping.** The engine outlives a stopped node's driver, so the driver gives up on every waiting receipt when it ends (shutdown, the node dropped, or a panic), settling them `Unconfirmed`.
+  - **Waiting tasks.** Each `delivered()` future keeps one waker slot, replaced when polled again and freed when dropped, so a caller that rebuilds its futures leaves nothing behind.
+  - **`amid`** proves by default; `--no-prove-deliveries` turns it off, and the old `--prove-deliveries` still parses.
+  - **`ami-core`** re-exports `Delivery` and `ReceiptResolver`, so applications and test backends need not depend on `ami-types`.
   - **The store is required.** `Node::start(keys, inbound, store)` and `Node::start_with(keys, inbound, options, store)` take an `EmissionStore`, and `start_with_store` is gone. Tests give each node its own private directory.
 - **What it doesn't do:**
-  - **Say the application read it.** `Delivered` means the destination's node accepted the message for its application; a full stream may still drop it under the §12 rule.
+  - **Say the application read it.** `Delivered` means the destination's node accepted the message for its application; a full stream may still drop it under the §12 rule. A link message to a destination with no stream is acknowledged, and dropped, while a single packet to one isn't proven.
+  - **Spare relays' verification.** A transport node verifies each proof it passes back (spec §8, D48) from the same budget announces use: 20 a second per interface and 100 per node. With proving on by default, a relay forwarding many single packets spends that budget on proofs, and its announces can wait.
+  - **Time from transmission.** The proof wait counts from the send call, not from when the packet leaves. On a slow radio, a queued packet plus the proof's way back can take longer than 10 seconds, so its receipt reads `Unconfirmed` though it arrived; `proof_wait` can be raised. Relays remember packets for 60 seconds, so a wait set above that gets no proof through a relay.
   - **Say it was lost.** `Unconfirmed` means no answer is coming. The message may have arrived, for example at a node that doesn't prove.
   - **Prove per send,** which needs a format change; Kizuna will measure the default's cost first.
   - **Track group sends,** which aren't supported yet.
-- **Revisit when:** Kizuna's measurements show proofs costing too much under its budgets, or group delivery (§11) arrives.
+- **Revisit when:** Kizuna's measurements show proofs costing too much under its budgets; relays need proofs on a budget of their own; radios need the wait counted from transmission; or group delivery (§11) arrives.
 
 ## Deferred past the MVP
 
