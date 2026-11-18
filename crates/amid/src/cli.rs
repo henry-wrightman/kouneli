@@ -1,13 +1,15 @@
 //! The daemon's command line (decision register D34, D36): `amid run` with
 //! its settings as flags, the control commands, and `amid help`.
 
-use std::fmt;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use ami_core::{Aspect, InboundConfig};
+use ami_iface::rnode::RnodeConfig;
 
+pub use crate::args_error::ArgsError;
 use crate::inbound_args::{self, InboundArgs};
+use crate::rnode_args::{self, RnodeArgs};
 
 /// Each repeatable flag may be given at most this many times: as many
 /// interfaces as routing tracks by default.
@@ -44,43 +46,8 @@ pub struct RunConfig {
     pub skip_proofs: bool,
     /// How much the node's inbound streams hold (spec §12, D8).
     pub inbound: InboundConfig,
-}
-
-/// Why the command line was refused.
-#[derive(Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum ArgsError {
-    /// No command, or one that isn't `run` or `help`.
-    Command,
-    /// A flag `run` doesn't take.
-    Unknown(String),
-    /// A flag given without its value.
-    Missing(&'static str),
-    /// A value that doesn't parse.
-    Invalid(&'static str, String),
-    /// A repeatable flag given more than [`REPEAT_MAX`] times.
-    TooMany(&'static str),
-    /// `run` without `--data`, or with it twice.
-    Data,
-    /// An argument that isn't UTF-8.
-    NotUtf8,
-    /// A flag given twice.
-    Repeated(&'static str),
-}
-
-impl fmt::Display for ArgsError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Command => f.write_str("expected `run`, `status`, `send`, `subscribe` or `help`"),
-            Self::Unknown(flag) => write!(f, "unknown flag {flag}"),
-            Self::Missing(flag) => write!(f, "{flag} needs a value"),
-            Self::Invalid(flag, value) => write!(f, "{flag}: can't use {value:?}"),
-            Self::TooMany(flag) => write!(f, "{flag} given more than {REPEAT_MAX} times"),
-            Self::Data => f.write_str("give --data once"),
-            Self::NotUtf8 => f.write_str("arguments must be UTF-8"),
-            Self::Repeated(flag) => write!(f, "give {flag} once"),
-        }
-    }
+    /// An RNode's serial port and radio settings (D68).
+    pub rnode: Option<(PathBuf, RnodeConfig)>,
 }
 
 /// The usage text.
@@ -88,6 +55,8 @@ pub const USAGE: &str = "usage: amid run --data DIR [--listen ADDR]... [--connec
                 [--udp BIND,BROADCAST]... [--aspect NAME]... [--transport]
                 [--no-prove-deliveries] [--inbound-messages N] [--inbound-bytes N]
                 [--aspect-messages NAME=N]...
+                [--rnode PORT --region REGION --frequency HZ --bandwidth HZ
+                 --spreading-factor SF --coding-rate 5-8 --tx-power DBM]
        amid status --data DIR
        amid send --data DIR --to DESTINATION [--class CLASS] TEXT
        amid subscribe --data DIR --aspect NAME
@@ -128,6 +97,7 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunConfig, ArgsEr
     let mut config = RunConfig::default();
     let mut data = None;
     let mut inbound = InboundArgs::default();
+    let mut rnode = RnodeArgs::default();
     while let Some(flag) = args.next() {
         // The flags without a value.
         if flag == "--transport" {
@@ -154,11 +124,13 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunConfig, ArgsEr
             "--connect" => push(&mut config.connect, name, address(name, &value)?)?,
             "--udp" => push(&mut config.udp, name, udp(&value)?)?,
             "--aspect" => push(&mut config.aspects, name, aspect(&value)?)?,
+            _ if rnode_args::FLAGS.contains(&name) => rnode.take(name, &value)?,
             _ => inbound.take(name, &value)?,
         }
     }
     config.data = data.ok_or(ArgsError::Data)?;
     config.inbound = inbound.config();
+    config.rnode = rnode.finish()?;
     Ok(config)
 }
 
@@ -174,6 +146,7 @@ fn flag_name(flag: &str) -> Result<&'static str, ArgsError> {
         inbound_args::ASPECT_MESSAGES,
     ]
     .into_iter()
+    .chain(rnode_args::FLAGS)
     .find(|name| *name == flag)
     .ok_or_else(|| ArgsError::Unknown(flag.to_owned()))
 }

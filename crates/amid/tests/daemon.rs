@@ -147,3 +147,55 @@ async fn gone(socket: &std::path::Path) {
     }
     panic!("the stopped daemon kept its socket");
 }
+
+#[test]
+fn an_rnode_that_isnt_plugged_in_doesnt_stop_the_daemon() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let data = Data::new("rnode");
+        let port = data.0.join("no-such-port");
+        let node = start(&config(&format!(
+            "run --data {} --rnode {} --region eu868 --frequency 868100000 \
+             --bandwidth 125000 --spreading-factor 7 --coding-rate 5 --tx-power 14",
+            data.arg(),
+            port.display()
+        )))
+        .await
+        .unwrap();
+        // It keeps trying to open the port, and the node runs meanwhile.
+        sleep(Duration::from_millis(300)).await;
+        assert!(!node.is_stopped());
+        assert_eq!(node.interfaces(), 0);
+        node.shutdown();
+    });
+}
+
+#[test]
+fn radio_1_refused_rnode_settings_stop_the_daemon_before_it_starts() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let data = Data::new("rnode-refused");
+        let mut run = config(&format!("run --data {}", data.arg()));
+        // Built by hand: the flags would refuse it while parsing.
+        let mut settings = config(
+            "run --data d --rnode p --region us915 --frequency 915000000 --bandwidth 500000 \
+             --spreading-factor 7 --coding-rate 5 --tx-power 14",
+        )
+        .rnode
+        .unwrap()
+        .1;
+        settings.channel.bandwidth = ami_iface::radio::Bandwidth::Khz125;
+        run.rnode = Some((data.0.join("port"), settings));
+        let refused = start(&run).await.err().unwrap();
+        assert!(matches!(refused, RunError::Radio(_)), "{refused}");
+        assert!(refused.to_string().starts_with("RNode: "));
+        // Nothing was set up: not even the keys file.
+        assert_eq!(fs::read_dir(&data.0).unwrap().count(), 0);
+    });
+}

@@ -1158,8 +1158,24 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **What it doesn't do:**
   - **Keep airtime across restarts.** A new process starts with a full budget; persisting the history waits until the radio is on and measured.
   - **Tell anyone why it reopened.** Each closing and reopening is silent, as for TCP.
-  - **Give `amid` flags.** The daemon's options for an RNode come next.
+  - **Give `amid` flags.** The daemon's options for an RNode come next. *Done by D68.*
 - **Revisit when:** the radio is turned on (ADR 0005), or a node needs several RNodes to share one channel's budget.
+
+### D68. RNode flags for `amid`
+
+- **Why:** D67 lets the runner open an RNode; the daemon needs a way to say which port and how the radio is set.
+- **Choice:**
+  - **`--rnode PORT` and six settings,** each given once: `--region` (`eu868`, `us915` or `amateur`), `--frequency` in hertz, `--bandwidth` in hertz (one of LoRa's ten, or within 1% of one, so the usual rounded values such as 7800 work), `--spreading-factor` (7 to 12, D53), `--coding-rate` (the `x` in 4/x, 5 to 8) and `--tx-power` in whole dBm. With `--rnode`, every setting must be given: they decide what is legal to transmit, so none has a default. A setting without `--rnode` is refused too, so a mistake shows.
+  - **The region's rules are checked twice before anything starts:** while parsing, and again at the top of `start`, before the keys file, the node or any interface is opened. A channel or power the region refuses (D53, D64) stops `amid` with an error naming the rule.
+  - **One RNode** for now, opened with `Node::open_rnode_at` (D67): the daemon logs the port and frequency and that the radio is off, and keeps trying to open the port while it runs.
+  - **`ArgsError`** gains `RnodeNeeds` and `NoRnode` (a setting missing, or given alone) and `Refused` (the region's error), and moves to a file of its own.
+  - **The log** names every setting as taken and whether the channel keeps encryption out, and warns once at start if the port doesn't exist; later failures to open it are silent (D67).
+- **What it doesn't do:**
+  - **Several RNodes,** or a configuration file. One radio is what Phase 1 needs.
+  - **Report the RNode in `status`.** The interface counts as one of the node's; its own counters wait for the control socket to list interfaces.
+  - **Settle amateur use.** `--region amateur` takes any frequency with no airtime or power limit, D53's policy, still proposed to the human as a spec change.
+  - **Know how the device reads a bandwidth.** The device is sent `Bandwidth::hz`, rounded up (7,813 for 7.8 kHz); whether it takes that as the intended bandwidth is for the hardware session (ADR 0005).
+- **Revisit when:** a node needs more than one radio, or the radio is turned on (ADR 0005).
 
 ## Deferred past the MVP
 
