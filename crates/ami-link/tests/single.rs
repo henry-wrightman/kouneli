@@ -185,3 +185,27 @@ fn a_sealed_payload_hands_over_its_bytes() {
     assert_eq!(owned, borrowed);
     assert_eq!(open_single(&recipient, &owned).unwrap(), b"owned");
 }
+
+#[test]
+fn a_packet_the_reference_sealed_opens_to_its_plaintext() {
+    // From `interop/known_answers.py`, which sealed it with the reference's
+    // public API for the identity whose secret the fixture records.
+    let fixture = include_str!("../../ami-wire/tests/fixtures/reference.txt");
+    let value = |name: &str| -> Vec<u8> {
+        let hex = fixture
+            .lines()
+            .find_map(|line| {
+                let (key, hex) = line.split_once(" = ")?;
+                (key == name).then_some(hex)
+            })
+            .unwrap();
+        let pairs = hex.as_bytes().chunks_exact(2);
+        assert!(pairs.remainder().is_empty(), "{name} has an odd digit");
+        pairs
+            .map(|pair| u8::from_str_radix(core::str::from_utf8(pair).unwrap(), 16).unwrap())
+            .collect()
+    };
+    let keys = IdentityKeys::from_secret_bytes(&value("identity_secret").try_into().unwrap());
+    let opened = open_single(&keys, &value("sealed")).unwrap();
+    assert_eq!(opened, value("sealed_plaintext"));
+}

@@ -10,6 +10,7 @@ LAN.
 Events go to stdout as JSON lines. Commands come on stdin as JSON lines:
 
     {"cmd": "announce"}
+    {"cmd": "set_link_cost", "cost": N}   (the link request stamp cost announced)
     {"cmd": "request_path", "to": HEX}
     {"cmd": "has_path", "to": HEX}
     {"cmd": "send", "to": HEX, "app": NAME, "aspects": [..], "data": HEX}
@@ -17,12 +18,16 @@ Events go to stdout as JSON lines. Commands come on stdin as JSON lines:
     {"cmd": "channel_send", "msgtype": N, "data": HEX}   (on the newest link)
     {"cmd": "quit"}
 
-Usage: reference_peer.py [--transport] CONFIG_DIR PORT APP [ASPECT ...]
+Usage: reference_peer.py [FLAG ...] CONFIG_DIR PORT APP [ASPECT ...]
 
 PORT is a TCP port to connect to, `server:PORT` for a TCP server listening
 on 127.0.0.1:PORT, or `udp:LISTEN:FORWARD` for a UDP interface listening on
-127.0.0.1:LISTEN and sending to 127.0.0.1:FORWARD. `--transport` makes the
-reference a transport node, which relays for others.
+127.0.0.1:LISTEN and sending to 127.0.0.1:FORWARD. The flags, all off by
+default as in the reference:
+
+    --transport       a transport node, which relays for others
+    --stamping        the instance's `enable_stamping` setting
+    --enforce-stamps  the instance's `enforce_stamps` setting
 """
 
 import json
@@ -173,6 +178,9 @@ def handle(command, inbound):
     if kind == "announce":
         inbound.announce()
         emit("announced")
+    elif kind == "set_link_cost":
+        inbound.set_link_cost(command["cost"])
+        emit("link_cost", cost=inbound.get_link_cost())
     elif kind == "request_path":
         RNS.Transport.request_path(bytes.fromhex(command["to"]))
         emit("path_requested")
@@ -207,14 +215,22 @@ def handle(command, inbound):
         emit("error", reason="unknown command", cmd=kind)
 
 
+FLAGS = ("--transport", "--stamping", "--enforce-stamps")
+
+
 def main():
     args = sys.argv[1:]
-    transport = bool(args) and args[0] == "--transport"
-    if transport:
-        args = args[1:]
+    flags = set()
+    while args and args[0] in FLAGS:
+        flags.add(args.pop(0))
     config_dir, port, app, aspects = args[0], args[1], args[2], args[3:]
-    write_config(config_dir, port, transport)
-    RNS.Reticulum(configdir=config_dir, logdest=RNS.LOG_FILE)
+    write_config(config_dir, port, "--transport" in flags)
+    RNS.Reticulum(
+        configdir=config_dir,
+        logdest=RNS.LOG_FILE,
+        enable_stamping="--stamping" in flags,
+        enforce_stamps="--enforce-stamps" in flags,
+    )
     identity = RNS.Identity()
     inbound = RNS.Destination(identity, RNS.Destination.IN, RNS.Destination.SINGLE, app, *aspects)
     inbound.set_proof_strategy(RNS.Destination.PROVE_ALL)

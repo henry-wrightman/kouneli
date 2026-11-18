@@ -281,6 +281,12 @@ impl Reference {
         Self::start_on(&[], &port.to_string())
     }
 
+    /// The reference with `flags` (see `reference_peer.py`), connecting to
+    /// `port` on 127.0.0.1.
+    pub fn start_flagged(port: u16, flags: &[&str]) -> Self {
+        Self::start_on(flags, &port.to_string())
+    }
+
     /// The reference as a transport node, relaying for others, with a TCP
     /// server on 127.0.0.1:`port`.
     pub fn start_transport_server(port: u16) -> Self {

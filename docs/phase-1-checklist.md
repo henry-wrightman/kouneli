@@ -27,14 +27,19 @@ Goal (spec §16): Ami's own Reticulum-compatible backend behind the public API i
 5. [ ] **Interop rig.** Run the pinned reference daemon as a separate program, never a Cargo dependency, so tests can exchange packets with it. Install it with hash checking (ADR 0004). Add a nightly CI job for it. COMPAT-1.
    - Confirm every fact ADR 0004 marks *observe*, from captured packets. These include the name-hash length, the hash inputs, the link payload, HKDF parameters, context values, how announces are ordered, and where stamps sit.
    - Save known-answer values for items 7 and 8.
-   - **Left:** the rig and the TCP and UDP captures are in (D49), and `.github/workflows/nightly.yml` runs it. Still to do: a transport node's relaying and how announces are ordered (ADR 0004, "Still to observe"), where stamps sit (ADR 0004, "Not verified"), and the saved known-answer values.
+   - **Done:**
+     - the rig and the TCP and UDP captures (D49). `.github/workflows/nightly.yml` runs it, though CI is off for now, so it runs by hand;
+     - a transport node's relaying and announce ordering (ADR 0004, D58);
+     - stamps and link costs with default settings, with stamping on and with enforcement on (ADR 0004, `interop_costs`);
+     - known-answer values from `interop/known_answers.py`.
+   - **Left:** two relay behaviours in ADR 0004, "Still to observe": why a transport node relays only some announces it takes, and how a new connection per announce changes which it drops.
 6. [x] **`ami-types`.** Identity hashes, destinations, aspects, priority classes and limits. Also the §12 types that carry no payload: `SendError`, receipts and `LinkQuality`. `ami-types` depends on nothing (§3).
-7. [ ] **`ami-crypto`.** Thin wrappers over the approved libraries:
+7. [x] **`ami-crypto`.** Thin wrappers over the approved libraries:
    - secrets are zeroized and never logged
    - MAC comparison runs in constant time
    - known-answer tests use values produced by the reference
    - CRYPTO-1 helpers
-   - **Left:** known-answer tests with values the reference produced, which wait on item 5. The interop tests already exercise the same crypto against the reference.
+   - Known-answer tests use values the reference produced (`tests/reference_kat.rs`, ADR 0004).
 8. [x] **`ami-wire`.**
    - Strict packet parsing and encoding (§6): reject oversize input before allocating, and reject unknown flags and trailing bytes.
    - Announce encoding and verification: destination binding, then signature.
@@ -54,7 +59,7 @@ Goal (spec §16): Ami's own Reticulum-compatible backend behind the public API i
     - Links with acknowledgements.
     - Signed delivery receipts.
     - Chunked transfer (§9, §10), in its own crate, `ami-transfer` (decision register D26).
-    - Chunked transfers over links wait for Kizuna's state sync (D32), and delivery status on `SendReceipt` for an application that asks for it. Both are in the deferred table.
+    - Chunked transfers over links wait for Kizuna's measured sync times (D32), in the deferred table. Delivery status on `SendReceipt` is in (D61).
 11. [ ] **`ami-iface`.**
     - TCP and UDP broadcast for the MVP, then RNode over USB serial.
     - The largest payload per interface.
@@ -74,7 +79,7 @@ Goal (spec §16): Ami's own Reticulum-compatible backend behind the public API i
     - Status, plus send and subscribe for testing.
     - **Left:** a flag for inbound capacity, and region settings, which arrive with RNode (D34).
 14. [ ] **Interop suite.** Announces, links and single packets against the pinned reference over TCP and UDP. COMPAT-1. Turn on `--require-tests` in `just check`.
-    - **Left:** the suite passes over TCP and UDP. Every invariant names a test once ID-1's are listed; then the human turns on `--require-tests`, a harness change.
+    - **Left:** the suite passes over TCP and UDP, through a transport node, and against a destination with a link cost. `cargo xtask check-trace --require-tests` passes, so what remains is the human turning it on in `just check`, a harness change.
 15. [ ] **Real hardware (human runs it; agent writes the tooling).** At least three RNodes and two Raspberry Pis. Publish throughput and latency per LoRa setting (§15), because Kizuna's design depends on them. Agents never transmit on real radios unless the human asks (agent guide, rule 7).
 
 Items 7 and 11, and the TCP and UDP half of 5, can run in parallel once 6 lands. Item 8 needs 7; items 9 and 10 need 8; item 12 needs 9 and 10.
