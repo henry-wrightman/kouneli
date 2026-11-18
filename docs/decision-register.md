@@ -1177,11 +1177,26 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Know how the device reads a bandwidth.** The device is sent `Bandwidth::hz`, rounded up (7,813 for 7.8 kHz); whether it takes that as the intended bandwidth is for the hardware session (ADR 0005).
 - **Revisit when:** a node needs more than one radio, or the radio is turned on (ADR 0005).
 
+### D69. Phase 1 closes without real radios
+
+- **Why:** most testing, Kizuna's devnet included, will run over Wi-Fi for a while, and real RNodes aren't at hand. Phase 1's gate (spec §16) asked for real-radio measurements, which would hold Phase 1 open on hardware that isn't needed to test the rest.
+- **Choice (the human's, 2026-11-18):**
+  - **The gate is interop with the pinned reference** (COMPAT-1), with every invariant naming a passing test. Both hold.
+  - **Real-radio measurements move to before Phase 3's field test,** which needs LoRa anyway (spec §15, §16). They are published as soon as they exist, since Kizuna's design depends on them.
+  - **The RNode is built, with the radio off.** The transmit gate, the driver, the runner's reopening and `amid`'s flags are in (D64–D68). Turning the radio on is one step, after real hardware confirms ADR 0005's facts; the measurements follow.
+  - **Moved with them:** the two relay behaviours ADR 0004 still lists to observe (Phase 1 item 5), which the passing interop suite doesn't need.
+  - **`check-arch` for third-party crates** moves to when Phase 2 adds `ami-ffi` and its dependencies. ADR 0003's boundary holds today without it: on 2026-11-18 no protocol crate depended on Tokio, and `ami-core` and `ami-node` took only its `sync` feature.
+- **What it doesn't do:**
+  - **Settle the radio's open questions.** The amateur policy (D53, D68), §7's EU 868.0–868.6 MHz value and a US narrow channel stay with the human, due before anything transmits.
+  - **Finish items 2 and 3.** The licence review stays due before a public release, and dependency approvals are made as crates arrive.
+- **Revisit when:** RNodes are at hand, or Phase 3 starts.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
 | --- | --- | --- |
-| RNode over USB serial, real-radio measurements | Right after the MVP | Still needed for the Phase 1 gate |
+| The radio on, real-radio measurements | Before Phase 3's field test | Moved from the Phase 1 gate by D69; the RNode driver is built with the radio off |
+| Two relay behaviours still to observe (ADR 0004) | When relay behaviour matters to interop | Moved from Phase 1 item 5 by D69 |
 | RNode over Bluetooth | Phase 2 | Arrives with Android |
 | Reserved capacity per class (§11) | Phase 2 | See D9 |
 | `ami-ffi` (UniFFI, WASM) | Phase 2 | |
@@ -1191,7 +1206,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 | Ratchets, if the pinned reference has them | After the MVP, unless interop needs them | Confirmed in ADR 0004 |
 | Persistent path tables | When restart convergence hurts | See D13 |
 | Collisions at a receiver and use of idle gaps in `ami-sim` | Before LoRa capacity planning relies on the simulator | |
-| `check-arch` rules for third-party crates and features | Before the Phase 1 gate | Harness change, so the human makes it |
+| `check-arch` rules for third-party crates and features | When Phase 2 adds `ami-ffi` and its dependencies | Harness change, so the human makes it; ADR 0003's boundary holds without it (D69) |
 | Producing stamps (the reference's proof of work) | Before the pin moves to `rns` 1.6.2, which drops traffic without them | Needs a spec §13 change; ADR 0004 |
 | Chunked transfers over links | Kizuna's state sync (its D-14) | See D32 |
 | Native mode and Ami extensions | When Kizuna needs something compatibility mode can't carry | Spec §4 |

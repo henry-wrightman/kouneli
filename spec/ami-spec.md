@@ -256,19 +256,19 @@ Rules:
 | Fuzzing | Every parser and interface frame decoder |
 | Interop tests | Compatibility mode against the reference Reticulum daemon, pinned version |
 | Simulator | Link models with loss, delay, LoRa airtime and duty cycles; partitions and rejoin |
-| Real hardware | At least three RNode radios and two Raspberry Pis in Phase 1 |
+| Real hardware | At least three RNode radios and two Raspberry Pis, before Phase 3's field test |
 | Mutation testing | `ami-wire`, `ami-route`, `ami-link` |
 
-Measured throughput and latency from real hardware are a Phase 1 deliverable. Kizuna's design depends on them.
+Measured throughput and latency from real hardware are due before Phase 3's field test, and are published as soon as they exist: Kizuna's design depends on them. Until then the RNode driver is built and tested with the radio off.
 
 ## 16. Phases and gates
 
 | Phase | Builds | Gate to move on |
 | --- | --- | --- |
 | 0 | Repo, harness, spec, simulator skeleton | Every harness rule rejects its fixture |
-| 1 | Public API over Ami's own Reticulum-compatible backend; TCP, UDP, LoRa (RNode); Linux daemon | Interop with reference Reticulum; real-radio measurements published |
+| 1 | Public API over Ami's own Reticulum-compatible backend; TCP, UDP, LoRa (RNode, with the radio off until real hardware confirms the device); Linux daemon | Interop with reference Reticulum |
 | 2 | Android bindings; Bluetooth; priority classes | Phase 1 interop suite passes on Android and over Bluetooth; PRIO-1 tests pass |
-| 3 | Group delivery, store-and-forward, browser gateway, serial radio | Kizuna zone traffic runs over Ami in a field test, including delivery to a node that was out of range |
+| 3 | Group delivery, store-and-forward, browser gateway, serial radio; LoRa on real radios | Real-radio measurements published; Kizuna zone traffic runs over Ami in a field test, including delivery to a node that was out of range |
 | 4 | iOS, security review | External review findings closed |
 
 ## 17. Open decisions
