@@ -117,10 +117,19 @@ impl Engine {
     }
 
     /// Hands a packet for one of the node's links to it, within the
-    /// interface's budget.
+    /// interface's budget. A proof answering a link the node started, or an
+    /// acknowledgement of a message it awaits, also spends a check from the
+    /// interface's proofs budget and the own links' node budget before its
+    /// signature is checked (spec §8, D63); anything else costs no signature
+    /// check.
     fn take_link_packet(&mut self, packet: &Packet<'_>, interface: InterfaceId, now: Millis) {
         let flow = Flow::Link(packet.destination);
         if !self.links.holds(&packet.destination) || !self.budget.allow(interface, flow, now) {
+            return;
+        }
+        if self.links.needs_signature_check(packet)
+            && !self.router.admit_own_link_verification(interface, now)
+        {
             return;
         }
         let produced = self.links.handle(packet, micros(now));

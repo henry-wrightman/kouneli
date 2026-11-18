@@ -236,24 +236,39 @@ impl Link {
         let State::Established { rtt_us } = self.state else {
             return Err(LinkError::NotEstablished);
         };
-        let destination = self.id.destination();
-        let addressed = is_addressed(
-            packet,
-            PacketType::Proof,
-            DestinationType::Link,
-            destination,
-            CONTEXT_NONE,
-        );
-        if !addressed {
-            return Err(LinkError::Malformed);
-        }
-        let proof = DeliveryProof::parse(packet.payload)?;
+        let proof = self.ack_in(packet)?;
         let (sequence, sample) = self.channel.acknowledge(&proof, &self.keys.peer, now_us)?;
         if let Some(sample) = sample {
             let smoothed = rtt_us.saturating_mul(7).saturating_add(sample) / 8;
             self.state = State::Established { rtt_us: smoothed };
         }
         Ok(sequence)
+    }
+
+    /// Whether `packet` would reach the signature check in
+    /// [`Link::accept_ack`]: an acknowledgement on this established link, of
+    /// the right shape, naming a message still awaited (D63).
+    pub(crate) fn ack_needs_check(&self, packet: &Packet<'_>) -> bool {
+        matches!(self.state, State::Established { .. })
+            && self
+                .ack_in(packet)
+                .is_ok_and(|proof| self.channel.awaits(&proof.packet_hash()))
+    }
+
+    /// The acknowledgement `packet` carries, if it is addressed as one on
+    /// this link and parses. Nothing in it is trusted yet.
+    fn ack_in(&self, packet: &Packet<'_>) -> Result<DeliveryProof, LinkError> {
+        let addressed = is_addressed(
+            packet,
+            PacketType::Proof,
+            DestinationType::Link,
+            self.id.destination(),
+            CONTEXT_NONE,
+        );
+        if !addressed {
+            return Err(LinkError::Malformed);
+        }
+        DeliveryProof::parse(packet.payload)
     }
 
     /// Sends again every message whose acknowledgement is overdue at

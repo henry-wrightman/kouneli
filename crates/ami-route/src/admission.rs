@@ -41,6 +41,9 @@ pub struct AdmissionConfig {
     pub verify_proofs_per_interface: Rate,
     /// Signature checks of proofs for the whole node (D62).
     pub verify_proofs_node: Rate,
+    /// Signature checks on the node's own links for the whole node: the
+    /// proof answering a link it started, and acknowledgements (D63).
+    pub verify_own_links_node: Rate,
     /// How fast an interface's score recovers from failed announces, and the
     /// most it holds.
     pub bad_announces_per_interface: Rate,
@@ -63,10 +66,12 @@ impl Default for AdmissionConfig {
             max_interfaces: 64,
             verify_per_interface: rate(20, SECOND, 40),
             verify_node: rate(100, SECOND, 200),
-            // An interface's inbound packets a second (D30), so this never
-            // refuses a proof the interface admitted.
+            // An interface's inbound packets a second (D30), which every
+            // proof passes first.
             verify_proofs_per_interface: rate(100, SECOND, 100),
             verify_proofs_node: rate(400, SECOND, 400),
+            // Four interfaces' worth, as for proofs, so one can't take it all.
+            verify_own_links_node: rate(400, SECOND, 400),
             bad_announces_per_interface: rate(10, MINUTE, 20),
             announces_per_identity: rate(1, MINUTE, 5),
             new_paths_per_interface: rate(30, MINUTE, 60),
@@ -86,6 +91,7 @@ impl AdmissionConfig {
             && self.verify_node.is_valid()
             && self.verify_proofs_per_interface.is_valid()
             && self.verify_proofs_node.is_valid()
+            && self.verify_own_links_node.is_valid()
             && self.bad_announces_per_interface.is_valid()
             && self.announces_per_identity.is_valid()
             && self.new_paths_per_interface.is_valid();
@@ -106,6 +112,9 @@ impl AdmissionConfig {
 enum Check {
     Announce,
     Proof,
+    /// A check on one of the node's own links: the interface's proofs budget,
+    /// and a node budget of its own (D63).
+    OwnLink,
 }
 
 #[derive(Debug)]
@@ -121,6 +130,7 @@ pub(crate) struct Admission {
     config: AdmissionConfig,
     node: TokenBucket,
     proofs_node: TokenBucket,
+    own_links_node: TokenBucket,
     interfaces: BTreeMap<InterfaceId, InterfaceState>,
     identities: LruMap<IdentityHash, TokenBucket>,
 }
@@ -130,6 +140,7 @@ impl Admission {
         Self {
             node: TokenBucket::full(&config.verify_node, Millis(0)),
             proofs_node: TokenBucket::full(&config.verify_proofs_node, Millis(0)),
+            own_links_node: TokenBucket::full(&config.verify_own_links_node, Millis(0)),
             interfaces: BTreeMap::new(),
             identities: LruMap::new(config.rate_limit_entries_max),
             config,
@@ -161,6 +172,13 @@ impl Admission {
         self.admit(id, now, Check::Proof)
     }
 
+    /// As [`Admission::admit_proof_verification`], for a signature on one of
+    /// the node's own links: the interface's proofs budget, and the own
+    /// links' node budget, so proofs passed back can't starve them (D63).
+    pub(crate) fn admit_own_link_verification(&mut self, id: InterfaceId, now: Millis) -> bool {
+        self.admit(id, now, Check::OwnLink)
+    }
+
     fn admit(&mut self, id: InterfaceId, now: Millis, check: Check) -> bool {
         let config = self.config;
         let (per_interface, per_node, node) = match check {
@@ -174,6 +192,11 @@ impl Admission {
                 config.verify_proofs_node,
                 &mut self.proofs_node,
             ),
+            Check::OwnLink => (
+                config.verify_proofs_per_interface,
+                config.verify_own_links_node,
+                &mut self.own_links_node,
+            ),
         };
         let node_has = node.has(&per_node, now);
         let Some(state) = interface(&mut self.interfaces, &config, id, now) else {
@@ -181,7 +204,7 @@ impl Admission {
         };
         let bucket = match check {
             Check::Announce => &mut state.verify,
-            Check::Proof => &mut state.verify_proofs,
+            Check::Proof | Check::OwnLink => &mut state.verify_proofs,
         };
         if !node_has || !bucket.has(&per_interface, now) {
             return false;

@@ -171,6 +171,12 @@ impl Channel {
         Ok(Some(delivered))
     }
 
+    /// Whether a message sent as a packet with this hash is still awaiting
+    /// its acknowledgement.
+    pub(crate) fn awaits(&self, hash: &[u8; SHA256_LEN]) -> bool {
+        self.outstanding.iter().any(|o| o.hashes.contains(hash))
+    }
+
     /// Clears the message `proof` acknowledges, once the peer's signature
     /// checks. Returns its sequence number, and a round-trip sample if it
     /// was sent only once.

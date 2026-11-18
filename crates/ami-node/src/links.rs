@@ -225,6 +225,11 @@ impl Links {
         self.process(output)
     }
 
+    /// Whether handing `packet` to the links would check a signature (D63).
+    pub(crate) fn needs_signature_check(&self, packet: &Packet<'_>) -> bool {
+        self.table.needs_signature_check(packet)
+    }
+
     /// Takes a packet addressed to a link.
     pub(crate) fn handle(&mut self, packet: &Packet<'_>, now_us: u64) -> Produced {
         match self.table.handle(packet, now_us) {

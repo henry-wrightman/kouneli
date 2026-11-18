@@ -5,6 +5,7 @@
 //! in microseconds, send the packets in each [`Output`], and call
 //! [`LinkTable::poll`] when [`LinkTable::next_deadline`] passes.
 
+mod checks;
 mod timers;
 
 use std::collections::BTreeMap;
