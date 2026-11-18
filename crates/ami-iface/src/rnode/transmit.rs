@@ -14,7 +14,7 @@ use core::fmt;
 use core::time::Duration;
 
 use ami_types::limits::MTU;
-use ami_wire::{DestinationType, Packet, PacketType};
+use ami_wire::Packet;
 
 use super::session::{ConfigError, RnodeConfig};
 use crate::radio::{DutyCycleError, DutyCycleLimiter, LoraParams, MAX_LORA_PAYLOAD};
@@ -140,7 +140,7 @@ impl TransmitGate {
         let airtime = self.airtime(packet.len())?;
         if !self.encryption {
             let parsed = Packet::parse(packet, MTU).map_err(|_| Refusal::Unreadable)?;
-            if carries_encryption(&parsed) {
+            if parsed.flags.carries_encryption() {
                 return Err(Refusal::Encrypted);
             }
         }
@@ -204,18 +204,4 @@ fn serial_time(len: usize) -> Duration {
         .saturating_mul(1_000_000_000)
         .div_ceil(SERIAL_BITS_PER_SECOND);
     Duration::from_nanos(nanos)
-}
-
-/// Whether a packet carries, sets up or announces encrypted traffic. An
-/// announce is signed, not encrypted, unless it carries a ratchet key (its
-/// context flag), which asks others to encrypt to it. Packets to plain
-/// destinations are sent as they are, except a link request, whose only use
-/// is an encrypted link.
-fn carries_encryption(packet: &Packet<'_>) -> bool {
-    match (packet.flags.packet_type, packet.flags.destination_type) {
-        (PacketType::Announce, _) => packet.flags.context_flag,
-        (PacketType::LinkRequest, _) => true,
-        (_, DestinationType::Plain) => false,
-        (_, DestinationType::Single | DestinationType::Group | DestinationType::Link) => true,
-    }
 }

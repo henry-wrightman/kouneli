@@ -35,6 +35,10 @@ impl Engine {
             return;
         };
         let (Step::To(out) | Step::ProofTo(out, _)) = step;
+        // A link's packets are encrypted or prove encrypted traffic (D65).
+        if self.refuses_encryption(out) {
+            return;
+        }
         // Closing an interface forgets the links across it, so `out` is open;
         // a full queue refuses the packet at the push below.
         if !self

@@ -29,6 +29,10 @@ impl Engine {
         if !self.prove_deliveries || !self.outbound.has_room(PROOF_CLASS, interface) {
             return;
         }
+        // A proof is for a single destination, so it couldn't leave (D65).
+        if self.refuses_encryption(interface) {
+            return;
+        }
         let bytes = ProofPacket::implicit(&self.keys, packet).packet_bytes();
         if !bytes.is_empty() {
             let _ = self.outbound.push(PROOF_CLASS, (interface, bytes));
@@ -87,7 +91,7 @@ impl Engine {
         };
         // Closing an interface forgets the entries across it, so `back` is
         // open. With no room there, nothing is spent and the entry waits.
-        if !self.outbound.has_room(PROOF_CLASS, back) {
+        if !self.outbound.has_room(PROOF_CLASS, back) || self.refuses_encryption(back) {
             return;
         }
         // A proof of another hash with the same start is forged, which

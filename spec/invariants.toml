@@ -47,6 +47,12 @@ tests = [
     "ami-iface::radio_limits::crypto_1_only_amateur_channels_refuse_encryption",
     "ami-iface::rnode_transmit::crypto_1_an_amateur_channel_sends_only_what_isnt_encrypted",
     "ami-iface::rnode_transmit::crypto_1_an_ism_channel_sends_encrypted_packets",
+    "ami-wire::encryption::crypto_1_only_plain_packets_and_announces_without_a_ratchet_carry_no_encryption",
+    "ami-node::plain_interfaces::crypto_1_the_nodes_own_sends_are_not_permitted_on_a_plain_interface",
+    "ami-node::plain_interfaces::crypto_1_an_open_link_stops_carrying_messages_once_its_interface_refuses",
+    "ami-node::plain_interfaces::crypto_1_a_relay_drops_encrypted_packets_for_a_plain_interface",
+    "ami-node::plain_interfaces::crypto_1_a_relay_passes_no_ratchet_announce_to_a_plain_interface",
+    "ami-node::plain_interfaces::crypto_1_no_link_is_answered_and_no_delivery_proved_on_a_plain_interface",
 ]
 
 [[invariant]]

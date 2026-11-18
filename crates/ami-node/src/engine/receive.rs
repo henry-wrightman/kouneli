@@ -100,10 +100,15 @@ impl Engine {
 
     /// Answers a request for a link to one of the node's destinations,
     /// within the interface's budget, as the key work is costly.
+    /// The caller hands over only requests for one of the node's
+    /// destinations, and parsing takes link requests only to single ones.
     fn take_link_request(&mut self, packet: &Packet<'_>, interface: InterfaceId, now: Millis) {
-        let ours = packet.flags.destination_type == DestinationType::Single
-            && self.destinations.contains_key(&packet.destination);
-        if !ours || !self.budget.allow(interface, Flow::Anonymous, now) {
+        // The link's proof couldn't go back on an interface that takes
+        // nothing encrypted, so no key work is done for it (D65).
+        if self.refuses_encryption(interface) {
+            return;
+        }
+        if !self.budget.allow(interface, Flow::Anonymous, now) {
             return;
         }
         let produced = self.links.accept_request(
