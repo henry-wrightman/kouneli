@@ -11,6 +11,7 @@ mod drive;
 #[cfg(all(feature = "serial", unix))]
 mod port;
 mod session;
+mod thread;
 mod transmit;
 
 use core::fmt;
@@ -25,6 +26,7 @@ pub use port::{READ_TIMEOUT, open_port};
 pub use session::{
     ANSWER_TIMEOUT, ConfigError, Event, OPEN_DELAY, Output, RnodeConfig, Session, SessionError,
 };
+pub use thread::start;
 pub use transmit::{
     DEVICE_DELAY_ALLOWANCE, MAX_BACKLOG, PART_HEADER_ALLOWANCE, PREAMBLE_ALLOWANCE, Refusal, Slot,
     TransmitGate,

@@ -13,10 +13,16 @@ pub enum InterfaceKind {
     Tcp,
     /// UDP broadcast on a local network, one packet per datagram.
     Udp,
+    /// A LoRa radio through RNode firmware over a serial port (D66). Every
+    /// node in range hears each packet.
+    Rnode,
 }
 
 /// Default bitrate for the announce budget, in bits a second (*provisional*).
 const DEFAULT_BITRATE_BPS: u64 = 10_000_000;
+/// An RNode's, unless configured: about LoRa's slowest usual setting, SF12
+/// at 125 kHz (*provisional*).
+const RNODE_DEFAULT_BITRATE_BPS: u64 = 300;
 
 impl InterfaceKind {
     /// The largest packet the interface carries. Payload limits follow from
@@ -31,13 +37,16 @@ impl InterfaceKind {
     /// broadcast, rather than one peer, as on a TCP connection (D21).
     #[must_use]
     pub const fn is_shared(self) -> bool {
-        matches!(self, Self::Udp)
+        matches!(self, Self::Udp | Self::Rnode)
     }
 
     /// The bitrate the announce budget assumes unless configured.
     #[must_use]
     pub const fn default_bitrate_bps(self) -> u64 {
-        DEFAULT_BITRATE_BPS
+        match self {
+            Self::Tcp | Self::Udp => DEFAULT_BITRATE_BPS,
+            Self::Rnode => RNODE_DEFAULT_BITRATE_BPS,
+        }
     }
 }
 

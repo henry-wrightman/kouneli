@@ -91,7 +91,7 @@ pub fn drive<P: Read + Write>(
 }
 
 /// A read error that only means nothing arrived in time.
-const fn retried(kind: ErrorKind) -> bool {
+pub(super) const fn retried(kind: ErrorKind) -> bool {
     matches!(
         kind,
         ErrorKind::Interrupted | ErrorKind::TimedOut | ErrorKind::WouldBlock

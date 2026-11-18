@@ -130,6 +130,14 @@ impl TransmitGate {
         })
     }
 
+    /// When the radio is free again: when the last frame admitted must be
+    /// over. A driver that admits a packet only from then, and writes it at
+    /// once, is charged from when it really writes it.
+    #[must_use]
+    pub const fn free_at(&self) -> Duration {
+        self.free_at
+    }
+
     /// Admits `packet` at `now`, the time since the port opened, and says
     /// when to write it. A refused packet changes nothing.
     ///
