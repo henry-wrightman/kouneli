@@ -66,7 +66,7 @@ Status: draft for Phase 0. Values marked *provisional* must be confirmed by meas
 | `ami-sim` | Deterministic link simulator and simulator backend, dev-only | all | 4,500 |
 | `ami-ffi` | UniFFI (Kotlin, Swift) and WASM bindings | core | 1,000 |
 | `ami-runner` | Runs a node on Tokio over real interfaces: the driver, connections, the keys and emission-time files, and the handle applications link in-process | core, iface, node | 4,000 |
-| `amid` | Daemon and command-line interface: flags and the control socket | core, iface, node, runner | 4,000 |
+| `amid` | Daemon and command-line interface: flags and the control socket | core, iface, node, runner | 5,000 |
 
 ## 4. Compatibility and backends
 

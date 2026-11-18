@@ -6,6 +6,8 @@
 amid run --data DIR [--listen ADDR]... [--connect ADDR]... [--udp BIND,BROADCAST]... [--aspect NAME]...
          [--transport] [--no-prove-deliveries]
          [--inbound-messages N] [--inbound-bytes N] [--aspect-messages NAME=N]...
+         [--rnode PORT --region REGION --frequency HZ --bandwidth HZ
+          --spreading-factor SF --coding-rate 5-8 --tx-power DBM]
 ```
 
 ## The data directory
@@ -33,6 +35,26 @@ Each aspect's stream holds received messages until an application takes them (sp
 - `--inbound-bytes N` sets the bytes every stream holds between them; 8 MiB by default, which is also the most.
 
 A value of 0, or above its maximum, is refused rather than lowered, so a mistake shows. A small `--inbound-bytes` is allowed, but a message larger than it never fits: with `--inbound-bytes 100`, nearly every message is dropped, and only the stream's dropped count shows it. A single packet carries at most 382 bytes, and a link message at most 407.
+
+## An RNode
+
+`--rnode PORT` opens a LoRa radio through RNode firmware on a serial port, such as `/dev/ttyUSB0` (D66, D67, D68). Its six settings must all be given with it; none has a default, because they decide what is legal to transmit:
+
+| Flag | Value |
+| --- | --- |
+| `--region` | `eu868`, `us915` or `amateur` |
+| `--frequency` | The centre frequency in hertz, such as `869525000` |
+| `--bandwidth` | The bandwidth in hertz: one of `7813`, `10417`, `15625`, `20834`, `31250`, `41667`, `62500`, `125000`, `250000` or `500000`, or within 1% of one, such as `7800` or `20800` |
+| `--spreading-factor` | 7 to 12 |
+| `--coding-rate` | The `x` in 4/x: 5 to 8 |
+| `--tx-power` | Transmit power in whole dBm, as set on the device |
+
+- **The region's rules (spec §7) are checked before anything starts.** A channel outside the region's band, one no rule covers (such as a US channel narrower than 500 kHz), or a transmit power above the limit stops `amid` with an error. The only power limit is 26 dBm, the most whole dBm under spec §7's 500 mW, for any channel that reaches into EU 869.4–869.65 MHz. Check the regulations where you transmit too: the values are marked for checking against current rules.
+- **Airtime.** In `eu868`, every frame is charged to the duty-cycle limit (0.1% an hour in most of the band, 10% in 869.4–869.65 MHz), and a frame over it is dropped (D64). The limit is kept while the port is reopened, but starts afresh when `amid` restarts. `us915` at 500 kHz has no airtime limit in spec §7, and none is applied.
+- **Amateur use.** On an `amateur` channel nothing encrypted is sent (spec §7, CRYPTO-1): only announces and plain packets. The node's own sends to destinations through it fail as not permitted (D65). Spec §7 sets nothing else for amateur use, so Ami takes any frequency and applies no airtime or power limit there: those are the licence holder's to keep (D53).
+- **Transmit power** is otherwise unchecked: `us915` and `amateur` take any whole dBm the flag allows.
+- **Unplugged.** If the port can't be opened, or the device is unplugged, `amid` keeps trying, from a second apart up to a minute, and runs meanwhile. It says so once at start if the port doesn't exist; after that, a port that won't open is silent, so check the path if the interface doesn't appear.
+- **The radio stays off for now.** `amid` finds and configures the device but never turns its radio on, until a real RNode has confirmed what the device does (ADR 0005). Nothing is transmitted.
 
 ## Relaying for others
 

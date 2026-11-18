@@ -5,8 +5,10 @@ use std::convert::Infallible;
 use std::fmt;
 use std::io;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 
 use ami_core::Network;
+use ami_iface::rnode::{ConfigError, Rnode};
 use ami_iface::{TcpConfig, open_udp};
 use ami_node::NodeError;
 use ami_runner::emission::{EmissionError, EmissionStore};
@@ -32,6 +34,8 @@ pub enum RunError {
     /// The control socket couldn't be opened, such as because a daemon is
     /// already running in the data directory.
     Control(io::Error),
+    /// The RNode's settings were refused (spec §7).
+    Radio(ConfigError),
 }
 
 impl fmt::Display for RunError {
@@ -43,6 +47,7 @@ impl fmt::Display for RunError {
             Self::Interface(addr, error) => write!(f, "{addr}: {error}"),
             Self::Stopped(addr) => write!(f, "{addr}: the node stopped"),
             Self::Control(error) => write!(f, "control socket: {error}"),
+            Self::Radio(error) => write!(f, "RNode: {error}"),
         }
     }
 }
@@ -65,6 +70,13 @@ pub async fn run(config: RunConfig) -> Result<Infallible, RunError> {
 ///
 /// As [`run`].
 pub async fn start(config: &RunConfig) -> Result<Node, RunError> {
+    // Checked before anything opens, so refused settings start nothing.
+    let rnode = config
+        .rnode
+        .as_ref()
+        .map(|(port, settings)| Rnode::new(*settings).map(|rnode| (port.clone(), rnode)))
+        .transpose()
+        .map_err(RunError::Radio)?;
     let keys = load_or_create(&config.data).map_err(RunError::Keys)?;
     let options = NodeOptions::default()
         .transport(config.transport)
@@ -83,6 +95,16 @@ pub async fn start(config: &RunConfig) -> Result<Node, RunError> {
         let destination = node.register(aspect);
         log(&format!("{aspect} is {destination:?}"));
     }
+    open_interfaces(&node, config, rnode).await?;
+    Ok(node)
+}
+
+/// Opens every interface `config` names on `node`, and `rnode` if any.
+async fn open_interfaces(
+    node: &Node,
+    config: &RunConfig,
+    rnode: Option<(PathBuf, Rnode)>,
+) -> Result<(), RunError> {
     for addr in &config.listen {
         let bound = node
             .listen(*addr, TcpConfig::default())
@@ -98,12 +120,17 @@ pub async fn start(config: &RunConfig) -> Result<Node, RunError> {
         let interface = open_udp(node.interface_id(), *bind, *broadcast)
             .await
             .map_err(|error| RunError::Interface(*bind, error))?;
-        add(&node, interface)
+        add(node, interface)
             .await
             .map_err(|()| RunError::Stopped(*bind))?;
         log(&format!("UDP on {bind} to {broadcast}"));
     }
-    Ok(node)
+    if let Some((port, rnode)) = rnode {
+        log_rnode(&port, &rnode);
+        // ADR 0005: the radio stays off until hardware confirms the device.
+        node.open_rnode_at(rnode, port);
+    }
+    Ok(())
 }
 
 /// Adds `interface`, letting the driver make room when too many are
@@ -116,6 +143,34 @@ async fn add(node: &Node, mut interface: ami_iface::Interface) -> Result<(), ()>
             Err(back) => interface = back,
         }
         tokio::task::yield_now().await;
+    }
+}
+
+/// The RNode's settings as the region took them, and a warning if its port
+/// isn't there yet: opening it again is silent (D67).
+fn log_rnode(port: &std::path::Path, rnode: &Rnode) {
+    let config = rnode.config();
+    let encryption = config.rules().is_ok_and(|rules| rules.encryption);
+    log(&format!(
+        "RNode on {}: {:?} at {} Hz, {} Hz wide, SF{}, CR 4/{}, {} dBm{}; radio off",
+        port.display(),
+        config.region,
+        config.channel.frequency_hz,
+        config.channel.bandwidth.hz(),
+        config.spreading_factor.get(),
+        config.coding_rate.denominator(),
+        config.tx_power_dbm,
+        if encryption {
+            ""
+        } else {
+            ", nothing encrypted"
+        },
+    ));
+    if !port.exists() {
+        log(&format!(
+            "{} doesn't exist yet; trying again until it does",
+            port.display()
+        ));
     }
 }
 
