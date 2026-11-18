@@ -82,3 +82,17 @@ too_many_lines = "deny"
 # Default level is warn; clippy.toml lists the banned unbounded channels.
 disallowed_methods = "deny"
 disallowed_types = "deny"
+
+# Testing routine (docs/testing.md). Dependencies, the crypto libraries above
+# all, are built optimized in every build: they change rarely, and signing and
+# verifying dominate the simulator and interop tests.
+[profile.dev.package."*"]
+opt-level = 2
+
+# The heavy tiers (`just check`, `feature`, `gate`) build tests with this
+# profile: Ami's crates lightly optimized, with overflow checks and debug
+# assertions on as in dev. Kept apart from dev, so `quick`'s rebuilds stay
+# unoptimized and fast.
+[profile.sim]
+inherits = "dev"
+opt-level = 1
