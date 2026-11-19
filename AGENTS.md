@@ -7,7 +7,7 @@ Ami (網, "net") is a network layer that works the same over LoRa, Wi-Fi, the in
 1. `spec/ami-spec.md`: the specification. It is authoritative.
 2. `spec/invariants.toml`: properties that tests must enforce.
 3. `docs/adr/`: decisions already made, and why.
-4. `docs/phase-0-checklist.md`: the current phase's work.
+4. `docs/phase-2-checklist.md`: the current phase's work.
 
 If the spec and the code disagree, the spec wins. If the spec is wrong or unclear, stop and propose a spec change. Never work around it in code.
 
