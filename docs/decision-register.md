@@ -113,7 +113,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 ### D9. Outbound priority
 
 - **Choice:** strict priority across the per-class queues. A full queue returns `QueueFull { class }`. This satisfies PRIO-1: a lower class never delays a higher one.
-- **Deferred to Phase 2:** the capacity that §11 reserves for each class, which keeps lower classes moving under load.
+- **Deferred to Phase 2:** the capacity that §11 reserves for each class, which keeps lower classes moving under load. *Decided by D70: weighted shares, `control` strict.*
 - **Untrusted peers:** the class on an incoming packet is whatever the sender claimed, so a peer could flood `control` to starve everyone else. The per-identity and per-interface rate limits (§13) apply before a packet is queued, so one peer can't take more than its share in any class.
 - **Why:** this is simple and keeps consensus and payment traffic first. `bulk` can starve under sustained honest load, which is acceptable for the MVP.
 - **Revisit when:** Phase 2, or sooner if `sync` starvation delays Kizuna's catch-up.
@@ -1190,6 +1190,21 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Settle the radio's open questions.** The amateur policy (D53, D68), §7's EU 868.0–868.6 MHz value and a US narrow channel stay with the human, due before anything transmits.
   - **Finish items 2 and 3.** The licence review stays due before a public release, and dependency approvals are made as crates arrive.
 - **Revisit when:** RNodes are at hand, or Phase 3 starts.
+
+### D70. Weighted shares for priority classes
+
+- **Why:** D9 sends the classes in strict priority, so under sustained `consensus` load `sync` and `bulk` never send, and Kizuna's catch-up rides on `sync`. Spec §11 said higher classes "keep reserved capacity under load", which the per-class queues already gave them; what was missing is a reserve that keeps lower classes moving (D9's reading, Phase 2 item 5).
+- **Choice (the human's, 2026-11-19):**
+  - **`control` is strict.** It is always sent first, uncapped: link handshakes, acknowledgements and keepalives keep every other class moving, and the node makes them itself, in proportion to its links.
+  - **The other classes share each interface's sending by weight,** in bytes, which tracks airtime on a radio: `consensus` 8, `payment` 4, `sync` 2, `bulk` 1. With all four waiting that is about 53%, 27%, 13% and 7%; `consensus` against `sync` alone gets 80%. A class with nothing waiting leaves its share to the others, so an idle link behaves as before.
+  - **The scheduler is deficit round robin per interface,** over the existing per-class queues: each waiting class banks byte credit by its weight and sends while its credit covers the next frame. The node's own announces stay ahead of all classes, and relayed announces keep their own 2% budget (D21).
+  - **Packets forwarded for others** queue in `bulk` (D39), so a relay under load keeps forwarding at least its 7% instead of none.
+  - **Spec and invariants.** §11 states the rule and the weights (the human's patch). PRIO-1 still holds: no higher class is starved by a lower one. A new PRIO-2 states each busy class's share and `control`'s precedence; it lands with its tests, in the scheduler's change (Phase 2 item 6).
+- **What it doesn't do:**
+  - **Change the inbound streams.** They already drop the lowest class first and yield higher classes first (§12).
+  - **Weigh across interfaces.** Each interface shares its own sending; the queues' per-interface cap (D33) still keeps one slow interface from filling a class's queue.
+  - **Tune per deployment.** The weights are the spec's; changing them is a spec change, informed by Kizuna's measured mix of votes, transactions and sync.
+- **Revisit when:** Kizuna measures its traffic mix under load, or LoRa airtime (Phase 3) shows the shares need to differ by interface.
 
 ## Deferred past the MVP
 

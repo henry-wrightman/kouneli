@@ -170,7 +170,7 @@ Delivery receipts are signed by the recipient, so senders and applications can p
 
 These are versioned and negotiated per peer. A peer that doesn't support them still interoperates in compatibility mode.
 
-- **Priority classes:** `control`, `consensus`, `payment`, `sync`, `bulk`, from highest to lowest. Higher classes are sent first and keep reserved capacity under load.
+- **Priority classes:** `control`, `consensus`, `payment`, `sync`, `bulk`, from highest to lowest. `control` is always sent first. Under sustained load, the other classes share each interface's sending by weight, 8, 4, 2 and 1 from `consensus` down, so higher classes send most and lower classes still move; a class with nothing waiting leaves its share to the others.
 - **Group delivery:** efficient delivery to a fixed, signed membership list, such as a Kizuna zone's validators, without flooding the whole mesh. On LoRa, evaluate deterministic transmit slots per member, which kept a 4-node consensus group collision-free at SF10 in Kagai et al. 2026 (about 1.44 s per slot for 120-byte packets).
 - **Frame-sized messages:** on LoRa, losses rise sharply above about 124 bytes per frame (as cited in that paper). Ami reports the largest single-frame payload per interface so applications can keep frequent messages within one frame.
 - **Link quality reports:** recent loss, latency and capacity per peer, exposed to applications.
