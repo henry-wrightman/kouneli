@@ -1,6 +1,7 @@
-//! Frames waiting to be sent (decision register D9, D30): the node's own
-//! announces first, then one queue per class, drained strictly highest
-//! first. Every queue is bounded, and while other interfaces are open no
+//! Frames waiting to be sent (decision register D9, D30, D70): the node's
+//! own announces first, then `control`, then the other classes, which share
+//! each interface's sending by weight (spec §11, [`ClassShares`]). Every
+//! queue is bounded, and while other interfaces are open no
 //! one interface may fill more than three quarters of a queue, so a peer
 //! that reads slowly can't stop the node sending to the rest (D33).
 //!
@@ -14,6 +15,8 @@ use std::collections::{BTreeSet, VecDeque};
 use ami_types::limits::{MTU, OUTBOUND_QUEUE_PER_CLASS};
 use ami_types::{InterfaceId, Priority};
 use ami_wire::Packet;
+
+use crate::class_shares::ClassShares;
 
 /// The node's own announces waiting: at most this many.
 const ANNOUNCES_MAX: usize = 256;
@@ -30,6 +33,8 @@ pub(crate) struct Outbound {
     plain_only: BTreeSet<InterfaceId>,
     /// Frames refused for carrying encryption to one of them.
     refused_encrypted: u64,
+    /// Each interface's credit among the weighted classes.
+    shares: ClassShares,
 }
 
 /// Whether `queue`, of `capacity`, can take another frame for `interface`.
@@ -142,21 +147,47 @@ impl Outbound {
         true
     }
 
-    /// The next frame for an interface that is `ready`: announces first,
-    /// then the highest class. Frames for other interfaces keep their place.
+    /// The next frame for an interface that is `ready`: the node's own
+    /// announces first, then `control`, then the weighted classes by that
+    /// interface's credit (D70). Frames for other interfaces keep their
+    /// place. Once an interface has no weighted frame left, its credit is
+    /// forgotten, so the next burst starts a fresh round, highest class
+    /// first, rather than from credit left long ago.
     pub(crate) fn pop_where(&mut self, ready: impl Fn(InterfaceId) -> bool) -> Option<Frame> {
-        std::iter::once(&mut self.announces)
-            .chain(self.classes.iter_mut())
-            .find_map(|queue| {
-                let at = queue.iter().position(|(interface, _)| ready(*interface))?;
-                queue.remove(at)
-            })
+        let strict = std::iter::once(&mut self.announces).chain(self.classes.iter_mut().take(1));
+        for queue in strict {
+            if let Some(at) = queue.iter().position(|(interface, _)| ready(*interface)) {
+                return queue.remove(at);
+            }
+        }
+        let weighted = self.classes.get(1..)?;
+        let interface = weighted.iter().find_map(|queue| {
+            queue
+                .iter()
+                .find(|(interface, _)| ready(*interface))
+                .map(|(interface, _)| *interface)
+        })?;
+        let waiting: [Option<usize>; 4] = core::array::from_fn(|class| {
+            let queue = weighted.get(class)?;
+            let (_, bytes) = queue.iter().find(|(id, _)| *id == interface)?;
+            Some(bytes.len())
+        });
+        let class = self.shares.pick(interface, waiting)?;
+        let queue = self.classes.get_mut(class.saturating_add(1))?;
+        let at = queue.iter().position(|(id, _)| *id == interface)?;
+        let frame = queue.remove(at)?;
+        let more = self.classes.iter().skip(1).flatten();
+        if !more.clone().any(|(id, _)| *id == interface) {
+            self.shares.forget(interface);
+        }
+        Some(frame)
     }
 
     /// Drops every frame for `interface`, which has closed, and whether it
     /// refused encryption.
     pub(crate) fn forget(&mut self, interface: InterfaceId) {
         self.plain_only.remove(&interface);
+        self.shares.forget(interface);
         self.announces.retain(|(id, _)| *id != interface);
         for queue in &mut self.classes {
             queue.retain(|(id, _)| *id != interface);

@@ -6,6 +6,7 @@
 
 mod backend;
 mod budget;
+mod class_shares;
 mod emission;
 mod engine;
 mod link_receipts;

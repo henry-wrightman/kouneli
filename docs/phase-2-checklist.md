@@ -20,7 +20,7 @@ Goal (spec §16): Ami on Android, behind the same public API (spec §12); Blueto
 
 ## Work (agent unless marked; one concern per PR)
 
-6. [ ] **Reserved capacity per class** (§11, D9, D70). Each class keeps a share of the outbound queue and of each interface's sending, so `sync` and `bulk` move under sustained `consensus` load, without letting a lower class delay a higher one past its share. Simulator tests under load, alongside PRIO-1's. Kizuna's `sync` catch-up is the first user (D9's "revisit when").
+6. [ ] **Reserved capacity per class** (§11, D9, D70). *The scheduler is in `ami-node` with PRIO-2's tests; left: the human's PRIO-2 patch to `spec/invariants.toml`, and a simulator test under load.* Each class keeps a share of the outbound queue and of each interface's sending, so `sync` and `bulk` move under sustained `consensus` load, without letting a lower class delay a higher one past its share. Simulator tests under load, alongside PRIO-1's. Kizuna's `sync` catch-up is the first user (D9's "revisit when").
 7. [ ] **`ami-ffi` for Android** (items 2, 4). The bindings the ADR chooses, with the API vectors (API-2) run through them where the platform allows. Builds for the Android targets in `just check` or a separate recipe, without needing a device.
 8. [ ] **An Android interface for Bluetooth** (items 1, 3). Phone-to-phone frames into an `ami-iface`-style interface with bounded queues and counters, its framing fuzzed like every frame decoder (§15), and its MTU reported (§11 frame-sized messages).
 9. [ ] **Keys on Android** (D10). Keys kept with the Android keystore, or encrypted at rest under a key it holds; never leaving the device (§5). The data-directory rules of D10 still hold where the platform has them.
