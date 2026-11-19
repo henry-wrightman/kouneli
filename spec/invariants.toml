@@ -174,6 +174,15 @@ tests = [
 ]
 
 [[invariant]]
+id = "PRIO-2"
+text = "While every class other than control has frames waiting for an interface, each of them gets at least its weighted share of the bytes those classes send there, over any window of a bounded number of frames; control is always sent before them."
+tests = [
+    "ami-node::class_shares::prio_2_every_busy_class_gets_its_share_of_an_interface",
+    "ami-node::class_shares::prio_2_a_class_with_nothing_waiting_leaves_its_share_to_the_others",
+    "ami-node::class_shares::prio_2_control_is_always_sent_first",
+]
+
+[[invariant]]
 id = "API-1"
 text = "Payloads above max_payload are rejected, never silently split or truncated."
 tests = [
