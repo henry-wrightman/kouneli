@@ -8,9 +8,10 @@ Agreed with the human on 2026-11-18, for Ami and Kizuna alike. The full suite wa
 | --- | --- | --- |
 | `just quick` | While iterating, and in the Stop hook | Format, Clippy, harness checks, and the unit tests (`--lib`) of the crates changed since `origin/main` |
 | `just feature [crates]` | When a piece of a feature is done, before a review | `quick`, then every test of the changed crates, or of the ones named |
-| `just check` | Once per pull request, inside `gate` | Format, Clippy, harness checks, docs, every test of every crate, and the supply chain |
+| `just check` | Once per pull request, inside `gate` | Format, Clippy, harness checks, docs, every test of every crate, the supply chain, and Clippy on `ami-ffi` for each Android target (`android-check`) |
 | `just gate [base]` | Once per pull request, after its reviews | `check`, then mutation testing of the protocol code changed since `base` |
 | `just interop` | When the wire format or the daemon changed | The interop suite against the pinned reference (ADR 0004) |
+| `just android [api]` | When an Android app needs the libraries; needs the Android NDK at `ANDROID_NDK_HOME` | `ami-ffi` built for each Android target, and its Kotlin, in `target/android` (ADR 0006) |
 | QA session | At milestones the human plans | Full mutation testing, the interop suite with `--test-threads 1`, and a Kizuna devnet run, then the fixes they need |
 
 **Most of Ami's tests are integration tests** in each crate's `tests/` directory, not unit tests. So `quick` checks little beyond lints and the harness, and `feature` is the tier that runs a change's tests. Run it before every review.

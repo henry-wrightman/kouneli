@@ -40,7 +40,7 @@ Phase 2 puts Ami on Android: a client, and a relay while charging (spec §14, §
    - The Android keystore (item 9) is a later decision. Until then, keys are kept as D10 keeps them.
 7. **There are no callbacks from Rust into Kotlin in Phase 2.** Kotlin pulls with `recv` and `delivered`. This keeps foreign code off the driver's thread and out of the engine's lock. Bluetooth's direction is set by its own ADR (item 3).
 8. **The Android build** cross-compiles `ami-ffi` for `aarch64-linux-android`, `armv7-linux-androideabi` and `x86_64-linux-android`, and generates the Kotlin with `cargo xtask bindgen`, UniFFI's generator (D72).
-   - It runs as a separate `just` recipe that needs the Android NDK but no device (item 7).
+   - It runs as a separate `just` recipe, `just android`, that needs the Android NDK but no device (item 7). `just check` lints `ami-ffi` for each Android target without the NDK (`android-check`).
    - The API vectors (API-2) run through the bindings where a host JVM allows.
 
 ## Consequences
@@ -54,5 +54,5 @@ Phase 2 puts Ami on Android: a client, and a relay while charging (spec §14, §
 ## Not verified
 
 - UniFFI's async support with Kotlin coroutines, on a device or an emulator.
-- That `ami-runner`'s transitive crates build for the Android targets. `ami-iface`'s `serial` feature stays off there.
+- That the libraries link with the NDK and load on a device. `ami-ffi` and everything under it compile and pass Clippy for the three Android targets (2026-11-20); `ami-iface`'s `serial` feature stays off there.
 - Android's background-execution limits on a node thread. Relaying while charging (item 10) will need a foreground service, which is the app's concern, not this crate's.
