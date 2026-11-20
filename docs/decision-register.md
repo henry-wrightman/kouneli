@@ -1206,6 +1206,16 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Tune per deployment.** The weights are the spec's; changing them is a spec change, informed by Kizuna's measured mix of votes, transactions and sync.
 - **Revisit when:** Kizuna measures its traffic mix under load, or LoRa airtime (Phase 3) shows the shares need to differ by interface.
 
+### D71. Phase 2's Bluetooth is phone to phone, between Ami nodes
+
+- **Why:** spec §16's Phase 2 gate ran "the Phase 1 interop suite … over Bluetooth". The interop suite tests against the pinned reference, which would have to speak the same Bluetooth transport. The Bluetooth the reference speaks is RNode over Bluetooth, which is a radio, and D69 moved the radio to before Phase 3. Spec §7 lists Bluetooth LE phone to phone for Phase 2.
+- **Choice (the human's, 2026-11-19):**
+  - **The gate's Bluetooth is BLE phone to phone, tested Ami to Ami.**
+  - **Interop with the reference runs from the phone over TCP and UDP.**
+  - **Spec §16 says so** (the human's patch), and names PRIO-2 beside PRIO-1.
+- **What it doesn't do:** choose how Bluetooth reaches Rust (Phase 2 item 3), or bring RNode over Bluetooth forward. That stays with the radio.
+- **Revisit when:** the reference gains a phone-to-phone Bluetooth interface that the interop suite could use.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

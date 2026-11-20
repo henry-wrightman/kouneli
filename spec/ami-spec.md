@@ -64,7 +64,7 @@ Status: draft for Phase 0. Values marked *provisional* must be confirmed by meas
 | `ami-core` | Public API, wiring, backend trait | all of the above | 1,500 |
 | `ami-node` | The Reticulum-compatible backend: a node engine with no I/O that wires routing, links, transfers and identity | types, crypto, wire, route, link, transfer, core | 9,000 |
 | `ami-sim` | Deterministic link simulator and simulator backend, dev-only | all | 4,500 |
-| `ami-ffi` | UniFFI (Kotlin, Swift) and WASM bindings | core | 1,000 |
+| `ami-ffi` | UniFFI (Kotlin, Swift) and WASM bindings | core, iface, runner | 1,000 |
 | `ami-runner` | Runs a node on Tokio over real interfaces: the driver, connections, the keys and emission-time files, and the handle applications link in-process | core, iface, node | 4,000 |
 | `amid` | Daemon and command-line interface: flags and the control socket | core, iface, node, runner | 5,000 |
 
@@ -267,7 +267,7 @@ Measured throughput and latency from real hardware are due before Phase 3's fiel
 | --- | --- | --- |
 | 0 | Repo, harness, spec, simulator skeleton | Every harness rule rejects its fixture |
 | 1 | Public API over Ami's own Reticulum-compatible backend; TCP, UDP, LoRa (RNode, with the radio off until real hardware confirms the device); Linux daemon | Interop with reference Reticulum |
-| 2 | Android bindings; Bluetooth; priority classes | Phase 1 interop suite passes on Android and over Bluetooth; PRIO-1 tests pass |
+| 2 | Android bindings; Bluetooth LE phone to phone; priority classes | Phase 1 interop suite passes on Android over TCP and UDP; Ami to Ami over Bluetooth LE phone to phone; PRIO-1 and PRIO-2 tests pass |
 | 3 | Group delivery, store-and-forward, browser gateway, serial radio; LoRa on real radios | Real-radio measurements published; Kizuna zone traffic runs over Ami in a field test, including delivery to a node that was out of range |
 | 4 | iOS, security review | External review findings closed |
 
