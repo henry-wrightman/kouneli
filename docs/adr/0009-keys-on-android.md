@@ -1,6 +1,6 @@
 # ADR 0009: Keys on Android stay a file in the no-backup directory
 
-Status: proposed (2026-11-20). It needs ADR 0008's Kotlin library for its helper.
+Status: accepted (2026-11-20), by the human. Its helper comes with ADR 0008's Kotlin library.
 
 ## Context
 
