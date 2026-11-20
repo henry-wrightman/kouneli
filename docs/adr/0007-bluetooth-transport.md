@@ -1,6 +1,6 @@
 # ADR 0007: Bluetooth LE in Kotlin, frames in Rust
 
-Status: proposed (2026-11-19). The human chose Kotlin for Bluetooth on 2026-11-19. The ADR becomes accepted with ADR 0006, which this builds on.
+Status: accepted (2026-11-20), with ADR 0006, which this builds on. The human chose Kotlin for Bluetooth on 2026-11-19.
 
 ## Context
 
