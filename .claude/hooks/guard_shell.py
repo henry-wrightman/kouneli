@@ -17,6 +17,9 @@ ALWAYS = ["spec/", "AGENTS.md", "CLAUDE.md", ".claude/"]
 AFTER_LOCK = [
     "xtask/", ".github/", "deny.toml", "clippy.toml", "rust-toolchain.toml",
     "justfile", ".cargo/", ".gitleaks",
+    # The Android build's approved dependencies, checksums and wrapper
+    # (ADR 0008); "android/gradle" also matches gradle.properties and gradlew.
+    "android/gradle", "android/settings.gradle.kts",
 ]
 NAME = "guard_shell"
 # Session worktrees live under .claude/worktrees/<name>/; judge their paths
