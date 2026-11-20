@@ -1,6 +1,9 @@
 //! Turning verified announces into routing state (spec §8).
 
+mod counts;
+
 use core::fmt;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use ami_types::limits::{MAX_HOPS, MTU};
@@ -11,7 +14,7 @@ use crate::admission::Admission;
 use crate::answers::Answers;
 use crate::lru::LruMap;
 use crate::outbound::{Medium, Relays};
-use crate::paths::{PathTable, decide};
+use crate::paths::{PathTable, Rank, decide};
 use crate::seen::SeenAnnounces;
 use crate::{ConfigError, Millis, Path, RouterConfig};
 
@@ -24,9 +27,10 @@ pub enum AnnounceOutcome {
     /// A better, newer or replacement path: fewer hops, a fresh announce at
     /// equal hops, or the old path had expired.
     Replaced,
-    /// A copy of the current announce over fewer hops: the hops, next hop and
-    /// interface move to the shorter route, but the expiry does not, so a
-    /// replayed copy can't keep a path alive.
+    /// A copy of the current announce over a better route: fewer hops, or
+    /// an interface that allows encryption where the current one doesn't
+    /// (D74). The hops, next hop and interface move to it, but the expiry
+    /// does not, so a replayed copy can't keep a path alive.
     Shortened,
     /// A copy of an announce already processed, or of the current path's
     /// announce. Nothing changed: a replay never refreshes or revives a path.
@@ -54,6 +58,9 @@ pub struct Router {
     admission: Admission,
     relays: Relays,
     answers: Answers,
+    /// Interfaces that refuse encryption (spec §7, D65): paths on them rank
+    /// below paths on others (D74). At most the interface limit.
+    plain: BTreeSet<InterfaceId>,
 }
 
 impl Router {
@@ -71,6 +78,7 @@ impl Router {
             admission: Admission::new(config.admission),
             relays: Relays::new(&config),
             answers: Answers::new(config.path_table_max),
+            plain: BTreeSet::new(),
             config,
         })
     }
@@ -98,7 +106,8 @@ impl Router {
         let random_hash = announce.random_hash();
         let seen = self.seen.contains(&(destination, random_hash));
         let current = self.paths.get(&destination).copied();
-        let outcome = decide(current.as_ref(), seen, random_hash, hops, now);
+        let rank = current.map_or(Rank::Same, |path| self.rank(interface, path.interface));
+        let outcome = decide(current.as_ref(), seen, random_hash, hops, rank, now);
         // Shortened copies are replays of the current announce, so they don't
         // spend the identity's budget: otherwise anyone could drain it.
         let charged = matches!(outcome, AnnounceOutcome::New | AnnounceOutcome::Replaced);
@@ -267,6 +276,34 @@ impl Router {
     pub fn remove_interface(&mut self, interface: InterfaceId) {
         self.admission.remove_interface(interface);
         self.relays.remove(interface);
+        self.plain.remove(&interface);
+    }
+
+    /// Marks `interface` as one that refuses encryption, or allows it again
+    /// (spec §7, D65). Paths on such an interface rank below paths on others,
+    /// ahead of hops (D74). Returns `false`, changing nothing, when marking
+    /// would pass the interface limit. `remove_interface` forgets the mark.
+    pub fn set_encryption_allowed(&mut self, interface: InterfaceId, allowed: bool) -> bool {
+        if allowed {
+            self.plain.remove(&interface);
+            return true;
+        }
+        if !self.plain.contains(&interface)
+            && self.plain.len() >= self.config.admission.max_interfaces
+        {
+            return false;
+        }
+        self.plain.insert(interface);
+        true
+    }
+
+    /// How an announce on `arrival` ranks against a path on `current`.
+    fn rank(&self, arrival: InterfaceId, current: InterfaceId) -> Rank {
+        match (self.plain.contains(&arrival), self.plain.contains(&current)) {
+            (false, true) => Rank::Better,
+            (true, false) => Rank::Worse,
+            _ => Rank::Same,
+        }
     }
 
     /// Opens `interface` for rebroadcasts, with its bitrate in bits per
@@ -343,42 +380,6 @@ impl Router {
     /// Removes paths that have expired at `now`, returning how many.
     pub fn expire(&mut self, now: Millis) -> usize {
         self.paths.remove_expired(now)
-    }
-
-    /// Paths held.
-    #[must_use]
-    pub fn path_count(&self) -> usize {
-        self.paths.len()
-    }
-
-    /// Relayed announce copies kept to answer path requests with (D45).
-    #[must_use]
-    pub fn answer_count(&self) -> usize {
-        self.answers.len()
-    }
-
-    /// Destinations whose keys are known.
-    #[must_use]
-    pub fn identity_count(&self) -> usize {
-        self.identities.len()
-    }
-
-    /// Announces remembered for duplicate suppression.
-    #[must_use]
-    pub fn seen_count(&self) -> usize {
-        self.seen.len()
-    }
-
-    /// Interfaces with admission state.
-    #[must_use]
-    pub fn interface_count(&self) -> usize {
-        self.admission.interface_count()
-    }
-
-    /// Identities with rate-limit state.
-    #[must_use]
-    pub fn rate_limit_count(&self) -> usize {
-        self.admission.rate_limit_count()
     }
 }
 

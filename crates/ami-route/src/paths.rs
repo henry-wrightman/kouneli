@@ -120,12 +120,24 @@ impl PathTable {
     }
 }
 
-/// What an announce should do, given the current path for its destination.
+/// How the interface an announce arrived on ranks against the current
+/// path's (D74): one that refuses encryption is worse than one that allows
+/// it, whatever the hops.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Rank {
+    Better,
+    Same,
+    Worse,
+}
+
+/// What an announce should do, given the current path for its destination
+/// and how its interface ranks against the path's.
 pub(crate) fn decide(
     current: Option<&Path>,
     seen: bool,
     random_hash: [u8; RANDOM_HASH_LEN],
     hops: u8,
+    rank: Rank,
     now: Millis,
 ) -> AnnounceOutcome {
     let Some(current) = current else {
@@ -137,10 +149,13 @@ pub(crate) fn decide(
         };
     };
     let live = current.expires > now;
+    // A worse interface never takes or moves a live path (D74).
+    let worse = live && rank == Rank::Worse;
+    let better = rank == Rank::Better;
     // Only a copy of the current path's own announce may shorten it (D21).
     // Any other one already seen is a replay, whatever its hops (§8).
     if random_hash == current.random_hash {
-        return if live && hops < current.hops {
+        return if live && !worse && (hops < current.hops || better) {
             AnnounceOutcome::Shortened
         } else {
             AnnounceOutcome::Duplicate
@@ -152,7 +167,7 @@ pub(crate) fn decide(
     if emission_time(&random_hash) <= emission_time(&current.random_hash) {
         return AnnounceOutcome::Stale;
     }
-    if !live || hops <= current.hops {
+    if !worse && (!live || better || hops <= current.hops) {
         AnnounceOutcome::Replaced
     } else {
         AnnounceOutcome::Kept
