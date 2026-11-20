@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 
 use ami_core::{Aspect, Destination, InboundConfig};
-use ami_iface::TcpConfig;
+use ami_iface::{TcpConfig, open_udp};
 use ami_node::IdentityKeys;
 use tokio::runtime::{Builder, Handle};
 
@@ -88,6 +88,28 @@ impl NodeThread {
             .runtime
             .spawn(async move { node.listen(addr, config).await });
         listening
+            .await
+            .unwrap_or_else(|_| Err(io::ErrorKind::NotConnected.into()))
+    }
+
+    /// Opens a UDP interface bound to `bind` that sends to `broadcast`, as
+    /// `ami_iface::open_udp`, and hands it to the node, on the node's thread.
+    ///
+    /// # Errors
+    ///
+    /// Whatever binding returns, or [`io::ErrorKind::NotConnected`] once the
+    /// node has stopped or too many interfaces are waiting to be added.
+    pub async fn open_udp(&self, bind: SocketAddr, broadcast: SocketAddr) -> io::Result<()> {
+        let node = Arc::clone(&self.node);
+        let opening = self.runtime.spawn(async move {
+            if node.is_stopped() {
+                return Err(io::ErrorKind::NotConnected.into());
+            }
+            let interface = open_udp(node.interface_id(), bind, broadcast).await?;
+            node.add_interface(interface)
+                .map_err(|_| io::Error::from(io::ErrorKind::NotConnected))
+        });
+        opening
             .await
             .unwrap_or_else(|_| Err(io::ErrorKind::NotConnected.into()))
     }
