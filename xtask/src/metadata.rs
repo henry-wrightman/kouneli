@@ -1,6 +1,5 @@
 //! Reads the workspace through `cargo metadata`.
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -19,6 +18,9 @@ pub struct Dep {
     pub name: String,
     pub kind: DepKind,
     pub path: Option<PathBuf>,
+    /// Features the manifest turns on, workspace inheritance included.
+    pub features: Vec<String>,
+    pub default_features: bool,
 }
 
 pub struct Package {
@@ -31,54 +33,36 @@ pub struct Package {
 pub struct Metadata {
     /// Workspace members, sorted by name.
     pub members: Vec<Package>,
-    pub member_ids: Vec<String>,
-    /// Package id to package name, for every package cargo reported.
-    pub names: BTreeMap<String, String>,
-    /// Package id to the ids it reaches by normal or build edges. Empty unless resolved.
-    pub release_edges: BTreeMap<String, Vec<String>>,
 }
 
 pub fn cargo() -> String {
     std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned())
 }
 
-/// Loads the workspace. `resolve` also loads the resolved dependency graph.
-pub fn load(ctx: &Ctx, resolve: bool) -> Result<Metadata, String> {
-    let json = run(ctx, resolve)?;
+/// Loads the workspace members and their declared dependencies.
+pub fn load(ctx: &Ctx) -> Result<Metadata, String> {
+    let json = run(ctx)?;
     let member_ids = strings(field(&json, "workspace_members")?)?;
-    let mut names = BTreeMap::new();
     let mut members = Vec::new();
     for pkg in array(&json, "packages")? {
-        names.insert(text(pkg, "id")?, text(pkg, "name")?);
         if member_ids.contains(&text(pkg, "id")?) {
             members.push(package(pkg)?);
         }
     }
     members.sort_by(|a, b| a.name.cmp(&b.name));
-    let release_edges = if resolve {
-        release_edges(&json)?
-    } else {
-        BTreeMap::new()
-    };
-    Ok(Metadata {
-        members,
-        member_ids,
-        names,
-        release_edges,
-    })
+    Ok(Metadata { members })
 }
 
-fn run(ctx: &Ctx, resolve: bool) -> Result<Value, String> {
+fn run(ctx: &Ctx) -> Result<Value, String> {
     let mut cmd = Command::new(cargo());
-    cmd.args(["metadata", "--format-version=1", "--manifest-path"])
-        .arg(ctx.path("Cargo.toml"));
+    cmd.args([
+        "metadata",
+        "--format-version=1",
+        "--no-deps",
+        "--manifest-path",
+    ])
+    .arg(ctx.path("Cargo.toml"));
     cmd.args(&ctx.cargo_flags);
-    if resolve {
-        // Optional dependencies behind features must be in the graph too.
-        cmd.arg("--all-features");
-    } else {
-        cmd.arg("--no-deps");
-    }
     let out = cmd
         .output()
         .map_err(|e| format!("cannot run cargo metadata: {e}"))?;
@@ -122,25 +106,11 @@ fn dependency(dep: &Value) -> Result<Dep, String> {
         name: text(dep, "name")?,
         kind,
         path,
+        features: strings(field(dep, "features")?)?,
+        default_features: field(dep, "uses_default_features")?
+            .as_bool()
+            .ok_or("cargo metadata: `uses_default_features` is not a bool")?,
     })
-}
-
-fn release_edges(json: &Value) -> Result<BTreeMap<String, Vec<String>>, String> {
-    let mut edges = BTreeMap::new();
-    for node in array(field(json, "resolve")?, "nodes")? {
-        let mut targets = Vec::new();
-        for dep in array(node, "deps")? {
-            let kinds = array(dep, "dep_kinds")?;
-            let dev_only = kinds
-                .iter()
-                .all(|k| k.get("kind").and_then(Value::as_str) == Some("dev"));
-            if kinds.is_empty() || !dev_only {
-                targets.push(text(dep, "pkg")?);
-            }
-        }
-        edges.insert(text(node, "id")?, targets);
-    }
-    Ok(edges)
 }
 
 fn field<'a>(value: &'a Value, key: &str) -> Result<&'a Value, String> {

@@ -1,3 +1,8 @@
 description = "With --require-tests, an invariant naming no tests."
 expect = "names no tests"
 require_tests = true
+
+# Adds its own invariant, so it doesn't depend on one in the spec still
+# naming no tests.
+[append]
+"spec/invariants.toml" = "\n[[invariant]]\nid = \"FIXTURE-1\"\ntext = \"An invariant the fixture adds.\"\ntests = []\n"

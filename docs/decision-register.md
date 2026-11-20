@@ -1216,6 +1216,18 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **What it doesn't do:** choose how Bluetooth reaches Rust (Phase 2 item 3), or bring RNode over Bluetooth forward. That stays with the radio.
 - **Revisit when:** the reference gains a phone-to-phone Bluetooth interface that the interop suite could use.
 
+### D72. UniFFI's generator is approved in the graph, for xtask only
+
+- **Why:** ADR 0006 needs UniFFI's crates approved (Phase 2 item 4). The bindings run UniFFI's runtime; the Kotlin and Swift are written by its generator, which brings 19 more crates. The generator could be a host tool, installed at the same version like cargo-deny, or approved in the dependency graph.
+- **Choice (the human's, 2026-11-20):**
+  - **The generator is in the graph,** as `cargo xtask bindgen` behind xtask's `bindgen` feature. Its output ships in the app, so cargo-deny checks its licences and advisories, and `Cargo.lock` keeps it at the bindings' UniFFI version. It calls `uniffi_bindgen` directly, so UniFFI's command-line tool and clap stay out.
+  - **Its crates are approved "xtask only",** so `check-release-deps` keeps them out of shipped crates.
+  - **`basic-toml` is accepted though unmaintained** (RUSTSEC-2026-0374). askama uses it at compile time to read its own config, inside the generator only.
+  - **`check-release-deps` resolves each shipped crate on its own,** with all its features and without following proc macros, as the crate builds alone. Resolving the whole workspace at once merged xtask's features into `ami-ffi`'s graph.
+  - **`check-arch` gains rules for third-party crates (D69):** Tokio's runtime only in `ami-iface`, `ami-runner` and `amid`, with `ami-core` on `sync` alone; UniFFI only in `ami-ffi`; `nix` only in `ami-iface`; the crypto crates only in `ami-crypto`.
+- **What it doesn't do:** add UniFFI to `ami-ffi` (item 7), or write a `just` recipe for the Android build.
+- **Revisit when:** `uniffi_bindgen` or askama drops `basic-toml`, or a new UniFFI release is reviewed.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
@@ -1230,7 +1242,6 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 | Ratchets, if the pinned reference has them | After the MVP, unless interop needs them | Confirmed in ADR 0004 |
 | Persistent path tables | When restart convergence hurts | See D13 |
 | Collisions at a receiver and use of idle gaps in `ami-sim` | Before LoRa capacity planning relies on the simulator | |
-| `check-arch` rules for third-party crates and features | When Phase 2 adds `ami-ffi` and its dependencies | Harness change, so the human makes it; ADR 0003's boundary holds without it (D69) |
 | Producing stamps (the reference's proof of work) | Before the pin moves to `rns` 1.6.2, which drops traffic without them | Needs a spec §13 change; ADR 0004 |
 | Chunked transfers over links | Kizuna's state sync (its D-14) | See D32 |
 | Native mode and Ami extensions | When Kizuna needs something compatibility mode can't carry | Spec §4 |

@@ -32,7 +32,7 @@ Tokio is chosen over the alternatives because:
 
 - **The human approves `tokio`, `serialport` and their transitive crates in `deny.toml`** with major-version pins and reasons. The MPL-2.0 exception covers `serialport` itself, not what it pulls in, such as udev bindings on Linux. The exact lists come from `cargo deny` once the dependencies are added.
 - **The browser client in Phase 3 needs its own interface layer** over WebSocket. Because `ami-core` has no Tokio runtime, that layer can drive it without changes.
-- **`check-arch` does not yet stop the protocol crates or `ami-core` from depending on Tokio's runtime.** Extending it to third-party crates and features is a harness change, which only the human can make after the lock.
+- **`check-arch` does not yet stop the protocol crates or `ami-core` from depending on Tokio's runtime.** Extending it to third-party crates and features is a harness change, which only the human can make after the lock. *Since D72 it does: Tokio's runtime only in `ami-iface`, `ami-runner` and `amid`, and `ami-core` on `sync` alone.*
 - **Spec §12 doesn't list `Inbound`'s methods.** Adding `try_recv` and `recv` there is a §12 change, which needs the human and Kizuna before `ami-types` implements it.
 
 ## Amendment, 2026-11-15

@@ -13,7 +13,7 @@ use crate::report::Report;
 const CHECK: &str = "docs";
 
 pub fn check(ctx: &Ctx, report: &mut Report) -> Result<(), String> {
-    for pkg in metadata::load(ctx, false)?.members {
+    for pkg in metadata::load(ctx)?.members {
         check_crate_docs(ctx, &pkg.dir, &pkg.name, report)?;
     }
     for path in ctx::files_with_ext(ctx, "md")? {

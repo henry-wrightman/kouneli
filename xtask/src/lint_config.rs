@@ -108,7 +108,7 @@ fn check_entries(root: &Table, report: &mut Report) {
 }
 
 fn check_opt_in(ctx: &Ctx, report: &mut Report) -> Result<(), String> {
-    for pkg in metadata::load(ctx, false)?.members {
+    for pkg in metadata::load(ctx)?.members {
         let manifest = ctx::read_toml(&pkg.manifest)?;
         let opted_in = manifest
             .get("lints")
