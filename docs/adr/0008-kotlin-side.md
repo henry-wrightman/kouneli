@@ -1,6 +1,6 @@
 # ADR 0008: The Kotlin side and its dependencies
 
-Status: accepted (2026-11-20). The human approved it and the dependencies below, including JUnit's EPL-2.0 for tests only, on 2026-11-20. The protected paths in point 4 wait for the human's change to the agent guide and its hooks.
+Status: accepted (2026-11-20). The human approved it and the dependencies below, including JUnit's EPL-2.0 for tests only, on 2026-11-20. The human protected the paths in point 4 the same day.
 
 ## Context
 
