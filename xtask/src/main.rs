@@ -4,6 +4,7 @@
 //! it uses (`check-release-deps` enforces that).
 
 mod arch;
+mod bindgen;
 mod ci;
 mod ctx;
 mod docs;
@@ -17,6 +18,7 @@ mod release_deps;
 mod report;
 mod size;
 mod spec_table;
+mod third_party;
 mod trace;
 
 use std::path::{Path, PathBuf};
@@ -27,9 +29,10 @@ use report::Report;
 
 const USAGE: &str =
     "usage: cargo xtask <command> [--root DIR] [--base REF|auto] [--require-tests] [--online]
+       cargo run -p xtask --features bindgen -- bindgen --library FILE --out DIR [--language kotlin|swift]
 
 commands:
-  check-arch          crate set and dependency edges match spec §3
+  check-arch          crate set and dependency edges match spec §3; third-party crates stay where the decisions put them
   check-lints         lint opt-in, lint configuration and lint exceptions
   check-size          file, function and crate size limits; PR size with --base
   check-trace         invariants name tests that exist (and some test, with --require-tests)
@@ -37,7 +40,8 @@ commands:
   check-release-deps  no test-only crate is reachable from a shipped crate
   check-ci            workflows pin actions by SHA, set permissions, avoid pull_request_target
   check-all           all of the above
-  check-fixtures      every fixture in xtask/fixtures is rejected by its check";
+  check-fixtures      every fixture in xtask/fixtures is rejected by its check
+  bindgen             Kotlin or Swift for ami-ffi from its built library (ADR 0006)";
 
 /// The in-process checks, in the order `check-all` runs them.
 pub const CHECKS: [&str; 7] = [
@@ -57,6 +61,9 @@ struct Args {
     base: Option<String>,
     require_tests: bool,
     online: bool,
+    library: Option<PathBuf>,
+    out: Option<PathBuf>,
+    language: Option<String>,
 }
 
 fn main() -> ExitCode {
@@ -72,6 +79,12 @@ fn main() -> ExitCode {
 
 fn run() -> Result<bool, String> {
     let args = parse_args(std::env::args().skip(1))?;
+    if args.command == "bindgen" {
+        let library = args.library.ok_or("bindgen needs --library")?;
+        let out = args.out.ok_or("bindgen needs --out")?;
+        let language = args.language.as_deref().unwrap_or("kotlin");
+        return bindgen::run(&library, &out, language).map(|()| true);
+    }
     let root = match args.root {
         Some(root) => root,
         None => repo_root()?,
@@ -127,6 +140,9 @@ fn parse_args(mut raw: impl Iterator<Item = String>) -> Result<Args, String> {
             "--base" => args.base = Some(value(&mut raw, "--base")?),
             "--require-tests" => args.require_tests = true,
             "--online" => args.online = true,
+            "--library" => args.library = Some(PathBuf::from(value(&mut raw, "--library")?)),
+            "--out" => args.out = Some(PathBuf::from(value(&mut raw, "--out")?)),
+            "--language" => args.language = Some(value(&mut raw, "--language")?),
             "-h" | "--help" => return Err(USAGE.to_owned()),
             _ if args.command.is_empty() && !arg.starts_with('-') => args.command = arg,
             _ => return Err(format!("unexpected argument `{arg}`\n\n{USAGE}")),

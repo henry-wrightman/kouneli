@@ -31,7 +31,14 @@ feature-depth = 1
 unmaintained = "all"
 unsound = "all"
 yanked = "deny"
-ignore = []
+ignore = [
+    # basic-toml is unmaintained and has no successor release. askama_derive
+    # uses it at compile time to read askama's own config, for UniFFI's
+    # generator behind xtask's `bindgen` feature; nothing that ships uses it,
+    # and it never reads untrusted input. Accepted by the human on 2026-11-20.
+    # Revisit when uniffi_bindgen or askama drops it.
+    { id = "RUSTSEC-2026-0374", reason = "basic-toml unmaintained: build time only, in xtask's bindgen through askama_derive" },
+]
 
 [licenses]
 # Spec §17 default for Ami itself, plus common permissive licenses found in
@@ -106,19 +113,19 @@ allow = [
     # check-release-deps` reads the "xtask only" reason and rejects any shipped
     # crate that reaches these.
     { crate = "serde_json@1", reason = "xtask only: reads cargo metadata output" },
-    { crate = "serde_core@1", reason = "xtask only, and ami-runner's vector tests: required by serde_json and toml" },
+    { crate = "serde_core@1", reason = "xtask only, and ami-runner's vector tests: required by serde_json and toml; build time only inside uniffi_macros" },
     { crate = "itoa@1", reason = "xtask only: required by serde_json" },
     { crate = "zmij@1", reason = "xtask only: required by serde_json" },
     { crate = "memchr@2", reason = "xtask only: required by serde_json" },
-    { crate = "toml@1", reason = "xtask only, and ami-runner's vector tests: reads manifests, invariants, fixture specs and the spec/vectors files" },
-    { crate = "toml_parser@1", reason = "xtask only, and ami-runner's vector tests: required by toml" },
-    { crate = "toml_datetime@1", reason = "xtask only, and ami-runner's vector tests: required by toml" },
-    { crate = "serde_spanned@1", reason = "xtask only, and ami-runner's vector tests: required by toml" },
-    { crate = "winnow@1", reason = "xtask only, and ami-runner's vector tests: required by toml" },
+    { crate = "toml@1", reason = "xtask only, and ami-runner's vector tests: reads manifests, invariants, fixture specs and the spec/vectors files; build time only inside uniffi_macros" },
+    { crate = "toml_parser@1", reason = "xtask only, and ami-runner's vector tests: required by toml; build time only inside uniffi_macros" },
+    { crate = "toml_datetime@1", reason = "xtask only, and ami-runner's vector tests: required by toml; build time only inside uniffi_macros" },
+    { crate = "serde_spanned@1", reason = "xtask only, and ami-runner's vector tests: required by toml; build time only inside uniffi_macros" },
+    { crate = "winnow@1", reason = "xtask only, and ami-runner's vector tests: required by toml; build time only inside uniffi_macros" },
     # syn and its helpers run only at compile time, inside proc macros, so no
     # code from them ships. Besides xtask, curve25519-dalek-derive and
     # zeroize_derive use them.
-    { crate = "syn@2", reason = "build time only: xtask's source checks, curve25519-dalek-derive, zeroize_derive" },
+    { crate = "syn@2", reason = "build time only: xtask's source checks, curve25519-dalek-derive, zeroize_derive, UniFFI's macros" },
     { crate = "proc-macro2@1", reason = "build time only: required by syn" },
     { crate = "quote@1", reason = "build time only: required by syn" },
     { crate = "unicode-ident@1", reason = "build time only: required by syn and proc-macro2" },
@@ -170,12 +177,72 @@ allow = [
     { crate = "nix@0.30", reason = "ami-iface serial feature: termios raw mode and timed reads for RNode ports" },
     { crate = "bitflags@2", reason = "required by nix: flag types" },
     { crate = "cfg_aliases@0.2", reason = "build time only: nix's build script" },
+    # UniFFI for ami-ffi's Kotlin and Swift bindings (ADR 0006, Phase 2 item 4),
+    # through its proc macros, not UDL. Approved by the human on 2026-11-20 by
+    # applying this list. Its generator is further down, for xtask only.
+    { crate = "uniffi@0.32", reason = "ami-ffi: Kotlin and Swift bindings (ADR 0006)" },
+    { crate = "uniffi_core@0.32", reason = "required by uniffi: the runtime half of the bindings" },
+    { crate = "uniffi_pipeline@0.32", reason = "required by uniffi and uniffi_meta" },
+    { crate = "anyhow@1", reason = "required by the uniffi crates: their error type" },
+    { crate = "once_cell@1", reason = "required by uniffi_core and tempfile" },
+    { crate = "static_assertions@1", reason = "required by uniffi_core" },
+    { crate = "heck@0.5", reason = "required by uniffi_pipeline: case conversion" },
+    { crate = "indexmap@2", reason = "required by uniffi_pipeline and uniffi_internal_macros" },
+    { crate = "equivalent@1", reason = "required by indexmap" },
+    { crate = "hashbrown@0.17", reason = "required by indexmap" },
+    { crate = "tempfile@3", reason = "required by uniffi_pipeline" },
+    { crate = "fastrand@2", reason = "required by tempfile: file names, not keys" },
+    { crate = "getrandom@0.4", reason = "required by tempfile; Ami's keys and IVs use getrandom 0.2 through ami-crypto" },
+    { crate = "rustix@1", reason = "required by tempfile" },
+    { crate = "errno@0.3", reason = "required by rustix" },
+    { crate = "linux-raw-sys@0.12", reason = "required by rustix on Linux and Android" },
+    { crate = "uniffi_macros@0.32", reason = "build time only: UniFFI's export macros" },
+    { crate = "uniffi_meta@0.32", reason = "build time only: required by uniffi_macros" },
+    { crate = "uniffi_internal_macros@0.32", reason = "build time only: required by uniffi_meta and uniffi_pipeline" },
+    { crate = "camino@1", reason = "build time only: required by uniffi_macros" },
+    { crate = "fs-err@3", reason = "build time only: required by uniffi_macros" },
+    { crate = "autocfg@1", reason = "build time only: fs-err's build script" },
+    { crate = "serde@1", reason = "build time only: required by uniffi_macros" },
+    { crate = "serde_derive@1", reason = "build time only: required by serde inside uniffi_macros" },
+    { crate = "syn@3", reason = "build time only: required by serde_derive inside uniffi_macros" },
+    { crate = "siphasher@1", reason = "build time only: required by uniffi_meta" },
+    { crate = "toml_writer@1", reason = "build time only: required by toml inside uniffi_macros" },
+    # UniFFI's generator, which writes ami-ffi's Kotlin and Swift, behind
+    # xtask's `bindgen` feature (`cargo xtask bindgen`, ADR 0006). Approved by
+    # the human on 2026-11-20 by applying this list. In this graph, not a host
+    # tool, so its licences and advisories are checked and Cargo.lock keeps it
+    # at the bindings' UniFFI version. `xtask check-release-deps` keeps these
+    # out of shipped crates.
+    { crate = "uniffi_bindgen@0.32", reason = "xtask only: UniFFI's generator for cargo xtask bindgen" },
+    { crate = "uniffi_udl@0.32", reason = "xtask only: required by uniffi_bindgen" },
+    { crate = "weedle2@5", reason = "xtask only: required by uniffi_udl" },
+    { crate = "nom@7", reason = "xtask only: required by weedle2" },
+    { crate = "minimal-lexical@0.2", reason = "xtask only: required by nom" },
+    { crate = "askama@0.16", reason = "xtask only: uniffi_bindgen's templates" },
+    { crate = "askama_derive@0.16", reason = "xtask only: required by askama" },
+    { crate = "askama_macros@0.16", reason = "xtask only: required by askama" },
+    { crate = "askama_parser@0.16", reason = "xtask only: required by askama" },
+    { crate = "rustc-hash@2", reason = "xtask only: required by askama" },
+    { crate = "basic-toml@0.1", reason = "xtask only: required by askama" },
+    { crate = "goblin@0.8", reason = "xtask only: uniffi_bindgen reads the built library's metadata" },
+    { crate = "scroll@0.12", reason = "xtask only: required by goblin" },
+    { crate = "scroll_derive@0.12", reason = "xtask only: required by scroll" },
+    { crate = "plain@0.2", reason = "xtask only: required by goblin" },
+    { crate = "log@0.4", reason = "xtask only: required by goblin" },
+    { crate = "glob@0.3", reason = "xtask only: required by uniffi_bindgen" },
+    { crate = "textwrap@0.16", reason = "xtask only: required by uniffi_bindgen" },
+    { crate = "smawk@0.3", reason = "xtask only: required by textwrap" },
 ]
 deny = [
     # RUSTSEC-2024-0344: timing leak in scalar subtraction, fixed in 4.1.3 (D35).
     { crate = "curve25519-dalek:<4.1.3", reason = "RUSTSEC-2024-0344" },
 ]
-skip = []
+# A second version of a crate, each with a reason. cargo-deny takes only an
+# exact version here, so a new release is reviewed again. Both come with UniFFI.
+skip = [
+    { crate = "syn@=3.0.10", reason = "build time only: serde_derive inside uniffi_macros is on syn 3, and the crypto derives are still on syn 2" },
+    { crate = "getrandom@=0.4.3", reason = "tempfile under uniffi_pipeline; ami-crypto stays on getrandom 0.2, matching Kizuna (D35)" },
+]
 skip-tree = []
 
 # Features that must stay off, here and in any binary that shares these
@@ -197,6 +264,18 @@ deny = ["serde", "rand_core"]
 [[bans.features]]
 crate = "rand_core"
 deny = ["getrandom", "serde"]
+
+# UniFFI as a library only. xtask uses uniffi_bindgen directly, so the CLI
+# (`cli`, `bindgen`) and clap stay out. No UDL (`build`), no cargo_metadata
+# (`cargo-metadata`, on by default), and no Tokio from UniFFI: ami-ffi gets
+# its runtime through ami-runner (ADR 0006).
+[[bans.features]]
+crate = "uniffi"
+deny = ["cli", "bindgen", "bindgen-tests", "build", "cargo-metadata", "tokio"]
+
+[[bans.features]]
+crate = "uniffi_bindgen"
+deny = ["cargo-metadata", "bindgen-tests"]
 
 [sources]
 unknown-registry = "deny"

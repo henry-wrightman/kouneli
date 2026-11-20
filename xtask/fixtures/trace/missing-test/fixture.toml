@@ -1,7 +1,7 @@
 description = "An invariant names a test that doesn't exist."
 expect = "not found: no `fn rejects_trailing_bytes`"
 
-[[replace]]
-file = "spec/invariants.toml"
-from = "tests = []"
-to = "tests = [\"ami-wire::parse::rejects_trailing_bytes\"]"
+# Adds its own invariant, so it doesn't depend on one in the spec still
+# naming no tests.
+[append]
+"spec/invariants.toml" = "\n[[invariant]]\nid = \"FIXTURE-1\"\ntext = \"An invariant the fixture adds.\"\ntests = [\"ami-wire::parse::rejects_trailing_bytes\"]\n"

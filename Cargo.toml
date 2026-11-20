@@ -54,6 +54,11 @@ tokio = { version = "1.54", default-features = false }
 # four times larger and duplicates bitflags and syn.
 nix = { version = "0.30", default-features = false, features = ["term", "fs"] }
 
+# Kotlin and Swift bindings for ami-ffi (ADR 0006), through UniFFI's proc
+# macros. Default features off, so cargo_metadata stays out. The generator is
+# xtask's, behind its `bindgen` feature (`cargo xtask bindgen`).
+uniffi = { version = "0.32", default-features = false }
+
 # Phase 0 checklist item 5. Every crate opts in with `[lints] workspace = true`.
 [workspace.lints.rust]
 unsafe_code = "forbid"

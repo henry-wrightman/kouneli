@@ -1,4 +1,5 @@
 //! check-arch: the workspace crates and their Ami dependencies match spec §3,
+//! third-party crates stay in the crates the decisions name (`third_party`),
 //! and no manifest swaps an approved crate for other code.
 
 use std::collections::BTreeSet;
@@ -11,6 +12,7 @@ use crate::ctx::{self, Ctx};
 use crate::metadata::{self, DepKind, Metadata};
 use crate::report::Report;
 use crate::spec_table::{self, CrateRule};
+use crate::third_party;
 
 const CHECK: &str = "arch";
 /// The harness crate: in the workspace, outside the §3 table.
@@ -20,9 +22,10 @@ const SIM: &str = "ami-sim";
 
 pub fn check(ctx: &Ctx, report: &mut Report) -> Result<(), String> {
     let rules = spec_table::load(ctx)?;
-    let meta = metadata::load(ctx, false)?;
+    let meta = metadata::load(ctx)?;
     check_members(&rules, &meta, report);
     check_edges(&rules, &meta, report);
+    third_party::check(&meta, report);
     check_paths(&meta, report);
     check_layout(ctx, &meta, report);
     check_overrides(ctx, &meta, report)
