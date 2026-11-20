@@ -124,3 +124,61 @@ fn an_end_node_in_the_middle_carries_nothing() {
         assert_eq!(sent.err(), Some(SendError::NoPath));
     });
 }
+
+/// Switches `relay` on, and sends from `a` to `b` through it until it
+/// relays a link and remembers a packet to pass a proof back for. Returns
+/// `b`'s destination.
+async fn relayed_through(a: &Node, relay: &Node, b: &Node) -> Destination {
+    relay.set_transport(true);
+    assert!(relay.is_transport());
+    let at_b = b.network().subscribe(&aspect());
+    let to_b = b.register(&aspect());
+    reachable(a, &to_b).await;
+    let payload = Bytes::from_static(b"on");
+    a.network()
+        .send(&to_b, Priority::Consensus, payload.clone())
+        .await
+        .unwrap();
+    let got = timeout(Duration::from_secs(10), at_b.recv()).await.unwrap();
+    assert_eq!(got.unwrap().payload, payload);
+    for _ in 0..1_000 {
+        if relay.inspect(|engine| engine.relay_links() > 0 && engine.reverse_entries() > 0) {
+            return to_b;
+        }
+        sleep(Duration::from_millis(10)).await;
+    }
+    panic!("nothing relayed within ten seconds");
+}
+
+#[test]
+fn relaying_switches_on_and_off_while_the_node_runs() {
+    run(async {
+        let (a, relay, b) = (node(false), node(false), node(false));
+        join(&a, &relay).await;
+        join(&relay, &b).await;
+        let to_b = relayed_through(&a, &relay, &b).await;
+
+        relay.set_transport(false);
+        assert!(!relay.is_transport());
+        let remembered = relay.inspect(|engine| (engine.relay_links(), engine.reverse_entries()));
+        assert_eq!(remembered, (0, 0), "nothing relayed is remembered");
+        let to_other = b.register(&Aspect::new("kizuna.other").unwrap());
+        reachable(&relay, &to_other).await;
+        sleep(Duration::from_millis(200)).await;
+        assert!(
+            !a.knows_path(&to_other),
+            "an end node passes on no announce"
+        );
+        let forwarded = relay.inspect(|engine| engine.forwarded());
+        let _ = a
+            .network()
+            .send(&to_b, Priority::Bulk, Bytes::from_static(b"m"))
+            .await;
+        sleep(Duration::from_millis(200)).await;
+        assert_eq!(relay.inspect(|engine| engine.forwarded()), forwarded);
+
+        relay.set_transport(true);
+        let to_late = b.register(&Aspect::new("kizuna.late").unwrap());
+        reachable(&a, &to_late).await;
+    });
+}

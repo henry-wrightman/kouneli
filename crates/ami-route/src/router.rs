@@ -323,6 +323,17 @@ impl Router {
         self.config.transport
     }
 
+    /// Makes this node a transport node with `transport` as its ID, or an
+    /// end node with `None`, while it runs (spec §14, D73). An end node
+    /// drops the announces queued for rebroadcast. Paths, and the copies kept
+    /// to answer path requests with, stay; they expire as usual.
+    pub fn set_transport(&mut self, transport: Option<TransportId>) {
+        self.config.transport = transport;
+        if transport.is_none() {
+            self.relays.clear();
+        }
+    }
+
     /// Relayed announces waiting on `interface`.
     #[must_use]
     pub fn queued_announces(&self, interface: InterfaceId) -> usize {

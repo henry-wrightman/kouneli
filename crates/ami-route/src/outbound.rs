@@ -107,6 +107,14 @@ impl Relays {
         self.interfaces.remove(&id);
     }
 
+    /// Drops every queued relay. Interfaces keep their budgets, so relaying
+    /// again never grants a fresh burst.
+    pub(crate) fn clear(&mut self) {
+        for outbound in self.interfaces.values_mut() {
+            outbound.queue.clear();
+        }
+    }
+
     pub(crate) fn queued(&self, id: InterfaceId) -> usize {
         self.interfaces
             .get(&id)

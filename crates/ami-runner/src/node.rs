@@ -240,6 +240,13 @@ impl Node {
         self.inspect(Engine::is_transport)
     }
 
+    /// Makes the node relay and forward for others, or stop, while it runs:
+    /// an app relays while charging and stops on battery (spec §14, D73).
+    pub fn set_transport(&self, on: bool) {
+        self.network.backend().engine().set_transport(on);
+        self.shared.wake.notify_one();
+    }
+
     /// Whether the node has a path to `to` now, for tools and tests that
     /// wait for an announce.
     #[must_use]

@@ -4,12 +4,13 @@
 //! destination when that is a neighbour. It never opens what it forwards.
 
 use ami_link::LinkId;
-use ami_route::Millis;
+use ami_route::{Millis, ReverseTable};
 use ami_types::limits::{MAX_HOPS, MTU};
 use ami_types::{Destination, InterfaceId, Priority};
 use ami_wire::{DestinationType, Flags, Packet, PacketType, Propagation, TransportId, packet_hash};
 
 use crate::budget::Flow;
+use crate::relay_links::RelayLinks;
 
 use super::Engine;
 
@@ -135,6 +136,20 @@ impl Engine {
     #[must_use]
     pub const fn is_transport(&self) -> bool {
         self.router.transport().is_some()
+    }
+
+    /// Makes this node relay for others, with its identity hash as its
+    /// transport ID, or stop, while it runs (spec §14, D73). Stopping drops
+    /// the announces queued for rebroadcast and forgets the links relayed
+    /// through it and the packets whose proofs it would pass back, so
+    /// nothing more crosses it.
+    pub fn set_transport(&mut self, on: bool) {
+        self.router
+            .set_transport(on.then(|| *self.identity.as_bytes()));
+        if !on {
+            self.relay_links = RelayLinks::default();
+            self.reverses = ReverseTable::default();
+        }
     }
 
     /// Whether a relayed announce was ready when frames were last taken but
