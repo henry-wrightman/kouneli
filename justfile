@@ -6,6 +6,9 @@ export RUSTFLAGS := ""
 export CARGO_ENCODED_RUSTFLAGS := ""
 export RUSTDOCFLAGS := "-D warnings"
 
+# The Android targets `ami-ffi` builds for (ADR 0006).
+android_targets := "aarch64-linux-android armv7-linux-androideabi x86_64-linux-android"
+
 # List the recipes.
 default:
     @just --list
@@ -39,11 +42,11 @@ feature *crates: quick
     tools/testing/heavy.sh cargo test --profile sim --all-features --locked --quiet "${args[@]}"
 
 # Once per pull request, inside `gate`: format, lints, harness checks, docs,
-# every test and supply chain. Heavy: takes the lock.
+# every test, supply chain, and lints for Android. Heavy: takes the lock.
 check:
     tools/testing/heavy.sh just _check
 
-_check: fmt-check lint xtask docs test deny
+_check: fmt-check lint xtask docs test deny android-check
 
 # Once per pull request, after its reviews: `check`, then mutation testing
 # of the protocol code changed since `base`. The interop suite runs too when
@@ -112,3 +115,53 @@ interop python="python3.12":
 # Format the code.
 fmt:
     cargo fmt --all
+
+# Clippy on `ami-ffi` and everything under it for each Android target, so
+# code that only Android compiles is linted too (ADR 0006). Needs only the
+# targets' standard libraries, which rustup adds once; no NDK or device.
+android-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for target in {{ android_targets }}; do
+        rustup target add "$target" >/dev/null
+        cargo clippy -p ami-ffi --target "$target" --locked -- -D warnings
+    done
+
+# Builds `ami-ffi` for each Android target and writes its Kotlin, into
+# target/android: jniLibs/<abi>/libami_ffi.so for an Android library, and
+# kotlin/ (ADR 0006, Phase 2 item 7). Needs the Android NDK at
+# ANDROID_NDK_HOME, but no device. `api` is the lowest Android API level the
+# libraries run on.
+android api="24":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    api={{ quote(api) }}
+    case "$api" in ''|*[!0-9]*) echo "android: api must be a number, not '$api'" >&2; exit 1 ;; esac
+    ndk="${ANDROID_NDK_HOME:?set ANDROID_NDK_HOME to the Android NDK}"
+    case "$(uname -s)" in
+        Darwin) host=darwin-x86_64 ;;
+        Linux) host=linux-x86_64 ;;
+        *) echo "android: no NDK toolchain for $(uname -s)" >&2; exit 1 ;;
+    esac
+    bin="$ndk/toolchains/llvm/prebuilt/$host/bin"
+    out=target/android
+    rm -rf "$out"
+    for target in {{ android_targets }}; do
+        case "$target" in
+            aarch64-linux-android) clang=aarch64-linux-android abi=arm64-v8a ;;
+            armv7-linux-androideabi) clang=armv7a-linux-androideabi abi=armeabi-v7a ;;
+            x86_64-linux-android) clang=x86_64-linux-android abi=x86_64 ;;
+        esac
+        linker="$bin/$clang$api-clang"
+        [ -x "$linker" ] || { echo "android: no $linker; is the NDK at $ndk?" >&2; exit 1; }
+        rustup target add "$target" >/dev/null
+        upper="$(echo "$target" | tr 'a-z-' 'A-Z_')"
+        lower="${target//-/_}"
+        env "CARGO_TARGET_${upper}_LINKER=$linker" "CC_$lower=$linker" "AR_$lower=$bin/llvm-ar" \
+            cargo build -p ami-ffi --release --locked --target "$target"
+        mkdir -p "$out/jniLibs/$abi"
+        cp "target/$target/release/libami_ffi.so" "$out/jniLibs/$abi/"
+    done
+    cargo run -p xtask --features bindgen --locked -- bindgen \
+        --library target/aarch64-linux-android/release/libami_ffi.so --out "$out/kotlin"
+    echo "android: libraries in $out/jniLibs, Kotlin in $out/kotlin"
