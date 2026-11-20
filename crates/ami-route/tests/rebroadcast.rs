@@ -355,3 +355,25 @@ fn a_path_response_gives_a_path_but_is_not_relayed() {
         (0, 0)
     );
 }
+
+#[test]
+fn switching_relaying_off_drops_what_is_queued_and_relays_nothing_more() {
+    let mut router = transport_router(RouterConfig::default(), Medium::PointToPoint);
+    announce(&mut router, 1, A);
+    assert_eq!(router.queued_announces(B), 1);
+
+    router.set_transport(None);
+    assert_eq!(router.transport(), None);
+    assert_eq!(
+        (router.queued_announces(B), router.queued_announces(C)),
+        (0, 0)
+    );
+    assert_eq!(router.next_announce(B, LATER), None);
+    announce(&mut router, 1, A);
+    assert_eq!(router.queued_announces(B), 0);
+
+    router.set_transport(Some(ME));
+    assert_eq!(router.transport(), Some(ME));
+    announce(&mut router, 1, A);
+    assert_eq!(router.queued_announces(B), 1);
+}
