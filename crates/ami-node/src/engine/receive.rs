@@ -126,14 +126,17 @@ impl Engine {
     /// acknowledgement of a message it awaits, also spends a check from the
     /// interface's proofs budget and the own links' node budget before its
     /// signature is checked (spec §8, D63); anything else costs no signature
-    /// check.
+    /// check. Such a proof or acknowledgement counts only on the link's own
+    /// interface, the way its packets travel (D42): one arriving on another
+    /// is dropped before it spends anything.
     fn take_link_packet(&mut self, packet: &Packet<'_>, interface: InterfaceId, now: Millis) {
         let flow = Flow::Link(packet.destination);
         if !self.links.holds(&packet.destination) || !self.budget.allow(interface, flow, now) {
             return;
         }
         if self.links.needs_signature_check(packet)
-            && !self.router.admit_own_link_verification(interface, now)
+            && (!self.links.uses(&packet.destination, interface)
+                || !self.router.admit_own_link_verification(interface, now))
         {
             return;
         }

@@ -88,6 +88,11 @@ impl Links {
         self.info.contains_key(link)
     }
 
+    /// Whether `link` is one of the node's links and uses `interface`.
+    pub(crate) fn uses(&self, link: &Destination, interface: InterfaceId) -> bool {
+        matches!(self.info.get(link), Some(info) if info.interface == interface)
+    }
+
     /// Whether this node has opened, or is opening, a link to `to`.
     pub(crate) fn has_link_to(&self, to: &Destination) -> bool {
         self.opened.contains_key(to)
