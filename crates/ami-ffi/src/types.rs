@@ -20,6 +20,8 @@ pub enum AmiError {
     DataDirectory { reason: String },
     /// Starting the node, binding or opening an interface failed.
     Io { reason: String },
+    /// The link or the node has closed.
+    Closed,
 }
 
 impl fmt::Display for AmiError {
@@ -28,6 +30,7 @@ impl fmt::Display for AmiError {
             Self::InvalidInput { reason } => write!(f, "invalid input: {reason}"),
             Self::DataDirectory { reason } => write!(f, "data directory: {reason}"),
             Self::Io { reason } => write!(f, "I/O: {reason}"),
+            Self::Closed => f.write_str("closed"),
         }
     }
 }

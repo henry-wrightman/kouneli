@@ -16,7 +16,10 @@ use std::task::{Context, Poll, Wake, Waker};
 use std::thread::{self, Thread};
 use std::time::{Duration, Instant};
 
-use ami_ffi::{AmiDelivery, AmiError, AmiNode, AmiOptions, AmiPriority, AmiReceipt, AmiSendError};
+use ami_ffi::{
+    AmiBluetoothLink, AmiDelivery, AmiError, AmiNode, AmiOptions, AmiPriority, AmiReceipt,
+    AmiSendError,
+};
 
 struct Unpark(Thread);
 
@@ -174,4 +177,50 @@ fn a_node_shut_down_refuses_sends_and_ends_its_streams() {
         block_on(node.listen("127.0.0.1:0")),
         Err(AmiError::Io { .. })
     ));
+}
+
+/// Moves `from`'s chunks into `to` on a thread of its own, as Kotlin's GATT
+/// code does, until either link closes.
+fn pump(from: &Arc<AmiBluetoothLink>, to: &Arc<AmiBluetoothLink>) {
+    let (from, to) = (Arc::clone(from), Arc::clone(to));
+    thread::spawn(move || {
+        while let Some(chunk) = block_on(from.pull()) {
+            if to.push(&chunk).is_err() {
+                return;
+            }
+        }
+    });
+}
+
+#[test]
+fn two_nodes_talk_over_bluetooth_links_through_the_bindings() {
+    let (dir_a, dir_b) = (Dir::new(0o700), Dir::new(0o700));
+    let (a, b) = (start(&dir_a), start(&dir_b));
+    let (on_a, on_b) = (a.open_bluetooth().unwrap(), b.open_bluetooth().unwrap());
+    on_a.set_chunk_size(244);
+    assert_eq!(on_a.chunk_size(), 244);
+    pump(&on_a, &on_b);
+    pump(&on_b, &on_a);
+    let at_a = a.network().subscribe("kizuna.zone").unwrap();
+    let to_a = a.register("kizuna.zone").unwrap();
+
+    let receipt = send_when_reachable(&b, &to_a, b"over gatt");
+    assert_eq!(block_on(receipt.delivered()), AmiDelivery::Delivered);
+    assert_eq!(block_on(at_a.recv()).unwrap().payload, b"over gatt");
+}
+
+#[test]
+fn a_closed_bluetooth_link_refuses_chunks() {
+    let dir = Dir::new(0o700);
+    let node = start(&dir);
+    let link = node.open_bluetooth().unwrap();
+    assert!(matches!(
+        link.push(&[0; 513]),
+        Err(AmiError::InvalidInput { .. })
+    ));
+    link.close();
+    assert!(matches!(link.push(&[0x7E]), Err(AmiError::Closed)));
+    assert_eq!(block_on(link.pull()), None);
+    node.shutdown();
+    assert!(matches!(node.open_bluetooth(), Err(AmiError::Io { .. })));
 }
