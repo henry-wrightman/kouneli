@@ -1228,6 +1228,16 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **What it doesn't do:** add UniFFI to `ami-ffi` (item 7), or write a `just` recipe for the Android build.
 - **Revisit when:** `uniffi_bindgen` or askama drops `basic-toml`, or a new UniFFI release is reviewed.
 
+### D73. Relaying switches on and off while the node runs
+
+- **Why:** spec §14 makes Android a client, and a relay while charging (Phase 2 item 10). Relaying was fixed when the node started (`NodeOptions::transport`), so following the charger meant restarting the node.
+- **Choice:**
+  - **The app decides; the node obeys.** `Engine::set_transport`, `Node::set_transport`, `NodeThread::set_transport` and `AmiNode.setRelaying` switch it at any time. Whether the phone is charging is the app's to know. The transport ID stays the node's identity hash.
+  - **Switching off stops everything relayed at once.** The router drops the announces queued for rebroadcast, and the engine forgets the links relayed through it and the packets whose proofs it would pass back (D42, D48). Their endpoints notice as they would a relay that went away.
+  - **Switching off keeps what the node knows.** Paths, and the copies kept to answer path requests with (D45), stay and expire as usual. Interfaces keep their announce budgets, so switching back on grants no fresh burst.
+- **What it doesn't do:** read the battery, or relay less rather than not at all.
+- **Revisit when:** phones show that a charger flickering on and off costs too much, which would call for a delay before switching off.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

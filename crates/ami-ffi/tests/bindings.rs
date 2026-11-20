@@ -224,3 +224,14 @@ fn a_closed_bluetooth_link_refuses_chunks() {
     node.shutdown();
     assert!(matches!(node.open_bluetooth(), Err(AmiError::Io { .. })));
 }
+
+#[test]
+fn relaying_follows_what_the_app_says() {
+    let dir = Dir::new(0o700);
+    let node = start(&dir);
+    assert!(!node.is_relaying());
+    node.set_relaying(true);
+    assert!(node.is_relaying());
+    node.set_relaying(false);
+    assert!(!node.is_relaying());
+}

@@ -120,6 +120,18 @@ impl AmiNode {
         Ok(Arc::new(AmiBluetoothLink(link)))
     }
 
+    /// Starts or stops relaying for other nodes, without restarting: on
+    /// while the phone charges, off on battery (spec §14). Starts as
+    /// [`AmiOptions::transport`] says.
+    pub fn set_relaying(&self, on: bool) {
+        self.0.set_transport(on);
+    }
+
+    /// Whether the node relays for other nodes.
+    pub fn is_relaying(&self) -> bool {
+        self.0.is_transport()
+    }
+
     /// Whether the node has stopped.
     pub fn is_stopped(&self) -> bool {
         self.0.is_stopped()

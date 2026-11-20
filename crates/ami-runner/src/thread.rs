@@ -148,6 +148,17 @@ impl NodeThread {
         self.node.dial(addr, config);
     }
 
+    /// Whether the node relays and forwards for others.
+    #[must_use]
+    pub fn is_transport(&self) -> bool {
+        self.node.is_transport()
+    }
+
+    /// Starts or stops relaying, as [`Node::set_transport`].
+    pub fn set_transport(&self, on: bool) {
+        self.node.set_transport(on);
+    }
+
     /// Whether the node has stopped.
     #[must_use]
     pub fn is_stopped(&self) -> bool {
