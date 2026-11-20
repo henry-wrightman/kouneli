@@ -20,6 +20,7 @@ mod size;
 mod spec_table;
 mod third_party;
 mod trace;
+mod vectors;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -41,7 +42,8 @@ commands:
   check-ci            workflows pin actions by SHA, set permissions, avoid pull_request_target
   check-all           all of the above
   check-fixtures      every fixture in xtask/fixtures is rejected by its check
-  bindgen             Kotlin or Swift for ami-ffi from its built library (ADR 0006)";
+  bindgen             Kotlin or Swift for ami-ffi from its built library (ADR 0006)
+  vectors-json        the API vectors as JSON, for the Kotlin runner (ADR 0008): --out FILE";
 
 /// The in-process checks, in the order `check-all` runs them.
 pub const CHECKS: [&str; 7] = [
@@ -79,6 +81,11 @@ fn main() -> ExitCode {
 
 fn run() -> Result<bool, String> {
     let args = parse_args(std::env::args().skip(1))?;
+    if args.command == "vectors-json" {
+        let out = args.out.ok_or("vectors-json needs --out")?;
+        let root = args.root.map_or_else(repo_root, Ok)?;
+        return vectors::run(&root, &out).map(|()| true);
+    }
     if args.command == "bindgen" {
         let library = args.library.ok_or("bindgen needs --library")?;
         let out = args.out.ok_or("bindgen needs --out")?;

@@ -116,6 +116,27 @@ interop python="python3.12":
 fmt:
     cargo fmt --all
 
+# The API vectors (API-2) through the Kotlin UniFFI writes for `ami-ffi`, on
+# the host JVM (ADR 0008): builds the host library, writes its Kotlin and the
+# vectors' JSON into target/kotlin, and runs android/vectors with the pinned
+# Gradle wrapper. Needs a JDK 17 or later (JAVA_HOME, or one macOS knows);
+# no Android SDK or device.
+kotlin-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    java_home="${JAVA_HOME:-$(/usr/libexec/java_home 2>/dev/null || true)}"
+    [ -n "$java_home" ] || { echo "kotlin-check: set JAVA_HOME to a JDK 17 or later" >&2; exit 1; }
+    case "$(uname -s)" in Darwin) ext=dylib ;; *) ext=so ;; esac
+    out="$PWD/target/kotlin"
+    cargo build -p ami-ffi --locked
+    rm -rf "$out/bindings"
+    cargo run -p xtask --features bindgen --locked -- bindgen \
+        --library "target/debug/libami_ffi.$ext" --out "$out/bindings"
+    cargo xtask vectors-json --out "$out/vectors.json"
+    cd android
+    JAVA_HOME="$java_home" ./gradlew --console=plain :vectors:test \
+        -Pami.bindings="$out/bindings" -Pami.library="$out/../debug" -Pami.vectors="$out/vectors.json"
+
 # Clippy on `ami-ffi` and everything under it for each Android target, so
 # code that only Android compiles is linted too (ADR 0006). Needs only the
 # targets' standard libraries, which rustup adds once; no NDK or device.
