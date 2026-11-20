@@ -1,0 +1,24 @@
+// Ami's Kotlin side (ADR 0008). Dependencies come only from Google's Maven
+// and Maven Central, only as gradle/libs.versions.toml approves them, and
+// only if gradle/verification-metadata.xml holds their checksums. This file,
+// the catalog, the checksums and the wrapper are protected paths.
+
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = "ami-android"
+
+// The API vectors (API-2) through the generated Kotlin, on the host JVM.
+include(":vectors")

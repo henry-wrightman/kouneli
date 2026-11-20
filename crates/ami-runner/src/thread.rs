@@ -148,6 +148,32 @@ impl NodeThread {
         self.node.dial(addr, config);
     }
 
+    /// Whether the node knows a path to `to`.
+    #[must_use]
+    pub fn knows_path(&self, to: &Destination) -> bool {
+        self.node.knows_path(to)
+    }
+
+    /// Interfaces open.
+    #[must_use]
+    pub fn interfaces(&self) -> usize {
+        self.node.interfaces()
+    }
+
+    /// Frames sent and received so far, as [`Node::traffic`].
+    #[must_use]
+    pub fn traffic(&self) -> (u64, u64) {
+        self.node.traffic()
+    }
+
+    /// Whether the node has no frame waiting to be sent and no link waiting
+    /// on an acknowledgement or a retry.
+    #[must_use]
+    pub fn is_idle(&self) -> bool {
+        self.node
+            .inspect(|engine| engine.queued() == 0 && !engine.links_busy())
+    }
+
     /// Whether the node relays and forwards for others.
     #[must_use]
     pub fn is_transport(&self) -> bool {

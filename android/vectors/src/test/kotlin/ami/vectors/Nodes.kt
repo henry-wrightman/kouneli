@@ -1,0 +1,130 @@
+// The vectors over real nodes through the bindings: one `AmiNode` per node
+// name, each on its own thread with a private data directory, every pair
+// joined by one TCP connection on the loopback address, as the Rust runner
+// joins them (crates/ami-runner/tests/vectors/nodes.rs).
+
+package ami.vectors
+
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermissions
+import kotlinx.coroutines.runBlocking
+import uniffi.ami_ffi.AmiInbound
+import uniffi.ami_ffi.AmiNetwork
+import uniffi.ami_ffi.AmiNode
+import uniffi.ami_ffi.AmiOptions
+import uniffi.ami_ffi.AmiPriority
+import uniffi.ami_ffi.AmiSendException
+
+/** How often waits look again, and how long they may take in all. */
+private const val POLL_MS = 10L
+private const val WAIT_MAX_MS = 10_000L
+
+/** Quiet checks in a row that count as settled: a frame received may yet cause a reply. */
+private const val QUIET_CHECKS = 2
+
+class Nodes(names: List<String>, capacity: Int?) : AutoCloseable {
+    private val dirs: List<Path> = names.map {
+        Files.createTempDirectory(
+            "ami-vectors-",
+            PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")),
+        )
+    }
+    private val options = AmiOptions(inboundCapacity = capacity?.toUInt())
+    private val nodes: Map<String, AmiNode> =
+        names.zip(dirs).associate { (name, dir) -> name to AmiNode.start(dir.toString(), options) }
+    private val networks: Map<String, AmiNetwork> = nodes.mapValues { it.value.network() }
+    private val streams = mutableMapOf<Pair<String, String>, AmiInbound>()
+    private val registered = mutableSetOf<Pair<String, String>>()
+
+    init {
+        val all = names.map { nodes.getValue(it) }
+        runBlocking {
+            for ((index, listener) in all.withIndex()) {
+                val address = listener.listen("127.0.0.1:0")
+                all.take(index).forEach { it.dial(address) }
+            }
+        }
+        waitUntil { all.all { it.status().interfaces.toInt() == all.size - 1 } }
+    }
+
+    fun subscribe(node: String, aspect: String) {
+        streams[node to aspect] = networks.getValue(node).subscribe(aspect)
+        destination(node, aspect)
+    }
+
+    /** `node`'s destination for `aspect`, known to every other node before this returns. */
+    fun destination(node: String, aspect: String): ByteArray {
+        val destination = nodes.getValue(node).register(aspect)
+        if (registered.add(node to aspect)) {
+            waitUntil {
+                nodes.filterKeys { it != node }.values.all { it.knowsPath(destination) }
+            }
+        }
+        return destination
+    }
+
+    fun maxPayload(from: String, to: ByteArray): Int =
+        networks.getValue(from).maxPayload(to).toInt()
+
+    /** Sends, returning `null` or the error kind in the vectors' snake case. */
+    fun send(from: String, to: ByteArray, priority: AmiPriority, payload: ByteArray): String? =
+        try {
+            runBlocking { networks.getValue(from).send(to, priority, payload) }.close()
+            null
+        } catch (error: AmiSendException) {
+            kind(error)
+        }
+
+    /**
+     * Waits until no node has a frame queued or a link busy, and every frame sent has been
+     * received: each pair shares one connection, so the totals match when nothing is in flight.
+     */
+    fun settle() {
+        var quiet = 0
+        waitUntil {
+            val statuses = nodes.values.map { it.status() }
+            val sent = statuses.sumOf { it.framesSent }
+            val received = statuses.sumOf { it.framesReceived }
+            quiet = if (statuses.all { it.idle } && sent == received) quiet + 1 else 0
+            quiet >= QUIET_CHECKS
+        }
+    }
+
+    /** Every payload the stream holds, in the order it yields them, and its drop count. */
+    fun drain(node: String, aspect: String): Pair<List<List<Byte>>, Long> {
+        val stream = streams.getValue(node to aspect)
+        val payloads = generateSequence { stream.tryRecv() }.map { it.payload.toList() }.toList()
+        return payloads to stream.dropped().toLong()
+    }
+
+    fun linkQuality(node: String, peer: String): Boolean =
+        networks.getValue(node).linkQuality(networks.getValue(peer).localIdentity()) != null
+
+    private fun waitUntil(done: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + WAIT_MAX_MS
+        while (System.currentTimeMillis() < deadline) {
+            if (done()) return
+            Thread.sleep(POLL_MS)
+        }
+        error("timed out waiting for the nodes")
+    }
+
+    override fun close() {
+        streams.values.forEach { it.close() }
+        networks.values.forEach { it.close() }
+        nodes.values.forEach { it.close() }
+        dirs.forEach { it.toFile().deleteRecursively() }
+    }
+}
+
+private fun kind(error: AmiSendException): String = when (error) {
+    is AmiSendException.PayloadTooLarge -> "payload_too_large"
+    is AmiSendException.NoPath -> "no_path"
+    is AmiSendException.QueueFull -> "queue_full"
+    is AmiSendException.RateLimited -> "rate_limited"
+    is AmiSendException.NotPermitted -> "not_permitted"
+    is AmiSendException.Closed -> "closed"
+    is AmiSendException.Unsupported -> "unsupported"
+    is AmiSendException.InvalidDestination -> "invalid_destination"
+}

@@ -74,6 +74,7 @@ const DEFAULTS: AmiOptions = AmiOptions {
     transport: false,
     prove_deliveries: true,
     proof_wait_ms: 10_000,
+    inbound_capacity: None,
 };
 
 fn start(dir: &Dir) -> Arc<AmiNode> {
@@ -139,8 +140,8 @@ fn malformed_arguments_are_refused_on_the_way_in() {
         |result: Result<_, AmiError>| matches!(result, Err(AmiError::InvalidInput { .. }));
     assert!(invalid(node.register("").map(|_| ())));
     assert!(invalid(network.subscribe("no..dots").map(|_| ())));
-    assert!(invalid(network.max_payload(&[0; 15]).map(|_| ())));
-    assert!(invalid(network.link_quality(&[0; 17]).map(|_| ())));
+    assert!(invalid(network.max_payload(vec![0; 15]).map(|_| ())));
+    assert!(invalid(network.link_quality(vec![0; 17]).map(|_| ())));
     assert!(invalid(node.dial("not an address")));
     assert!(invalid(block_on(node.listen("127.0.0.1")).map(|_| ())));
     assert!(invalid(block_on(node.open_udp("127.0.0.1:0", "nowhere"))));
@@ -185,7 +186,7 @@ fn pump(from: &Arc<AmiBluetoothLink>, to: &Arc<AmiBluetoothLink>) {
     let (from, to) = (Arc::clone(from), Arc::clone(to));
     thread::spawn(move || {
         while let Some(chunk) = block_on(from.pull()) {
-            if to.push(&chunk).is_err() {
+            if to.push(chunk).is_err() {
                 return;
             }
         }
@@ -215,11 +216,11 @@ fn a_closed_bluetooth_link_refuses_chunks() {
     let node = start(&dir);
     let link = node.open_bluetooth().unwrap();
     assert!(matches!(
-        link.push(&[0; 513]),
+        link.push(vec![0; 513]),
         Err(AmiError::InvalidInput { .. })
     ));
-    link.close();
-    assert!(matches!(link.push(&[0x7E]), Err(AmiError::Closed)));
+    link.disconnect();
+    assert!(matches!(link.push(vec![0x7E]), Err(AmiError::Closed)));
     assert_eq!(block_on(link.pull()), None);
     node.shutdown();
     assert!(matches!(node.open_bluetooth(), Err(AmiError::Io { .. })));
@@ -234,4 +235,40 @@ fn relaying_follows_what_the_app_says() {
     assert!(node.is_relaying());
     node.set_relaying(false);
     assert!(!node.is_relaying());
+}
+
+#[test]
+fn status_paths_and_stream_capacity_cross_the_bindings() {
+    let (dir_a, dir_b) = (Dir::new(0o700), Dir::new(0o700));
+    let small = AmiOptions {
+        inbound_capacity: Some(2),
+        ..DEFAULTS
+    };
+    let a = AmiNode::start(dir_a.path(), small).unwrap();
+    let b = start(&dir_b);
+    assert_eq!(a.status().interfaces, 0);
+    let at_a = a.network().subscribe("kizuna.zone").unwrap();
+    let to_a = a.register("kizuna.zone").unwrap();
+    assert!(!b.knows_path(to_a.clone()).unwrap());
+    assert!(matches!(
+        b.knows_path(vec![0; 3]),
+        Err(AmiError::InvalidInput { .. })
+    ));
+    b.dial(&block_on(a.listen("127.0.0.1:0")).unwrap()).unwrap();
+    send_when_reachable(&b, &to_a, b"first");
+    assert!(b.knows_path(to_a.clone()).unwrap());
+    let network = b.network();
+    for byte in [2, 3] {
+        let sending = network.send(to_a.clone(), AmiPriority::Bulk, vec![byte]);
+        block_on(block_on(sending).unwrap().delivered());
+    }
+    assert_eq!((at_a.queued(), at_a.dropped()), (2, 1), "a stream of two");
+    let started = Instant::now();
+    while !(a.status().idle && b.status().idle) && started.elapsed() < Duration::from_secs(10) {
+        thread::sleep(Duration::from_millis(10));
+    }
+    let (status_a, status_b) = (a.status(), b.status());
+    assert_eq!((status_a.interfaces, status_b.interfaces), (1, 1));
+    assert!(status_a.idle && status_b.idle);
+    assert!(status_b.frames_sent > 0 && status_a.frames_received > 0);
 }

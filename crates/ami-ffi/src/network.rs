@@ -28,9 +28,9 @@ impl AmiNetwork {
     /// # Errors
     ///
     /// [`AmiError::InvalidInput`] if `to` isn't 16 bytes.
-    pub fn max_payload(&self, to: &[u8]) -> Result<u64, AmiError> {
-        let to =
-            types::destination(to).ok_or_else(|| AmiError::invalid("a destination is 16 bytes"))?;
+    pub fn max_payload(&self, to: Vec<u8>) -> Result<u64, AmiError> {
+        let to = types::destination(&to)
+            .ok_or_else(|| AmiError::invalid("a destination is 16 bytes"))?;
         Ok(u64::try_from(self.0.max_payload(&to)).unwrap_or(u64::MAX))
     }
 
@@ -88,8 +88,8 @@ impl AmiNetwork {
     /// # Errors
     ///
     /// [`AmiError::InvalidInput`] if `peer` isn't 16 bytes.
-    pub fn link_quality(&self, peer: &[u8]) -> Result<Option<AmiLinkQuality>, AmiError> {
-        let peer = types::identity(peer)?;
+    pub fn link_quality(&self, peer: Vec<u8>) -> Result<Option<AmiLinkQuality>, AmiError> {
+        let peer = types::identity(&peer)?;
         Ok(self.0.link_quality(&peer).map(AmiLinkQuality::from))
     }
 }

@@ -16,7 +16,7 @@ mod types;
 
 pub use bluetooth::AmiBluetoothLink;
 pub use network::{AmiInbound, AmiNetwork, AmiReceipt};
-pub use node::{AmiNode, AmiOptions};
+pub use node::{AmiNode, AmiNodeStatus, AmiOptions};
 pub use types::{AmiDelivery, AmiError, AmiLinkQuality, AmiMessage, AmiPriority, AmiSendError};
 
 uniffi::setup_scaffolding!();

@@ -29,6 +29,21 @@ pub struct AmiOptions {
     /// in milliseconds.
     #[uniffi(default = 10000)]
     pub proof_wait_ms: u64,
+    /// Messages each inbound stream holds, if fewer than the default (spec
+    /// §12). Larger values are held to the default.
+    #[uniffi(default = None)]
+    pub inbound_capacity: Option<u32>,
+}
+
+/// What a node is doing, for status screens and tests: its interfaces, the
+/// frames it has sent and received, and whether it is idle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct AmiNodeStatus {
+    pub interfaces: u32,
+    pub frames_sent: u64,
+    pub frames_received: u64,
+    /// Nothing waiting to be sent, and no link waiting on an acknowledgement.
+    pub idle: bool,
 }
 
 /// A running node. Dropping the last reference shuts it down.
@@ -51,11 +66,13 @@ impl AmiNode {
         let directory = |reason: String| AmiError::DataDirectory { reason };
         let keys = keys::load_or_create(dir).map_err(|e| directory(format!("keys: {e:?}")))?;
         let store = EmissionStore::open(dir).map_err(|e| directory(format!("emission: {e:?}")))?;
+        let capacity = options.inbound_capacity;
         let options = NodeOptions::default()
             .transport(options.transport)
             .prove_deliveries(options.prove_deliveries)
             .proof_wait(Duration::from_millis(options.proof_wait_ms));
-        let node = NodeThread::start(keys, InboundConfig::default(), options, store).map_err(io)?;
+        let inbound = inbound(capacity);
+        let node = NodeThread::start(keys, inbound, options, store).map_err(io)?;
         Ok(Arc::new(Self(node)))
     }
 
@@ -133,6 +150,28 @@ impl AmiNode {
         self.0.is_transport()
     }
 
+    /// Whether the node knows a path to `destination`, 16 bytes.
+    ///
+    /// # Errors
+    ///
+    /// [`AmiError::InvalidInput`] if `destination` isn't 16 bytes.
+    pub fn knows_path(&self, destination: Vec<u8>) -> Result<bool, AmiError> {
+        let to = types::destination(&destination)
+            .ok_or_else(|| AmiError::invalid("a destination is 16 bytes"))?;
+        Ok(self.0.knows_path(&to))
+    }
+
+    /// What the node is doing now.
+    pub fn status(&self) -> AmiNodeStatus {
+        let (frames_sent, frames_received) = self.0.traffic();
+        AmiNodeStatus {
+            interfaces: u32::try_from(self.0.interfaces()).unwrap_or(u32::MAX),
+            frames_sent,
+            frames_received,
+            idle: self.0.is_idle(),
+        }
+    }
+
     /// Whether the node has stopped.
     pub fn is_stopped(&self) -> bool {
         self.0.is_stopped()
@@ -143,6 +182,15 @@ impl AmiNode {
     pub fn shutdown(&self) {
         self.0.shutdown();
     }
+}
+
+/// Streams of `capacity` messages each, or the default.
+fn inbound(capacity: Option<u32>) -> InboundConfig {
+    let default = InboundConfig::default();
+    capacity.map_or(default.clone(), |capacity| {
+        let capacity = usize::try_from(capacity).unwrap_or(usize::MAX);
+        InboundConfig::new(capacity, default.total_bytes())
+    })
 }
 
 fn address(addr: &str) -> Result<SocketAddr, AmiError> {
