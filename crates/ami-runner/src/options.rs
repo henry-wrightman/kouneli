@@ -16,8 +16,8 @@ pub struct NodeOptions {
     /// D61). On by default; each costs a signature and a packet back.
     pub prove_deliveries: bool,
     /// How long to wait for the proof of a single packet this node sent
-    /// before its receipt is unconfirmed (spec §12, D61). 10 seconds by
-    /// default.
+    /// before its receipt is unconfirmed, counted from when the packet
+    /// leaves the node's queue (spec §12, D61). 10 seconds by default.
     pub proof_wait: Duration,
 }
 

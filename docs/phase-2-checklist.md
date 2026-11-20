@@ -30,7 +30,7 @@ Goal (spec §16): Ami on Android, behind the same public API (spec §12); Blueto
 
 ## Carried from Phase 1, not gating Phase 2
 
-- **The proof wait counts from the send, not transmission** (D61). Starting it when a frame leaves the queue keeps slow links from reading `Unconfirmed` for packets that arrived.
+- **The proof wait counts from the send, not transmission** (D61). Starting it when a frame leaves the queue keeps slow links from reading `Unconfirmed` for packets that arrived. *Done.*
 - **Path choice across interfaces** (D65). Lets the node's own traffic avoid an interface that refuses encryption, and stops a path being pulled onto one.
 - **A link's proofs and acknowledgements on its own interface only** (D63). *Done.*
 - **Kizuna's next re-pin** measures proof traffic before choosing `prove_deliveries`; Ami's proof budgets (D62, D63) are what it will see.

@@ -296,6 +296,8 @@ impl Engine {
             return None;
         }
         if let Some(frame) = self.outbound.pop_where(&ready) {
+            // A single packet's proof wait starts as it leaves (D61).
+            self.receipts.left(&frame.1, now);
             return Some(frame);
         }
         let interfaces: Vec<InterfaceId> = self
