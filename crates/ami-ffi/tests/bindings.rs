@@ -1,0 +1,177 @@
+//! The bindings as Kotlin sees them (ADR 0006), called from plain threads
+//! with no Tokio runtime. Futures are polled by a few lines of executor, as
+//! Kotlin's coroutines poll them.
+
+// Marks this file as test code, so Clippy lets it unwrap and index.
+#![cfg(test)]
+
+use std::fs;
+use std::future::Future;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::pin::pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::task::{Context, Poll, Wake, Waker};
+use std::thread::{self, Thread};
+use std::time::{Duration, Instant};
+
+use ami_ffi::{AmiDelivery, AmiError, AmiNode, AmiOptions, AmiPriority, AmiReceipt, AmiSendError};
+
+struct Unpark(Thread);
+
+impl Wake for Unpark {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+}
+
+fn block_on<F: Future>(future: F) -> F::Output {
+    let waker = Waker::from(Arc::new(Unpark(thread::current())));
+    let mut cx = Context::from_waker(&waker);
+    let mut future = pin!(future);
+    loop {
+        if let Poll::Ready(output) = future.as_mut().poll(&mut cx) {
+            return output;
+        }
+        thread::park_timeout(Duration::from_millis(50));
+    }
+}
+
+/// A fresh directory with `mode`, removed when dropped.
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new(mode: u32) -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let name = format!(
+            "ami-ffi-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        );
+        let path = std::env::temp_dir().join(name);
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir(&path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+        Self(path)
+    }
+
+    fn path(&self) -> &str {
+        self.0.to_str().unwrap()
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+const DEFAULTS: AmiOptions = AmiOptions {
+    transport: false,
+    prove_deliveries: true,
+    proof_wait_ms: 10_000,
+};
+
+fn start(dir: &Dir) -> Arc<AmiNode> {
+    AmiNode::start(dir.path(), DEFAULTS).unwrap()
+}
+
+/// Sends `payload` once `to` has a path, for at most ten seconds.
+fn send_when_reachable(from: &AmiNode, to: &[u8], payload: &[u8]) -> Arc<AmiReceipt> {
+    let network = from.network();
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(10) {
+        let sending = network.send(to.to_vec(), AmiPriority::Payment, payload.to_vec());
+        match block_on(sending) {
+            Err(AmiSendError::NoPath) => thread::sleep(Duration::from_millis(10)),
+            result => return result.unwrap(),
+        }
+    }
+    panic!("no path within ten seconds");
+}
+
+#[test]
+fn two_nodes_talk_through_the_bindings() {
+    let (dir_a, dir_b) = (Dir::new(0o700), Dir::new(0o700));
+    let (a, b) = (start(&dir_a), start(&dir_b));
+    let at_a = a.network().subscribe("kizuna.zone").unwrap();
+    let to_a = a.register("kizuna.zone").unwrap();
+    assert_eq!(to_a.len(), 16);
+    let addr = block_on(a.listen("127.0.0.1:0")).unwrap();
+    b.dial(&addr).unwrap();
+
+    let receipt = send_when_reachable(&b, &to_a, b"hello");
+    assert_eq!(block_on(receipt.delivered()), AmiDelivery::Delivered);
+    assert_eq!(receipt.delivery(), AmiDelivery::Delivered);
+    let message = block_on(at_a.recv()).unwrap();
+    assert_eq!(message.payload, b"hello");
+    assert_eq!(message.priority, AmiPriority::Payment);
+    assert_eq!((at_a.queued(), at_a.dropped()), (0, 0));
+    assert!(at_a.try_recv().is_none());
+}
+
+#[test]
+fn the_keys_stay_in_the_data_directory_across_starts() {
+    let dir = Dir::new(0o700);
+    let first = start(&dir).network().local_identity();
+    assert_eq!(first.len(), 16);
+    // Dropping the last reference stops the node, so it can start again.
+    assert_eq!(start(&dir).network().local_identity(), first);
+}
+
+#[test]
+fn a_data_directory_others_can_write_is_refused() {
+    let dir = Dir::new(0o777);
+    let refused = AmiNode::start(dir.path(), DEFAULTS).err().unwrap();
+    assert!(matches!(refused, AmiError::DataDirectory { .. }));
+}
+
+#[test]
+fn malformed_arguments_are_refused_on_the_way_in() {
+    let dir = Dir::new(0o700);
+    let node = start(&dir);
+    let network = node.network();
+    let invalid =
+        |result: Result<_, AmiError>| matches!(result, Err(AmiError::InvalidInput { .. }));
+    assert!(invalid(node.register("").map(|_| ())));
+    assert!(invalid(network.subscribe("no..dots").map(|_| ())));
+    assert!(invalid(network.max_payload(&[0; 15]).map(|_| ())));
+    assert!(invalid(network.link_quality(&[0; 17]).map(|_| ())));
+    assert!(invalid(node.dial("not an address")));
+    assert!(invalid(block_on(node.listen("127.0.0.1")).map(|_| ())));
+    assert!(invalid(block_on(node.open_udp("127.0.0.1:0", "nowhere"))));
+    let sending = network.send(vec![0; 15], AmiPriority::Bulk, b"x".to_vec());
+    assert_eq!(
+        block_on(sending).err(),
+        Some(AmiSendError::InvalidDestination)
+    );
+}
+
+#[test]
+fn group_sends_are_unsupported_until_phase_3() {
+    let dir = Dir::new(0o700);
+    let node = start(&dir);
+    let network = node.network();
+    let sending = network.send_group(vec![0; 16], AmiPriority::Sync, b"x".to_vec());
+    assert_eq!(block_on(sending), Err(AmiSendError::Unsupported));
+}
+
+#[test]
+fn a_node_shut_down_refuses_sends_and_ends_its_streams() {
+    let dir = Dir::new(0o700);
+    let node = start(&dir);
+    let network = node.network();
+    let inbound = network.subscribe("kizuna.zone").unwrap();
+    let to = node.register("kizuna.zone").unwrap();
+
+    node.shutdown();
+    assert!(node.is_stopped());
+    let sending = network.send(to, AmiPriority::Control, b"x".to_vec());
+    assert_eq!(block_on(sending).err(), Some(AmiSendError::Closed));
+    assert!(block_on(inbound.recv()).is_none());
+    assert!(matches!(
+        block_on(node.listen("127.0.0.1:0")),
+        Err(AmiError::Io { .. })
+    ));
+}

@@ -8,7 +8,7 @@
 
 use std::fs;
 use std::future::Future;
-use std::net::{SocketAddr, TcpStream};
+use std::net::{SocketAddr, TcpStream, UdpSocket};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::pin::pin;
@@ -123,6 +123,25 @@ fn two_nodes_on_their_own_threads_talk_without_a_runtime_of_the_callers() {
     assert_eq!(&message.payload[..], b"hello");
 }
 
+/// A UDP port on the loopback address that was free a moment ago.
+fn free_udp_port() -> SocketAddr {
+    UdpSocket::bind(any_port()).unwrap().local_addr().unwrap()
+}
+
+#[test]
+fn two_nodes_on_their_own_threads_talk_over_udp() {
+    let (dir_a, dir_b) = (Dir::new(), Dir::new());
+    let (a, b) = (start(&dir_a), start(&dir_b));
+    let (a_addr, b_addr) = (free_udp_port(), free_udp_port());
+    block_on(a.open_udp(a_addr, b_addr)).unwrap();
+    block_on(b.open_udp(b_addr, a_addr)).unwrap();
+    let at_a = a.network().subscribe(&aspect());
+    let to_a = a.register(&aspect());
+
+    send_when_reachable(&b, &to_a, b"over udp");
+    assert_eq!(&block_on(at_a.recv()).unwrap().payload[..], b"over udp");
+}
+
 #[test]
 fn dropping_the_node_stops_its_thread_and_closes_what_it_listened_on() {
     let dir = Dir::new();
@@ -145,5 +164,6 @@ fn a_node_shut_down_refuses_to_listen_and_its_streams_end() {
     node.shutdown();
     assert!(node.is_stopped());
     assert!(block_on(node.listen(any_port(), TcpConfig::default())).is_err());
+    assert!(block_on(node.open_udp(free_udp_port(), free_udp_port())).is_err());
     assert!(block_on(inbound.recv()).is_none());
 }

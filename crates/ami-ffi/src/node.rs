@@ -1,0 +1,131 @@
+//! Running a node from Kotlin (ADR 0006): `AmiNode`, outside spec §12. The
+//! node runs on a thread of its own (`ami_runner::NodeThread`), so no Tokio
+//! type or feature reaches the bindings.
+
+use std::net::SocketAddr;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use ami_core::InboundConfig;
+use ami_iface::TcpConfig;
+use ami_runner::emission::EmissionStore;
+use ami_runner::{NodeOptions, NodeThread, keys};
+
+use crate::network::AmiNetwork;
+use crate::types::{self, AmiError};
+
+/// How a node runs. The defaults match `ami_runner::NodeOptions`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct AmiOptions {
+    /// Relay announces and forward packets for other nodes.
+    #[uniffi(default = false)]
+    pub transport: bool,
+    /// Prove each single packet handed to a stream.
+    #[uniffi(default = true)]
+    pub prove_deliveries: bool,
+    /// How long to wait for a single packet's proof, in milliseconds.
+    #[uniffi(default = 10000)]
+    pub proof_wait_ms: u64,
+}
+
+/// A running node. Dropping the last reference shuts it down.
+#[derive(uniffi::Object)]
+pub struct AmiNode(NodeThread);
+
+#[uniffi::export]
+impl AmiNode {
+    /// Starts a node with the keys and emission-time file in `data_dir`,
+    /// usually the app's private files directory. The keys are created on
+    /// first use and never leave the directory (D10).
+    ///
+    /// # Errors
+    ///
+    /// [`AmiError::DataDirectory`] if the directory or its files fail their
+    /// checks, and [`AmiError::Io`] if the node's thread can't start.
+    #[uniffi::constructor]
+    pub fn start(data_dir: &str, options: AmiOptions) -> Result<Arc<Self>, AmiError> {
+        let dir = Path::new(data_dir);
+        let directory = |reason: String| AmiError::DataDirectory { reason };
+        let keys = keys::load_or_create(dir).map_err(|e| directory(format!("keys: {e:?}")))?;
+        let store = EmissionStore::open(dir).map_err(|e| directory(format!("emission: {e:?}")))?;
+        let options = NodeOptions::default()
+            .transport(options.transport)
+            .prove_deliveries(options.prove_deliveries)
+            .proof_wait(Duration::from_millis(options.proof_wait_ms));
+        let node = NodeThread::start(keys, InboundConfig::default(), options, store).map_err(io)?;
+        Ok(Arc::new(Self(node)))
+    }
+
+    /// The section 12 API.
+    pub fn network(&self) -> Arc<AmiNetwork> {
+        Arc::new(AmiNetwork(self.0.network()))
+    }
+
+    /// The node's destination for `aspect`, which it starts accepting and
+    /// announcing: 16 bytes. Subscribe first so nothing is missed.
+    ///
+    /// # Errors
+    ///
+    /// [`AmiError::InvalidInput`] if `aspect` isn't a valid name.
+    pub fn register(&self, aspect: &str) -> Result<Vec<u8>, AmiError> {
+        let aspect = types::aspect(aspect)?;
+        Ok(self.0.register(&aspect).as_bytes().to_vec())
+    }
+
+    /// Listens for TCP connections on `addr`, such as `"0.0.0.0:4242"`, and
+    /// returns the address bound.
+    ///
+    /// # Errors
+    ///
+    /// [`AmiError::InvalidInput`] for a malformed address, and
+    /// [`AmiError::Io`] if binding fails or the node has stopped.
+    pub async fn listen(&self, addr: &str) -> Result<String, AmiError> {
+        let addr = address(addr)?;
+        let bound = self.0.listen(addr, TcpConfig::default()).await;
+        bound.map(|bound| bound.to_string()).map_err(io)
+    }
+
+    /// Dials `addr` over TCP, and dials again whenever the connection
+    /// closes.
+    ///
+    /// # Errors
+    ///
+    /// [`AmiError::InvalidInput`] for a malformed address.
+    pub fn dial(&self, addr: &str) -> Result<(), AmiError> {
+        self.0.dial(address(addr)?, TcpConfig::default());
+        Ok(())
+    }
+
+    /// Opens a UDP interface bound to `bind` that sends to `broadcast`.
+    ///
+    /// # Errors
+    ///
+    /// [`AmiError::InvalidInput`] for a malformed address, and
+    /// [`AmiError::Io`] if binding fails or the node has stopped.
+    pub async fn open_udp(&self, bind: &str, broadcast: &str) -> Result<(), AmiError> {
+        let (bind, broadcast) = (address(bind)?, address(broadcast)?);
+        self.0.open_udp(bind, broadcast).await.map_err(io)
+    }
+
+    /// Whether the node has stopped.
+    pub fn is_stopped(&self) -> bool {
+        self.0.is_stopped()
+    }
+
+    /// Stops the node: sends are refused, streams yield what they hold and
+    /// end, and every interface closes.
+    pub fn shutdown(&self) {
+        self.0.shutdown();
+    }
+}
+
+fn address(addr: &str) -> Result<SocketAddr, AmiError> {
+    addr.parse().map_err(AmiError::invalid)
+}
+
+fn io(error: std::io::Error) -> AmiError {
+    AmiError::Io {
+        reason: error.to_string(),
+    }
+}
