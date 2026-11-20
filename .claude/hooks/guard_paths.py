@@ -15,6 +15,9 @@ ALWAYS = ["spec/", "AGENTS.md", "CLAUDE.md", ".claude/", ".harness-locked"]
 AFTER_LOCK = [
     "xtask/", ".github/", "deny.toml", "clippy.toml", "rust-toolchain.toml",
     "justfile", ".cargo/", "Cargo.toml", ".gitleaks.toml", ".gitleaksignore",
+    # The Android build's approved dependencies and their checksums (ADR 0008).
+    "android/gradle/", "android/settings.gradle.kts", "android/gradle.properties",
+    "android/gradlew", "android/gradlew.bat",
 ]
 NAME = "guard_paths"
 SECRET_SUFFIXES = (".key", ".pem")
