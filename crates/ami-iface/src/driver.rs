@@ -17,7 +17,8 @@ use crate::{IfaceError, InterfaceKind};
 /// Packets each queue holds (*provisional*).
 pub const QUEUE_LEN: usize = 64;
 
-/// One interface: a TCP connection or a UDP socket.
+/// One interface: a TCP connection, a UDP socket, an RNode or a Bluetooth
+/// connection.
 #[derive(Debug)]
 pub struct Interface {
     id: InterfaceId,

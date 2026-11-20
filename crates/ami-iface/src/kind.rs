@@ -16,6 +16,9 @@ pub enum InterfaceKind {
     /// A LoRa radio through RNode firmware over a serial port (D66). Every
     /// node in range hears each packet.
     Rnode,
+    /// A Bluetooth LE connection to one phone, carrying framed packets in
+    /// GATT chunks (ADR 0007).
+    Bluetooth,
 }
 
 /// Default bitrate for the announce budget, in bits a second (*provisional*).
@@ -23,6 +26,9 @@ const DEFAULT_BITRATE_BPS: u64 = 10_000_000;
 /// An RNode's, unless configured: about LoRa's slowest usual setting, SF12
 /// at 125 kHz (*provisional*).
 const RNODE_DEFAULT_BITRATE_BPS: u64 = 300;
+/// A Bluetooth LE connection's, until phones are measured (*provisional*,
+/// ADR 0007).
+const BLUETOOTH_DEFAULT_BITRATE_BPS: u64 = 100_000;
 
 impl InterfaceKind {
     /// The largest packet the interface carries. Payload limits follow from
@@ -46,6 +52,7 @@ impl InterfaceKind {
         match self {
             Self::Tcp | Self::Udp => DEFAULT_BITRATE_BPS,
             Self::Rnode => RNODE_DEFAULT_BITRATE_BPS,
+            Self::Bluetooth => BLUETOOTH_DEFAULT_BITRATE_BPS,
         }
     }
 }
