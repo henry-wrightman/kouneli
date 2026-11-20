@@ -34,7 +34,7 @@ The human chose the second.
    - its packet size is the usual MTU, since framing spans chunks;
    - its announce-budget bitrate is 100 kbit/s (*provisional*) until item 8 measures it.
 5. **The transport is GATT, one service with two characteristics.**
-   - The service is identified by a fixed 128-bit UUID for Ami.
+   - The service is identified by a fixed 128-bit UUID for Ami: `334cd56b-0055-4765-a2d5-a2273dcf669f`. The connecting side writes to `9b6b0786-5d06-49e1-bfbf-7f33e6e4f13d`, and the serving side notifies on `9f713f9a-0456-434f-b1fd-71264681fd50` (`android/ami`'s `AmiGatt`).
    - The connecting side writes on one characteristic, without response; the serving side notifies on the other.
    - Both sides ask for an ATT MTU of 517.
    - GATT works on every Android device that does BLE. L2CAP connection-oriented channels give a plain stream and more throughput, but vendor support is uneven; they may come later behind the same boundary.
