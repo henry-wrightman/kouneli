@@ -25,7 +25,8 @@ pub struct AmiOptions {
     /// Prove each single packet handed to a stream.
     #[uniffi(default = true)]
     pub prove_deliveries: bool,
-    /// How long to wait for a single packet's proof, in milliseconds.
+    /// How long to wait for a single packet's proof once it has been sent,
+    /// in milliseconds.
     #[uniffi(default = 10000)]
     pub proof_wait_ms: u64,
 }
