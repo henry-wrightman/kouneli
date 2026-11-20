@@ -6,7 +6,7 @@ use ami_iface::{BluetoothLink, IfaceError};
 
 use crate::types::AmiError;
 
-/// A Bluetooth LE connection's link to the node. Close it when the
+/// A Bluetooth LE connection's link to the node. Disconnect it when the
 /// connection drops; the node closes it after ten minutes with no valid
 /// frame.
 #[derive(uniffi::Object)]
@@ -21,8 +21,8 @@ impl AmiBluetoothLink {
     ///
     /// [`AmiError::InvalidInput`] for a chunk over 512 bytes, and
     /// [`AmiError::Closed`] once the link has closed.
-    pub fn push(&self, chunk: &[u8]) -> Result<(), AmiError> {
-        self.0.push(chunk).map_err(|error| match error {
+    pub fn push(&self, chunk: Vec<u8>) -> Result<(), AmiError> {
+        self.0.push(&chunk).map_err(|error| match error {
             IfaceError::Closed => AmiError::Closed,
             other => AmiError::invalid(other),
         })
@@ -46,8 +46,9 @@ impl AmiBluetoothLink {
             .set_chunk_size(usize::try_from(size).unwrap_or(usize::MAX));
     }
 
-    /// Closes the link and its interface.
-    pub fn close(&self) {
+    /// Closes the link and its interface. Not `close`, which UniFFI gives
+    /// every object in Kotlin to release it.
+    pub fn disconnect(&self) {
         self.0.close();
     }
 }

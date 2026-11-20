@@ -27,7 +27,7 @@ The human chose the second.
    - **`push(bytes)`:** a chunk the peer sent, decoded at once, so Kotlin never buffers for Rust. A frame that finds the inbound queue full is dropped and counted, as on TCP. A chunk over 512 bytes is refused.
    - **`pull()`:** suspends until there is a chunk to write, of at most the chunk size Kotlin set. It returns `null` once the link is closed.
    - **`setChunkSize(n)`:** the connection's ATT MTU less 3, once negotiated.
-   - **`close()`:** from either side. Rust closes the interface; Kotlin drops the connection.
+   - **`disconnect()`:** from either side. Rust closes the interface; Kotlin drops the connection. (Not `close()`, which UniFFI's Kotlin gives every object to release it.)
 4. **One connection is one interface,** point to point, like a TCP connection (D28). The interface is a new `InterfaceKind::Bluetooth`:
    - not a shared medium (D21);
    - it may carry encryption, since no amateur rule applies (CRYPTO-1);
