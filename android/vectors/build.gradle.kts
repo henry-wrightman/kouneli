@@ -1,0 +1,43 @@
+// The API vectors (API-2) through the Kotlin UniFFI writes for `ami-ffi`,
+// against the host library (ADR 0008). `just kotlin-check` builds the
+// library, writes its Kotlin and the vectors' JSON, and passes their paths.
+
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+}
+
+fun required(name: String): String =
+    providers.gradleProperty(name).orNull
+        ?: throw GradleException("pass -P$name; `just kotlin-check` does")
+
+// Every resolved version is pinned in gradle.lockfile, and every artifact's
+// checksum in ../gradle/verification-metadata.xml (ADR 0008).
+dependencyLocking {
+    lockAllConfigurations()
+}
+
+dependencies {
+    implementation(libs.jna)
+    implementation(libs.coroutines.core)
+    testImplementation(libs.serialization.json)
+    testImplementation(platform(libs.junit.bom))
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.launcher)
+}
+
+// The generated bindings: `cargo xtask bindgen --out <ami.bindings>`.
+sourceSets.main {
+    kotlin.srcDir(providers.gradleProperty("ami.bindings").orElse("build/no-bindings"))
+}
+
+tasks.test {
+    useJUnitPlatform()
+    doFirst {
+        systemProperty("jna.library.path", required("ami.library"))
+        systemProperty("ami.vectors", required("ami.vectors"))
+    }
+    testLogging {
+        events("passed", "skipped", "failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}

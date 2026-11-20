@@ -11,3 +11,9 @@
 /.harness-locked.bak
 __pycache__/
 /mutants.out*/
+
+# The Kotlin side's Gradle state and build outputs (ADR 0008).
+/android/.gradle/
+/android/.kotlin/
+/android/build/
+/android/*/build/

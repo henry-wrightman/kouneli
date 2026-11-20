@@ -11,6 +11,7 @@ Agreed with the human on 2026-11-18, for Ami and Kizuna alike. The full suite wa
 | `just check` | Once per pull request, inside `gate` | Format, Clippy, harness checks, docs, every test of every crate, the supply chain, and Clippy on `ami-ffi` for each Android target (`android-check`) |
 | `just gate [base]` | Once per pull request, after its reviews | `check`, then mutation testing of the protocol code changed since `base` |
 | `just interop` | When the wire format or the daemon changed | The interop suite against the pinned reference (ADR 0004) |
+| `just kotlin-check` | When the bindings or the vectors change; needs a JDK 17 or later | The API vectors (API-2) through the generated Kotlin on the host JVM, with the pinned Gradle wrapper (ADR 0008) |
 | `just android [api]` | When an Android app needs the libraries; needs the Android NDK at `ANDROID_NDK_HOME` | `ami-ffi` built for each Android target, and its Kotlin, in `target/android` (ADR 0006) |
 | QA session | At milestones the human plans | Full mutation testing, the interop suite with `--test-threads 1`, and a Kizuna devnet run, then the fixes they need |
 

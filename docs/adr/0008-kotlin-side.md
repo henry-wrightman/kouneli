@@ -35,12 +35,14 @@ The host has neither a JDK nor the Android SDK today.
    | Kotlin (compiler, Gradle plugin, `kotlin-stdlib`) | 2.4.21 | Apache-2.0 | `kotlin-stdlib` | The language |
    | `kotlinx-coroutines-core` (and `-android`) | 1.11.0 | Apache-2.0 | Yes | UniFFI's suspending functions |
    | JNA (`@aar` on Android, jar on the JVM) | 5.19.1 | Apache-2.0, chosen from its LGPL-2.1-or-later or Apache-2.0 dual licence | Yes | UniFFI's calls into Rust |
-   | `kotlinx-serialization-json` and its compiler plugin | Kotlin's | Apache-2.0 | No: tests only | Reads the vectors |
-   | `kotlin-test` with JUnit Jupiter | Kotlin's; JUnit 6.1.3 | Apache-2.0; JUnit is **EPL-2.0** | No: tests only | Runs the vectors |
+   | `kotlinx-serialization-json` | 1.13.0 | Apache-2.0 | No: tests only | Reads the vectors |
+   | JUnit Jupiter and its platform launcher | 6.1.3 | **EPL-2.0** | No: tests only | Runs the vectors |
 
    **JUnit is EPL-2.0, a weak copyleft licence** that the cargo-deny policy wouldn't allow in shipped code. It runs only in tests and never ships, but the human approves that by name.
 
    The versions are the latest stable releases on 2026-11-20. Kotlin 2.5 and AGP 9.6 are still pre-release.
+
+   *When item 7 built it:* the vectors needed less than approved. JSON is read as plain `JsonElement`s, so no serialization compiler plugin; JUnit's own assertions replace `kotlin-test`; and AGP waits for the Android library (items 8 and 9). kotlinx-serialization has its own version, 1.13.0, not Kotlin's. The Kotlin Gradle plugin brings a build-time tree of its own (`kotlin-compiler-embeddable`, `kotlin-build-tools-*` at 2.4.0 and 2.4.21, gson, `kotlinx-coroutines-core-jvm` 1.8.0 among them), all listed in the verification metadata and none shipped.
 3. **The supply chain is locked like Cargo's:**
    - Repositories are Google's Maven and Maven Central only, for plugins too, with no Gradle Plugin Portal.
    - The wrapper pins its distribution's SHA-256.

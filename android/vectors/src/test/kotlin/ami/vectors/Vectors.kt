@@ -1,0 +1,160 @@
+// The section 12 conformance vectors (invariant API-2), as
+// `cargo xtask vectors-json` writes them from spec/vectors/api: read
+// strictly, so a misspelt key can't make a case skip what it meant to test.
+
+package ami.vectors
+
+import java.io.File
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import uniffi.ami_ffi.AmiPriority
+
+/** A payload's length: exact, or relative to the sender's `max_payload`. */
+sealed interface Len {
+    data class Exact(val len: Int) : Len
+    data object Max : Len
+    data object MaxPlusOne : Len
+}
+
+data class Payload(val len: Len, val byte: Int) {
+    /** The bytes to send, given the sender's `max_payload`. */
+    fun bytes(max: Int): ByteArray = ByteArray(
+        when (len) {
+            is Len.Exact -> len.len
+            Len.Max -> max
+            Len.MaxPlusOne -> max + 1
+        },
+    ) { byte.toByte() }
+}
+
+sealed interface Step {
+    data class Subscribe(val node: String, val aspect: String) : Step
+    data class Send(
+        val from: String,
+        val to: String,
+        val aspect: String,
+        val priority: AmiPriority,
+        val payload: Payload,
+        /** `null` for "ok", else the error kind. */
+        val expect: String?,
+    ) : Step
+    data object Settle : Step
+    data class ExpectInbound(
+        val node: String,
+        val aspect: String,
+        val payloads: List<Payload>,
+        val dropped: Long,
+    ) : Step
+    data class ExpectLinkQuality(val node: String, val peer: String, val present: Boolean) : Step
+}
+
+data class Case(
+    val name: String,
+    val nodes: List<String>,
+    val inboundCapacity: Int?,
+    val steps: List<Step>,
+)
+
+/** Every case in every vector file, files in name order. */
+fun cases(path: String): List<Case> {
+    val files = Json.parseToJsonElement(File(path).readText()).jsonArray
+    require(files.isNotEmpty()) { "no vectors in $path" }
+    return files.flatMap { file ->
+        val table = file.jsonObject
+        only(table, "file", "format", "spec", "invariants", "description", "case")
+        require(table.getValue("format").jsonPrimitive.int == 1) { "vector format" }
+        table.getValue("case").jsonArray.map(::case)
+    }
+}
+
+private fun only(table: JsonObject, vararg allowed: String) {
+    for (key in table.keys) {
+        require(key in allowed) { "unknown key \"$key\"" }
+    }
+}
+
+private fun JsonObject.text(name: String): String = getValue(name).jsonPrimitive.content
+
+private fun case(element: JsonElement): Case {
+    val table = element.jsonObject
+    only(table, "name", "description", "nodes", "inbound_capacity", "step")
+    val case = Case(
+        name = table.text("name"),
+        nodes = table.getValue("nodes").jsonArray.map { it.jsonPrimitive.content },
+        inboundCapacity = table["inbound_capacity"]?.jsonPrimitive?.int,
+        steps = (table["step"] as? JsonArray).orEmpty().map(::step),
+    )
+    require(case.steps.isNotEmpty()) { "${case.name} has no steps" }
+    return case
+}
+
+private fun step(element: JsonElement): Step {
+    val step = element.jsonObject
+    when (val op = step.text("op")) {
+        "subscribe" -> only(step, "op", "node", "aspect")
+        "send" -> only(step, "op", "from", "to", "aspect", "class", "payload", "expect")
+        "settle" -> only(step, "op")
+        "expect_inbound" -> only(step, "op", "node", "aspect", "payloads", "dropped")
+        "expect_link_quality" -> only(step, "op", "node", "peer", "present")
+        else -> error("unknown op $op")
+    }
+    return when (step.text("op")) {
+        "subscribe" -> Step.Subscribe(step.text("node"), step.text("aspect"))
+        "send" -> Step.Send(
+            from = step.text("from"),
+            to = step.text("to"),
+            aspect = step.text("aspect"),
+            priority = priority(step.text("class")),
+            payload = payload(step.getValue("payload")),
+            expect = when (val expect = step.getValue("expect")) {
+                is JsonPrimitive -> null.also { require(expect.content == "ok") }
+                else -> expect.jsonObject.text("error")
+            },
+        )
+        "settle" -> Step.Settle
+        "expect_inbound" -> Step.ExpectInbound(
+            node = step.text("node"),
+            aspect = step.text("aspect"),
+            payloads = step.getValue("payloads").jsonArray.map(::payload),
+            dropped = step.getValue("dropped").jsonPrimitive.long,
+        )
+        else -> Step.ExpectLinkQuality(
+            node = step.text("node"),
+            peer = step.text("peer"),
+            present = step.getValue("present").jsonPrimitive.boolean,
+        )
+    }
+}
+
+private fun payload(element: JsonElement): Payload {
+    val table = element.jsonObject
+    only(table, "len", "byte")
+    val len = table.getValue("len").jsonPrimitive
+    return Payload(
+        len = when {
+            !len.isString -> Len.Exact(len.int)
+            len.content == "max" -> Len.Max
+            len.content == "max+1" -> Len.MaxPlusOne
+            else -> error("bad len $len")
+        },
+        byte = table.getValue("byte").jsonPrimitive.int.also { require(it in 0..255) },
+    )
+}
+
+private fun priority(name: String): AmiPriority = when (name) {
+    "control" -> AmiPriority.CONTROL
+    "consensus" -> AmiPriority.CONSENSUS
+    "payment" -> AmiPriority.PAYMENT
+    "sync" -> AmiPriority.SYNC
+    "bulk" -> AmiPriority.BULK
+    else -> error("unknown class $name")
+}
