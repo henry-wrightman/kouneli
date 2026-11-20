@@ -5,6 +5,8 @@
 # build.
 
 [versions]
+# The Android Gradle plugin: builds the Android library. Build time only.
+agp = "9.5.2"
 # The compiler, its Gradle plugin and kotlin-stdlib, which ships.
 kotlin = "2.4.21"
 # UniFFI's suspending functions; ships.
@@ -27,3 +29,4 @@ junit-launcher = { module = "org.junit.platform:junit-platform-launcher" }
 
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+android-library = { id = "com.android.library", version.ref = "agp" }

@@ -30,7 +30,7 @@ use report::Report;
 
 const USAGE: &str =
     "usage: cargo xtask <command> [--root DIR] [--base REF|auto] [--require-tests] [--online]
-       cargo run -p xtask --features bindgen -- bindgen --library FILE --out DIR [--language kotlin|swift]
+       cargo run -p xtask --features bindgen -- bindgen --library FILE --out DIR [--language kotlin|swift] [--config uniffi.toml]
 
 commands:
   check-arch          crate set and dependency edges match spec §3; third-party crates stay where the decisions put them
@@ -66,6 +66,7 @@ struct Args {
     library: Option<PathBuf>,
     out: Option<PathBuf>,
     language: Option<String>,
+    config: Option<PathBuf>,
 }
 
 fn main() -> ExitCode {
@@ -90,7 +91,7 @@ fn run() -> Result<bool, String> {
         let library = args.library.ok_or("bindgen needs --library")?;
         let out = args.out.ok_or("bindgen needs --out")?;
         let language = args.language.as_deref().unwrap_or("kotlin");
-        return bindgen::run(&library, &out, language).map(|()| true);
+        return bindgen::run(&library, &out, language, args.config.as_deref()).map(|()| true);
     }
     let root = match args.root {
         Some(root) => root,
@@ -150,6 +151,7 @@ fn parse_args(mut raw: impl Iterator<Item = String>) -> Result<Args, String> {
             "--library" => args.library = Some(PathBuf::from(value(&mut raw, "--library")?)),
             "--out" => args.out = Some(PathBuf::from(value(&mut raw, "--out")?)),
             "--language" => args.language = Some(value(&mut raw, "--language")?),
+            "--config" => args.config = Some(PathBuf::from(value(&mut raw, "--config")?)),
             "-h" | "--help" => return Err(USAGE.to_owned()),
             _ if args.command.is_empty() && !arg.starts_with('-') => args.command = arg,
             _ => return Err(format!("unexpected argument `{arg}`\n\n{USAGE}")),

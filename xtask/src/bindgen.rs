@@ -5,22 +5,34 @@
 
 use std::path::Path;
 
-/// Writes the bindings for every UniFFI component in `library` into `out`.
+/// Writes the bindings for every UniFFI component in `library` into `out`,
+/// with the settings in `config`, a `uniffi.toml`, if given.
 #[cfg(feature = "bindgen")]
-pub fn run(library: &Path, out: &Path, language: &str) -> Result<(), String> {
+pub fn run(
+    library: &Path,
+    out: &Path,
+    language: &str,
+    config: Option<&Path>,
+) -> Result<(), String> {
     use uniffi_bindgen::bindings::{GenerateOptions, generate};
 
     let options = GenerateOptions {
         languages: vec![target(language)?],
         source: utf8(library)?,
         out_dir: utf8(out)?,
+        config_override: config.map(utf8).transpose()?,
         ..GenerateOptions::default()
     };
     generate(options).map_err(|e| format!("bindgen: {e:#}"))
 }
 
 #[cfg(not(feature = "bindgen"))]
-pub fn run(_library: &Path, _out: &Path, language: &str) -> Result<(), String> {
+pub fn run(
+    _library: &Path,
+    _out: &Path,
+    language: &str,
+    _config: Option<&Path>,
+) -> Result<(), String> {
     target(language)?;
     Err(
         "bindgen: build xtask with the generator: cargo run -p xtask --features bindgen -- bindgen ..."
