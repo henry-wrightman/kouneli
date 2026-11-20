@@ -14,7 +14,7 @@ mod common;
 use ami_core::Inbound;
 use ami_node::Engine;
 use ami_route::Millis;
-use ami_types::{Destination, Priority, SendError};
+use ami_types::{Destination, InterfaceId, Priority, SendError};
 use ami_wire::{NameHash, Packet, PacketType, RANDOM_HASH_LEN, sign_announce};
 use common::{LINK, NOW, aspect, engine, pump};
 
@@ -201,4 +201,27 @@ fn a_proof_for_a_plain_interface_costs_no_signature_check() {
     // Checked, it would fail and lower ON's score; it wasn't checked.
     assert_eq!(line[1].interface_score(chain::ON, chain::LATER), score);
     assert_eq!(line[1].encrypted_refused(), 1);
+}
+
+#[test]
+fn a_path_heard_on_a_plain_interface_moves_when_the_announce_arrives_on_another() {
+    let plain = InterfaceId::new(2);
+    let (mut a, _) = engine(1);
+    let (mut b, b_inboxes) = engine(10);
+    assert!(a.open_interface(plain, 10_000_000, false, NOW));
+    assert!(a.set_encryption_allowed(plain, false));
+    let to = b.register(&aspect(), NOW);
+    let _stream = b_inboxes.stream(to, &aspect());
+    let (_, announce) = b.next_frame(NOW).unwrap();
+    a.receive(plain, &announce, NOW);
+    assert_eq!(
+        a.send(&to, Priority::Payment, b"m", NOW).err(),
+        Some(SendError::NotPermitted)
+    );
+    a.receive(LINK, &announce, NOW);
+    assert!(a.send(&to, Priority::Payment, b"m", NOW).is_ok());
+    let frames: Vec<InterfaceId> = std::iter::from_fn(|| a.next_frame(NOW))
+        .map(|(on, _)| on)
+        .collect();
+    assert!(frames.contains(&LINK) && !frames.is_empty());
 }

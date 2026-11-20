@@ -23,6 +23,8 @@ impl Engine {
         let open = self.interfaces.contains(&interface);
         if open {
             self.outbound.set_encryption_allowed(interface, allowed);
+            // Paths there rank below paths on interfaces that allow it (D74).
+            self.router.set_encryption_allowed(interface, allowed);
         }
         open
     }

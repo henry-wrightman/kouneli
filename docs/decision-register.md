@@ -1126,7 +1126,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Find another way.** The path table keeps one path per destination and knows nothing of marks, so a destination whose path runs through a marked interface is refused, even if another interface could reach it. Hop counts are unsigned, so anyone on the amateur channel can relay an announce with fewer hops and pull a destination's path there; sends to it are then refused as not permitted until a better path replaces it. Before D65 such sends were lost at the gate instead.
   - **Refuse to receive.** Encrypted packets arriving on a marked interface are opened and delivered as usual; spec §7 forbids sending them, and nothing is sent back.
   - **Mark interfaces from configuration.** No driver opens an amateur interface yet; the RNode driver will mark one from its region (`RadioRules::encryption`).
-- **Revisit when:** the RNode driver arrives, or paths can be chosen among interfaces, which would let the node's own traffic avoid marked ones.
+- **Revisit when:** the RNode driver arrives, or paths can be chosen among interfaces, which would let the node's own traffic avoid marked ones. *Paths now prefer interfaces that allow encryption (D74), which closes "find another way" when an announce arrives on one, and stops a path being pulled onto a marked interface.*
 
 ### D66. The RNode driver, radio still off
 
@@ -1237,6 +1237,20 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Switching off keeps what the node knows.** Paths, and the copies kept to answer path requests with (D45), stay and expire as usual. Interfaces keep their announce budgets, so switching back on grants no fresh burst.
 - **What it doesn't do:** read the battery, or relay less rather than not at all.
 - **Revisit when:** phones show that a charger flickering on and off costs too much, which would call for a delay before switching off.
+
+### D74. Paths prefer interfaces that allow encryption
+
+- **Why:** D65 left two gaps. The path table keeps one path per destination and knew nothing of interfaces that refuse encryption, so a destination whose path ran through one was refused (`NotPermitted`) even if another interface could reach it. And hop counts are unsigned, so anyone on an amateur channel could relay an announce with fewer hops and pull a destination's path there.
+- **Choice:**
+  - **Still one path per destination, ranked by interface before hops.** The router knows which interfaces refuse encryption (`Router::set_encryption_allowed`, called by `Engine::set_encryption_allowed`). An announce on such an interface ranks below the current path on one that allows encryption, and above it the other way round. Otherwise the rules are as before.
+  - **A refusing interface never takes a live path from one that allows encryption.** A copy of the current announce there is a duplicate, whatever its hops, and a later announce is kept, not used, until the better path expires.
+  - **A path on a refusing interface moves off it.** A copy of the current announce on an interface that allows encryption moves it, as a shorter copy does (D21): the expiry stays, nothing is rebroadcast, and no rate is charged. A later announce there replaces it, whatever its hops.
+  - **ROUTE-2 holds.** An announce made no later than the current path's still never replaces it, on any interface.
+  - **Marks are bounded and forgotten.** At most the interface limit are kept, and closing an interface forgets its mark.
+- **What it doesn't do:**
+  - **Keep a second path.** A destination heard only on refusing interfaces stays there until an announce arrives elsewhere; destinations announce again, and a path request brings one sooner.
+  - **Rank anything else,** such as bitrate or the interface's score.
+- **Revisit when:** a destination needs paths on several interfaces at once, such as for failover, or the RNode driver marks real interfaces.
 
 ## Deferred past the MVP
 
