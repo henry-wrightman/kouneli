@@ -180,6 +180,9 @@ tests = [
     "ami-node::class_shares::prio_2_every_busy_class_gets_its_share_of_an_interface",
     "ami-node::class_shares::prio_2_a_class_with_nothing_waiting_leaves_its_share_to_the_others",
     "ami-node::class_shares::prio_2_control_is_always_sent_first",
+    "ami-sim::class_shares::prio_2_every_class_moves_under_sustained_load",
+    "ami-sim::class_shares::prio_2_the_shares_hold_over_links",
+    "ami-sim::class_shares::prio_2_control_goes_first_under_sustained_load",
 ]
 
 [[invariant]]
