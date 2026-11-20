@@ -11,11 +11,13 @@ mod common;
 use ami_core::Inbound;
 use ami_node::Engine;
 use ami_route::{AdmissionConfig, Millis, Rate, RouterConfig};
-use ami_types::{Delivery, Destination, Priority};
+use ami_types::{Delivery, Destination, InterfaceId, Priority};
 use ami_wire::{DestinationType, Packet, PacketType};
-use common::{LINK, NOW, aspect, engine, engine_with, pump};
+use common::{LINK, NOW, aspect, engine, engine_with, keys, pump};
 
 const FORGED: usize = 50;
+/// An interface the links in these tests don't use.
+const OTHER: InterfaceId = InterfaceId::new(2);
 
 /// The proofs' budget at 20 checks a second on the interface, 40 at once.
 fn small_budget() -> RouterConfig {
@@ -33,9 +35,30 @@ fn small_budget() -> RouterConfig {
     }
 }
 
+/// The own links' node budget at 20 checks a second, 40 at once.
+fn small_node_budget() -> RouterConfig {
+    let admission = AdmissionConfig {
+        verify_own_links_node: Rate {
+            count: 20,
+            per: Millis(1_000),
+            burst: 40,
+        },
+        ..AdmissionConfig::default()
+    };
+    RouterConfig {
+        admission,
+        ..RouterConfig::default()
+    }
+}
+
 /// A with a small proofs' budget, and B, whose destination A has heard.
 fn pair() -> (Engine, Engine, Destination, Inbound) {
-    let (mut a, _) = engine_with(1, small_budget());
+    pair_with(small_budget())
+}
+
+/// A with `config`, and B, whose destination A has heard.
+fn pair_with(config: RouterConfig) -> (Engine, Engine, Destination, Inbound) {
+    let (mut a, _) = engine_with(1, config);
     let (mut b, b_inboxes) = engine(10);
     let to = b.register(&aspect(), NOW);
     let stream = b_inboxes.stream(to, &aspect());
@@ -199,4 +222,57 @@ fn other_proofs_spending_their_budget_leave_own_links_theirs() {
     );
     a.receive(LINK, link, NOW);
     assert!(a.next_frame(NOW).is_some(), "the link still opens");
+}
+
+#[test]
+fn a_link_proof_counts_only_on_its_links_interface() {
+    let (mut a, mut b, to, _stream) = pair_with(small_node_budget());
+    a.send(&to, Priority::Bulk, b"open", NOW).unwrap();
+    pump(&mut a, &mut b);
+    let proof = link_proof(&mut b);
+    assert!(a.open_interface(OTHER, 10_000_000, false, NOW));
+    let forged = forge(&proof, false);
+    for _ in 0..FORGED {
+        a.receive(OTHER, &forged, NOW);
+    }
+    a.receive(OTHER, &proof, NOW);
+    let peer = keys(10).public().hash();
+    assert!(
+        a.link_quality(&peer).is_none(),
+        "not on the link's interface"
+    );
+    a.receive(LINK, &proof, NOW);
+    assert!(
+        a.link_quality(&peer).is_some(),
+        "the budget was left for it"
+    );
+}
+
+#[test]
+fn acknowledgements_count_only_on_their_links_interface() {
+    let (mut a, mut b, to, _stream) = pair_with(small_node_budget());
+    a.send(&to, Priority::Bulk, b"open", NOW).unwrap();
+    pump(&mut a, &mut b);
+    pump(&mut b, &mut a);
+    pump(&mut a, &mut b);
+    let receipt = a.send(&to, Priority::Payment, b"m", NOW).unwrap();
+    pump(&mut a, &mut b);
+    let ack = link_proof(&mut b);
+    assert!(a.open_interface(OTHER, 10_000_000, false, NOW));
+    let forged = forge(&ack, true);
+    for _ in 0..FORGED {
+        a.receive(OTHER, &forged, NOW);
+    }
+    a.receive(OTHER, &ack, NOW);
+    assert_eq!(
+        receipt.delivery(),
+        Delivery::Pending,
+        "not on the link's interface"
+    );
+    a.receive(LINK, &ack, NOW);
+    assert_eq!(
+        receipt.delivery(),
+        Delivery::Delivered,
+        "the budget was left for it"
+    );
 }
