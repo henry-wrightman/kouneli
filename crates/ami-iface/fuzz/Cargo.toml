@@ -36,3 +36,10 @@ path = "fuzz_targets/rnode.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "bluetooth"
+path = "fuzz_targets/bluetooth.rs"
+test = false
+doc = false
+bench = false

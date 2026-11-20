@@ -23,8 +23,8 @@ The human chose the second.
 
    It moves opaque bytes and parses nothing.
 2. **Rust owns everything about the bytes.** Each BLE connection is a stream of bytes. Rust frames packets on it with the HDLC framing TCP uses (D27), and decodes with the same strict, bounded, fuzzed decoder. Parsing untrusted input stays in Rust, where §15's fuzzing covers it.
-3. **The boundary is a pull API on `ami-ffi`, with no callbacks** (ADR 0006 rule 7). `AmiNode.openBluetooth()` returns a `BluetoothLink` object for one connection:
-   - **`push(bytes)`:** a chunk the peer sent. It is refused and counted when the inbound queue is full, so Kotlin never buffers for Rust.
+3. **The boundary is a pull API on `ami-ffi`, with no callbacks** (ADR 0006 rule 7). `AmiNode.openBluetooth()` returns an `AmiBluetoothLink` object for one connection:
+   - **`push(bytes)`:** a chunk the peer sent, decoded at once, so Kotlin never buffers for Rust. A frame that finds the inbound queue full is dropped and counted, as on TCP. A chunk over 512 bytes is refused.
    - **`pull()`:** suspends until there is a chunk to write, of at most the chunk size Kotlin set. It returns `null` once the link is closed.
    - **`setChunkSize(n)`:** the connection's ATT MTU less 3, once negotiated.
    - **`close()`:** from either side. Rust closes the interface; Kotlin drops the connection.

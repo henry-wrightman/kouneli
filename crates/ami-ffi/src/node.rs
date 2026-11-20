@@ -12,6 +12,7 @@ use ami_iface::TcpConfig;
 use ami_runner::emission::EmissionStore;
 use ami_runner::{NodeOptions, NodeThread, keys};
 
+use crate::bluetooth::AmiBluetoothLink;
 use crate::network::AmiNetwork;
 use crate::types::{self, AmiError};
 
@@ -106,6 +107,17 @@ impl AmiNode {
     pub async fn open_udp(&self, bind: &str, broadcast: &str) -> Result<(), AmiError> {
         let (bind, broadcast) = (address(bind)?, address(broadcast)?);
         self.0.open_udp(bind, broadcast).await.map_err(io)
+    }
+
+    /// A link for one new Bluetooth LE connection, which Kotlin feeds with
+    /// what the peer sends and drains for what to write (ADR 0007).
+    ///
+    /// # Errors
+    ///
+    /// [`AmiError::Io`] once the node has stopped or eight links are open.
+    pub fn open_bluetooth(&self) -> Result<Arc<AmiBluetoothLink>, AmiError> {
+        let link = self.0.open_bluetooth().map_err(io)?;
+        Ok(Arc::new(AmiBluetoothLink(link)))
     }
 
     /// Whether the node has stopped.
