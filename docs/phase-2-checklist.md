@@ -2,14 +2,14 @@
 
 Goal (spec §16): Ami on Android, behind the same public API (spec §12); Bluetooth; priority classes that keep lower classes moving under load (§11). Android is a client, and a relay while charging (§14).
 
-**Gate:** the Phase 1 interop suite passes on Android and over Bluetooth (COMPAT-1), the PRIO-1 tests pass, and every invariant names a passing test (`--require-tests` on).
+**Gate:** the Phase 1 interop suite passes on Android over TCP and UDP (COMPAT-1), Ami to Ami over Bluetooth LE phone to phone (D71), the PRIO-1 and PRIO-2 tests pass, and every invariant names a passing test (`--require-tests` on).
 
 **Order:** the decisions first (items 1–5), because the bindings, Bluetooth and the Android keystore each need a dependency or a spec change only the human can make. Then the work items, which can run in parallel once their decision lands: priority classes (item 6) needs none.
 
 ## Decisions first (human, with an agent's proposal)
 
-1. [ ] **What "over Bluetooth" means for the gate.** Spec §7 lists Bluetooth LE phone to phone for Phase 2, and the decision register deferred RNode over Bluetooth to Phase 2 with Android. The gate runs the *interop* suite over Bluetooth, which needs the reference to speak the same Bluetooth transport. RNode over Bluetooth is a radio, and D69 moved the radio to before Phase 3. Proposal: the gate's Bluetooth is phone to phone between Ami nodes, tested Ami to Ami, with interop against the reference staying on TCP and UDP from the phone; a spec §16 wording change makes that explicit.
-2. [ ] **How Android reaches the node: an ADR.** `ami-ffi` exists but is empty and depends only on `ami-core`. Running a node on a phone needs `ami-runner` (Tokio, ADR 0003) behind the bindings, which is a spec §3 change to `ami-ffi`'s dependencies (D11 noted it). Questions for the ADR:
+1. [x] **What "over Bluetooth" means for the gate.** *Decided (D71): the proposal below, with the human's §16 patch.* Spec §7 lists Bluetooth LE phone to phone for Phase 2, and the decision register deferred RNode over Bluetooth to Phase 2 with Android. The gate runs the *interop* suite over Bluetooth, which needs the reference to speak the same Bluetooth transport. RNode over Bluetooth is a radio, and D69 moved the radio to before Phase 3. Proposal: the gate's Bluetooth is phone to phone between Ami nodes, tested Ami to Ami, with interop against the reference staying on TCP and UDP from the phone; a spec §16 wording change makes that explicit.
+2. [x] **How Android reaches the node: an ADR.** *Decided: UniFFI for Kotlin, over `ami-runner` (ADR 0006, proposed until the human's §3 patch and the UniFFI approvals land).* `ami-ffi` exists but is empty and depends only on `ami-core`. Running a node on a phone needs `ami-runner` (Tokio, ADR 0003) behind the bindings, which is a spec §3 change to `ami-ffi`'s dependencies (D11 noted it). Questions for the ADR:
    - UniFFI for Kotlin (Swift waits for iOS in Phase 4; WASM for the browser in Phase 3);
    - what crosses the boundary: the §12 `Network` API as it is, with `Inbound` and `SendReceipt` as async objects, or a narrower callback API;
    - where the Tokio runtime lives and who drives it;
