@@ -1,0 +1,131 @@
+//! A node on a thread of its own (ADR 0006), for callers with no Tokio
+//! runtime, such as the Android bindings. The thread runs a current-thread
+//! runtime with the node's driver and its listening and dialling tasks until
+//! the node stops. The section 12 API needs no runtime (ADR 0003 rule 5), so
+//! the caller polls it on its own executor.
+
+use std::io;
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::thread::{self, JoinHandle};
+
+use ami_core::{Aspect, Destination, InboundConfig};
+use ami_iface::TcpConfig;
+use ami_node::IdentityKeys;
+use tokio::runtime::{Builder, Handle};
+
+use crate::emission::EmissionStore;
+use crate::{NetworkHandle, Node, NodeOptions, NodeWatch};
+
+/// The node's thread's name, as debuggers and crash reports show it.
+const THREAD_NAME: &str = "ami-node";
+
+/// A running node on a thread of its own. Dropping it shuts the node down
+/// and waits for the thread to end, which closes every interface.
+#[derive(Debug)]
+pub struct NodeThread {
+    node: Arc<Node>,
+    runtime: Handle,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl NodeThread {
+    /// Starts a node as [`Node::start_with`] does, on a new thread that
+    /// runs until the node stops.
+    ///
+    /// # Errors
+    ///
+    /// If the runtime or the thread can't be made, or with
+    /// [`io::ErrorKind::InvalidInput`] if the routing settings are out of
+    /// range.
+    pub fn start(
+        keys: IdentityKeys,
+        inbound: InboundConfig,
+        options: NodeOptions,
+        store: EmissionStore,
+    ) -> io::Result<Self> {
+        let runtime = Builder::new_current_thread().enable_all().build()?;
+        let node = {
+            let _entered = runtime.enter();
+            Node::start_with(keys, inbound, options, store)
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, format!("{e:?}")))?
+        };
+        let node = Arc::new(node);
+        let handle = runtime.handle().clone();
+        let shared = node.parts().0;
+        let thread = thread::Builder::new()
+            .name(THREAD_NAME.to_owned())
+            .spawn(move || {
+                runtime.block_on(shared.unless_stopped(std::future::pending::<()>()));
+            })?;
+        Ok(Self {
+            node,
+            runtime: handle,
+            thread: Some(thread),
+        })
+    }
+
+    /// The section 12 API.
+    #[must_use]
+    pub fn network(&self) -> NetworkHandle {
+        self.node.network()
+    }
+
+    /// The node's destination for `aspect`, as [`Node::register`].
+    pub fn register(&self, aspect: &Aspect) -> Destination {
+        self.node.register(aspect)
+    }
+
+    /// Listens on `addr`, as [`Node::listen`], on the node's thread.
+    ///
+    /// # Errors
+    ///
+    /// Whatever binding returns, or [`io::ErrorKind::NotConnected`] once the
+    /// node has stopped.
+    pub async fn listen(&self, addr: SocketAddr, config: TcpConfig) -> io::Result<SocketAddr> {
+        let node = Arc::clone(&self.node);
+        let listening = self
+            .runtime
+            .spawn(async move { node.listen(addr, config).await });
+        listening
+            .await
+            .unwrap_or_else(|_| Err(io::ErrorKind::NotConnected.into()))
+    }
+
+    /// Dials `addr` and keeps dialling, as [`Node::dial`], on the node's
+    /// thread.
+    pub fn dial(&self, addr: SocketAddr, config: TcpConfig) {
+        let _entered = self.runtime.enter();
+        self.node.dial(addr, config);
+    }
+
+    /// Whether the node has stopped.
+    #[must_use]
+    pub fn is_stopped(&self) -> bool {
+        self.node.is_stopped()
+    }
+
+    /// Stops the node, as [`Node::shutdown`]; its thread then ends.
+    pub fn shutdown(&self) {
+        self.node.shutdown();
+    }
+
+    /// A view of the node that doesn't keep it running.
+    #[must_use]
+    pub fn watch(&self) -> NodeWatch {
+        self.node.watch()
+    }
+}
+
+impl Drop for NodeThread {
+    fn drop(&mut self) {
+        self.node.shutdown();
+        let Some(thread) = self.thread.take() else {
+            return;
+        };
+        // Joining from the node's own thread would wait forever.
+        if thread.thread().id() != thread::current().id() {
+            let _ = thread.join();
+        }
+    }
+}

@@ -1,0 +1,149 @@
+//! A node on a thread of its own (ADR 0006): started, driven and stopped
+//! from a caller with no Tokio runtime, the way the Android bindings use it.
+//! The futures here are polled by a few lines of executor below, as a
+//! foreign one such as Kotlin's coroutines would poll them (ADR 0003 rule 5).
+
+// Marks this file as test code, so Clippy lets it unwrap and index.
+#![cfg(test)]
+
+use std::fs;
+use std::future::Future;
+use std::net::{SocketAddr, TcpStream};
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::pin::pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::task::{Context, Poll, Wake, Waker};
+use std::thread::{self, Thread};
+use std::time::{Duration, Instant};
+
+use ami_core::{Aspect, Delivery, Destination, InboundConfig, Network, Priority, SendError};
+use ami_iface::TcpConfig;
+use ami_node::IdentityKeys;
+use ami_runner::emission::EmissionStore;
+use ami_runner::{NodeOptions, NodeThread};
+use bytes::Bytes;
+
+/// Wakes the thread polling a future.
+struct Unpark(Thread);
+
+impl Wake for Unpark {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+}
+
+/// Polls `future` on this thread until it's ready, parking in between.
+fn block_on<F: Future>(future: F) -> F::Output {
+    let waker = Waker::from(Arc::new(Unpark(thread::current())));
+    let mut cx = Context::from_waker(&waker);
+    let mut future = pin!(future);
+    loop {
+        if let Poll::Ready(output) = future.as_mut().poll(&mut cx) {
+            return output;
+        }
+        thread::park_timeout(Duration::from_millis(50));
+    }
+}
+
+/// A fresh directory with mode 0700, removed when dropped.
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new() -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let name = format!(
+            "ami-thread-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        );
+        let path = std::env::temp_dir().join(name);
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir(&path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn start(dir: &Dir) -> NodeThread {
+    let store = EmissionStore::open(&dir.0).unwrap();
+    let keys = IdentityKeys::generate().unwrap();
+    NodeThread::start(
+        keys,
+        InboundConfig::default(),
+        NodeOptions::default(),
+        store,
+    )
+    .unwrap()
+}
+
+fn aspect() -> Aspect {
+    Aspect::new("kizuna.zone").unwrap()
+}
+
+fn any_port() -> SocketAddr {
+    "127.0.0.1:0".parse().unwrap()
+}
+
+/// Sends `payload` once `to` has a path, for at most ten seconds.
+fn send_when_reachable(from: &NodeThread, to: &Destination, payload: &'static [u8]) -> Delivery {
+    let network = from.network();
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(10) {
+        let sending = network.send(to, Priority::Consensus, Bytes::from_static(payload));
+        match block_on(sending) {
+            Err(SendError::NoPath) => thread::sleep(Duration::from_millis(10)),
+            result => return block_on(result.unwrap().delivered()),
+        }
+    }
+    panic!("no path within ten seconds");
+}
+
+#[test]
+fn two_nodes_on_their_own_threads_talk_without_a_runtime_of_the_callers() {
+    let (dir_a, dir_b) = (Dir::new(), Dir::new());
+    let (a, b) = (start(&dir_a), start(&dir_b));
+    let at_a = a.network().subscribe(&aspect());
+    let to_a = a.register(&aspect());
+    let addr = block_on(a.listen(any_port(), TcpConfig::default())).unwrap();
+    b.dial(addr, TcpConfig::default());
+
+    assert_eq!(
+        send_when_reachable(&b, &to_a, b"hello"),
+        Delivery::Delivered
+    );
+    let message = block_on(at_a.recv()).unwrap();
+    assert_eq!(&message.payload[..], b"hello");
+}
+
+#[test]
+fn dropping_the_node_stops_its_thread_and_closes_what_it_listened_on() {
+    let dir = Dir::new();
+    let node = start(&dir);
+    let addr = block_on(node.listen(any_port(), TcpConfig::default())).unwrap();
+    assert!(TcpStream::connect_timeout(&addr, Duration::from_secs(1)).is_ok());
+    let watch = node.watch();
+
+    drop(node);
+    assert!(watch.is_stopped());
+    assert!(TcpStream::connect_timeout(&addr, Duration::from_secs(1)).is_err());
+}
+
+#[test]
+fn a_node_shut_down_refuses_to_listen_and_its_streams_end() {
+    let dir = Dir::new();
+    let node = start(&dir);
+    let inbound = node.network().subscribe(&aspect());
+
+    node.shutdown();
+    assert!(node.is_stopped());
+    assert!(block_on(node.listen(any_port(), TcpConfig::default())).is_err());
+    assert!(block_on(inbound.recv()).is_none());
+}
