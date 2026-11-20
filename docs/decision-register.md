@@ -1212,8 +1212,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 | --- | --- | --- |
 | The radio on, real-radio measurements | Before Phase 3's field test | Moved from the Phase 1 gate by D69; the RNode driver is built with the radio off |
 | Two relay behaviours still to observe (ADR 0004) | When relay behaviour matters to interop | Moved from Phase 1 item 5 by D69 |
-| RNode over Bluetooth | Phase 2 | Arrives with Android |
-| Reserved capacity per class (§11) | Phase 2 | See D9 |
+| RNode over Bluetooth | Before Phase 3's field test | A radio, so it moved with the radio by D69; needs Android's Bluetooth (Phase 2) first |
 | `ami-ffi` (UniFFI, WASM) | Phase 2 | |
 | Keys encrypted at rest, OS keystores | Phase 2 | See D10 |
 | Group delivery, store-and-forward | Phase 3 | Spec §16; see D6 |
