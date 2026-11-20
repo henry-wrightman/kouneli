@@ -22,3 +22,7 @@ rootProject.name = "ami-android"
 
 // The API vectors (API-2) through the generated Kotlin, on the host JVM.
 include(":vectors")
+
+// The Android library: the bindings, the Bluetooth LE transport (ADR 0007)
+// and the data directory helper (ADR 0009).
+include(":ami")

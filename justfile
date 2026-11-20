@@ -130,12 +130,34 @@ kotlin-check:
     out="$PWD/target/kotlin"
     cargo build -p ami-ffi --locked
     rm -rf "$out/bindings"
-    cargo run -p xtask --features bindgen --locked -- bindgen \
+    cargo run -p xtask --features bindgen --locked -- bindgen --config crates/ami-ffi/bindgen.toml \
         --library "target/debug/libami_ffi.$ext" --out "$out/bindings"
     cargo xtask vectors-json --out "$out/vectors.json"
     cd android
     JAVA_HOME="$java_home" ./gradlew --console=plain :vectors:test \
         -Pami.bindings="$out/bindings" -Pami.library="$out/../debug" -Pami.vectors="$out/vectors.json"
+
+# The Android library, android/ami (ADR 0007, 0009): the Kotlin UniFFI writes
+# for `ami-ffi`, the Bluetooth LE transport and the start helper. Runs its
+# unit tests and lint, and builds the AAR into android/ami/build/outputs/aar,
+# with target/android/jniLibs inside when `just android` has built them.
+# Needs a JDK 17 or later and the Android SDK at ANDROID_HOME; no device.
+android-library:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    java_home="${JAVA_HOME:-$(/usr/libexec/java_home 2>/dev/null || true)}"
+    [ -n "$java_home" ] || { echo "android-library: set JAVA_HOME to a JDK 17 or later" >&2; exit 1; }
+    [ -n "${ANDROID_HOME:-}" ] || { echo "android-library: set ANDROID_HOME to the Android SDK" >&2; exit 1; }
+    case "$(uname -s)" in Darwin) ext=dylib ;; *) ext=so ;; esac
+    out="$PWD/target/kotlin"
+    cargo build -p ami-ffi --locked
+    rm -rf "$out/bindings"
+    cargo run -p xtask --features bindgen --locked -- bindgen --config crates/ami-ffi/bindgen.toml \
+        --library "target/debug/libami_ffi.$ext" --out "$out/bindings"
+    jni="$PWD/target/android/jniLibs"
+    cd android
+    JAVA_HOME="$java_home" ./gradlew --console=plain :ami:testDebugUnitTest :ami:lintRelease :ami:assembleRelease \
+        -Pami.bindings="$out/bindings" -Pami.jniLibs="$jni"
 
 # Clippy on `ami-ffi` and everything under it for each Android target, so
 # code that only Android compiles is linted too (ADR 0006). Needs only the
@@ -183,6 +205,6 @@ android api="24":
         mkdir -p "$out/jniLibs/$abi"
         cp "target/$target/release/libami_ffi.so" "$out/jniLibs/$abi/"
     done
-    cargo run -p xtask --features bindgen --locked -- bindgen \
+    cargo run -p xtask --features bindgen --locked -- bindgen --config crates/ami-ffi/bindgen.toml \
         --library target/aarch64-linux-android/release/libami_ffi.so --out "$out/kotlin"
     echo "android: libraries in $out/jniLibs, Kotlin in $out/kotlin"

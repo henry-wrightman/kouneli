@@ -30,7 +30,7 @@ There are three ways to hold the keys:
 
 ## Consequences
 
-- **Item 9 needs no change in Rust.** The Kotlin helper and its documentation come with ADR 0008's library.
+- **Item 9 needs no change in Rust.** The Kotlin helper is `AmiNode.start(context, options)` in `android/ami` (`DataDirectory.kt`), which makes `noBackupFilesDir/ami` with mode 0700.
 - **A phone's identity is lost with the app's data:** uninstalling, clearing storage, or a factory reset. Kizuna's accounts must not depend on a phone's Ami identity surviving that, which is already true of a laptop's.
 - **The strength is Android's:** the lock screen credential and the device's KeyMint. A device with no lock screen keeps the files encrypted at rest under keys anyone holding the phone can unlock.
 

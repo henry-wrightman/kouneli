@@ -43,6 +43,8 @@ The host has neither a JDK nor the Android SDK today.
    The versions are the latest stable releases on 2026-11-20. Kotlin 2.5 and AGP 9.6 are still pre-release.
 
    *When item 7 built it:* the vectors needed less than approved. JSON is read as plain `JsonElement`s, so no serialization compiler plugin; JUnit's own assertions replace `kotlin-test`; and AGP waits for the Android library (items 8 and 9). kotlinx-serialization has its own version, 1.13.0, not Kotlin's. The Kotlin Gradle plugin brings a build-time tree of its own (`kotlin-compiler-embeddable`, `kotlin-build-tools-*` at 2.4.0 and 2.4.21, gson, `kotlinx-coroutines-core-jvm` 1.8.0 among them), all listed in the verification metadata and none shipped.
+
+   *When items 8 and 9 built the Android library:* AGP 9.5.2 joined the catalog, with its build-time tree and Android lint's: 160 more components in the verification metadata, none shipped. `gradle.properties` stops AGP downloading SDK packages, which it otherwise does unasked (it installed Platform-Tools once before that). UniFFI's Kotlin uses JNA's cleaner on every platform (`crates/ami-ffi/bindgen.toml`), since its default, `java.lang.ref.Cleaner`, needs API 33, and its Android cleaner would need `androidx.annotation`. `just android-library` runs the library's unit tests and lint, and builds the AAR.
 3. **The supply chain is locked like Cargo's:**
    - Repositories are Google's Maven and Maven Central only, for plugins too, with no Gradle Plugin Portal.
    - The wrapper pins its distribution's SHA-256.
