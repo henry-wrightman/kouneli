@@ -19,6 +19,7 @@ use std::thread::{self, Thread};
 use std::time::{Duration, Instant};
 
 use ami_core::{Aspect, Delivery, Destination, InboundConfig, Network, Priority, SendError};
+use ami_iface::BluetoothLink;
 use ami_iface::TcpConfig;
 use ami_node::IdentityKeys;
 use ami_runner::emission::EmissionStore;
@@ -142,6 +143,40 @@ fn two_nodes_on_their_own_threads_talk_over_udp() {
     assert_eq!(&block_on(at_a.recv()).unwrap().payload[..], b"over udp");
 }
 
+/// Moves `from`'s chunks into `to` on a thread of its own, as Kotlin does
+/// over GATT, until either link closes.
+fn pump(from: &Arc<BluetoothLink>, to: &Arc<BluetoothLink>) {
+    let (from, to) = (Arc::clone(from), Arc::clone(to));
+    thread::spawn(move || {
+        while let Some(chunk) = block_on(from.pull()) {
+            if to.push(&chunk).is_err() {
+                return;
+            }
+        }
+    });
+}
+
+#[test]
+fn two_nodes_on_their_own_threads_talk_over_bluetooth_links() {
+    let (dir_a, dir_b) = (Dir::new(), Dir::new());
+    let (a, b) = (start(&dir_a), start(&dir_b));
+    let (on_a, on_b) = (
+        Arc::new(a.open_bluetooth().unwrap()),
+        Arc::new(b.open_bluetooth().unwrap()),
+    );
+    on_b.set_chunk_size(185);
+    pump(&on_a, &on_b);
+    pump(&on_b, &on_a);
+    let at_a = a.network().subscribe(&aspect());
+    let to_a = a.register(&aspect());
+
+    assert_eq!(
+        send_when_reachable(&b, &to_a, b"over gatt"),
+        Delivery::Delivered
+    );
+    assert_eq!(&block_on(at_a.recv()).unwrap().payload[..], b"over gatt");
+}
+
 #[test]
 fn dropping_the_node_stops_its_thread_and_closes_what_it_listened_on() {
     let dir = Dir::new();
@@ -165,5 +200,6 @@ fn a_node_shut_down_refuses_to_listen_and_its_streams_end() {
     assert!(node.is_stopped());
     assert!(block_on(node.listen(any_port(), TcpConfig::default())).is_err());
     assert!(block_on(node.open_udp(free_udp_port(), free_udp_port())).is_err());
+    assert!(node.open_bluetooth().is_err());
     assert!(block_on(inbound.recv()).is_none());
 }

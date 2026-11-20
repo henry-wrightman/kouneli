@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 
 use ami_core::{Aspect, Destination, InboundConfig};
-use ami_iface::{TcpConfig, open_udp};
+use ami_iface::{BluetoothConfig, BluetoothLink, BluetoothLinks, TcpConfig, open_udp};
 use ami_node::IdentityKeys;
 use tokio::runtime::{Builder, Handle};
 
@@ -27,6 +27,7 @@ pub struct NodeThread {
     node: Arc<Node>,
     runtime: Handle,
     thread: Option<JoinHandle<()>>,
+    bluetooth: BluetoothLinks,
 }
 
 impl NodeThread {
@@ -62,6 +63,7 @@ impl NodeThread {
             node,
             runtime: handle,
             thread: Some(thread),
+            bluetooth: BluetoothLinks::new(BluetoothConfig::default()),
         })
     }
 
@@ -112,6 +114,31 @@ impl NodeThread {
         opening
             .await
             .unwrap_or_else(|_| Err(io::ErrorKind::NotConnected.into()))
+    }
+
+    /// Opens a Bluetooth LE link for one new connection and hands its
+    /// interface to the node (ADR 0007). The caller moves the link's chunks
+    /// over GATT with `push` and `pull`, which need no runtime.
+    ///
+    /// # Errors
+    ///
+    /// [`io::ErrorKind::NotConnected`] once the node has stopped or too many
+    /// interfaces are waiting to be added, and [`io::ErrorKind::Other`] when
+    /// the most Bluetooth links are already open.
+    pub fn open_bluetooth(&self) -> io::Result<BluetoothLink> {
+        if self.node.is_stopped() {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
+        let opened = {
+            let _entered = self.runtime.enter();
+            self.bluetooth.open(self.node.interface_id())
+        };
+        let (interface, link) =
+            opened.ok_or_else(|| io::Error::other("the most Bluetooth links are open"))?;
+        self.node
+            .add_interface(interface)
+            .map_err(|_| io::Error::from(io::ErrorKind::NotConnected))?;
+        Ok(link)
     }
 
     /// Dials `addr` and keeps dialling, as [`Node::dial`], on the node's
