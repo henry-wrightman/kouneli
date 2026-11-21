@@ -9,6 +9,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
 import kotlinx.coroutines.runBlocking
+import uniffi.ami_ffi.AmiException
 import uniffi.ami_ffi.AmiInbound
 import uniffi.ami_ffi.AmiNetwork
 import uniffi.ami_ffi.AmiNode
@@ -98,6 +99,35 @@ class Nodes(names: List<String>, capacity: Int?) : AutoCloseable {
         return payloads to stream.dropped().toLong()
     }
 
+    /** Defines a group: its id, or the group error kind. */
+    fun defineGroup(node: String, members: List<ByteArray>): Pair<ByteArray?, String?> =
+        try {
+            networks.getValue(node).defineGroup(members) to null
+        } catch (error: AmiException) {
+            null to groupKind(error)
+        }
+
+    fun forgetGroup(node: String, group: ByteArray) = networks.getValue(node).forgetGroup(group)
+
+    /** Sends to a group: each member tried and whether its send went out, or the error kind. */
+    fun sendGroup(
+        from: String,
+        group: ByteArray,
+        priority: AmiPriority,
+        payload: ByteArray,
+    ): Pair<List<Pair<List<Byte>, Boolean>>, String?> =
+        try {
+            val receipt = runBlocking { networks.getValue(from).sendGroup(group, priority, payload) }
+            val tried = receipt.members().map { member ->
+                member.receipt?.close()
+                member.destination.toList() to (member.error == null)
+            }
+            receipt.close()
+            tried to null
+        } catch (error: AmiSendException) {
+            emptyList<Pair<List<Byte>, Boolean>>() to kind(error)
+        }
+
     fun linkQuality(node: String, peer: String): Boolean =
         networks.getValue(node).linkQuality(networks.getValue(peer).localIdentity()) != null
 
@@ -128,4 +158,16 @@ private fun kind(error: AmiSendException): String = when (error) {
     is AmiSendException.Unsupported -> "unsupported"
     is AmiSendException.InvalidDestination -> "invalid_destination"
     is AmiSendException.UnknownGroup -> "unknown_group"
+}
+
+/**
+ * A group error in the vectors' snake case. The runner passes only 16-byte destinations, so
+ * `InvalidInput` here means no members.
+ */
+private fun groupKind(error: AmiException): String = when (error) {
+    is AmiException.InvalidInput -> "empty"
+    is AmiException.TooManyMembers -> "too_many_members"
+    is AmiException.TooManyGroups -> "too_many_groups"
+    is AmiException.Closed -> "closed"
+    else -> "unknown"
 }

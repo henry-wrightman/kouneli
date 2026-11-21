@@ -26,8 +26,15 @@ class ApiVectorsTest {
 /** Lengths each send used, by destination node, aspect and byte, so `max` means what was sent. */
 private typealias Sent = MutableMap<Triple<String, String, Int>, Int>
 
+/** Groups by the names a case gives them: their ids, and their aspect and member nodes. */
+private class Groups {
+    val ids = mutableMapOf<String, List<Byte>>()
+    val lists = mutableMapOf<String, Pair<String, List<String>>>()
+}
+
 private fun run(case: Case, nodes: Nodes) {
     val sent: Sent = mutableMapOf()
+    val groups = Groups()
     for ((index, step) in case.steps.withIndex()) {
         val at = "${case.name} step $index"
         when (step) {
@@ -40,6 +47,10 @@ private fun run(case: Case, nodes: Nodes) {
             }
             is Step.ExpectLinkQuality ->
                 assertEquals(step.present, nodes.linkQuality(step.node, step.peer), at)
+            is Step.DefineGroup -> defineGroup(step, nodes, groups, at)
+            is Step.ForgetGroup ->
+                nodes.forgetGroup(step.node, groups.ids.getValue(step.group).toByteArray())
+            is Step.SendGroup -> sendGroup(step, nodes, groups, sent, at)
         }
     }
 }
@@ -58,4 +69,33 @@ private fun expected(payload: Payload, to: String, aspect: String, sent: Sent, a
         else -> sent[Triple(to, aspect, payload.byte)] ?: error("$at: expects a payload never sent")
     }
     return List(len) { payload.byte.toByte() }
+}
+
+private fun defineGroup(step: Step.DefineGroup, nodes: Nodes, groups: Groups, at: String) {
+    val members = step.members.map { nodes.destination(it, step.aspect) }
+    val (id, error) = nodes.defineGroup(step.node, members)
+    assertEquals(step.expect, error, at)
+    if (id != null) {
+        val first = groups.ids.getOrPut(step.group) { id.toList() }
+        assertEquals(first, id.toList(), "$at: every node derives the same group")
+        groups.lists[step.group] = step.aspect to step.members
+    }
+}
+
+private fun sendGroup(step: Step.SendGroup, nodes: Nodes, groups: Groups, sent: Sent, at: String) {
+    val (aspect, members) = groups.lists.getValue(step.group)
+    val byDestination = members.associateBy { nodes.destination(it, aspect).toList() }
+    val smallest = members.filter { it != step.from }
+        .minOfOrNull { nodes.maxPayload(step.from, nodes.destination(it, aspect)) } ?: 0
+    val bytes = step.payload.bytes(smallest)
+    val group = groups.ids.getValue(step.group).toByteArray()
+    val (results, error) = nodes.sendGroup(step.from, group, step.priority, bytes)
+    val tried = results.map { (to, ok) ->
+        assertTrue(ok, "$at: a member's send failed")
+        val member = byDestination.getValue(to)
+        sent[Triple(member, aspect, step.payload.byte)] = bytes.size
+        member
+    }
+    assertEquals(step.tried.sorted(), tried.sorted(), "$at: the members tried")
+    assertEquals(step.expect, error, at)
 }
