@@ -55,8 +55,11 @@ gate base="origin/main":
     just check
     tools/testing/heavy.sh just mutants {{ quote(base) }}
 
-# Mutation testing of the protocol crates (spec §15, plus ami-node) changed
-# since `base`, at two jobs at most. New files must be added to git first.
+# Mutation testing of the protocol crates (spec §15, plus ami-node and
+# ami-delivery) changed since `base`, at two jobs at most. New files must be
+# added to git first. ami-delivery's state machines are mostly tested through
+# the engine, so its mutants run against ami-node's tests too, in a run of
+# their own: the test packages given apply to every mutant in a run.
 mutants base="origin/main":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -64,11 +67,21 @@ mutants base="origin/main":
     mkdir -p target
     git diff "$from" > target/mutants.diff
     args=()
+    delivery=no
     for c in $(tools/testing/changed-crates.sh {{ quote(base) }}); do
-        case "$c" in ami-wire|ami-route|ami-link|ami-node) args+=(--package "$c") ;; esac
+        case "$c" in
+            ami-wire|ami-route|ami-link|ami-node) args+=(--package "$c") ;;
+            ami-delivery) delivery=yes ;;
+        esac
     done
-    if [ ${#args[@]} -eq 0 ]; then echo "mutants: no protocol crate changed"; exit 0; fi
-    cargo mutants --in-diff target/mutants.diff --jobs 2 "${args[@]}"
+    if [ ${#args[@]} -eq 0 ] && [ "$delivery" = no ]; then echo "mutants: no protocol crate changed"; exit 0; fi
+    if [ ${#args[@]} -gt 0 ]; then
+        cargo mutants --in-diff target/mutants.diff --jobs 2 "${args[@]}"
+    fi
+    if [ "$delivery" = yes ]; then
+        cargo mutants --in-diff target/mutants.diff --jobs 2 --package ami-delivery \
+            --test-package ami-delivery --test-package ami-node
+    fi
 
 # Fail if any file isn't formatted.
 fmt-check:

@@ -116,7 +116,7 @@ tests = [
     "ami-core::inbound::res_1_an_exact_fit_evicts_nothing",
     "ami-node::single::res_1_a_full_class_queue_refuses_more",
     "ami-node::hardening::res_1_an_interface_past_its_budget_is_ignored_until_the_next_second",
-    "ami-node::seen::res_1_the_oldest_hash_is_forgotten_past_the_limit",
+    "ami-delivery::seen::res_1_the_oldest_hash_is_forgotten_past_the_limit",
     "ami-node::links::res_1_link_requests_count_against_the_interface_budget",
     "ami-node::link_lifecycle::res_1_a_request_with_no_room_to_queue_is_abandoned",
     "ami-node::link_lifecycle::res_1_a_send_refused_for_a_full_queue_never_arrives_later",

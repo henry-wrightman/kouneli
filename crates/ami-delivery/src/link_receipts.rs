@@ -18,13 +18,13 @@ struct Waiting {
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct LinkReceipts {
+pub struct LinkReceipts {
     waiting: BTreeMap<(Destination, u32), Waiting>,
 }
 
 impl LinkReceipts {
     /// Waits for the acknowledgement of message `sequence` on `link`.
-    pub(crate) fn expect(&mut self, link: Destination, sequence: u32, resolver: ReceiptResolver) {
+    pub fn expect(&mut self, link: Destination, sequence: u32, resolver: ReceiptResolver) {
         let waiting = Waiting {
             resolver,
             acknowledged: false,
@@ -35,7 +35,7 @@ impl LinkReceipts {
     /// The peer acknowledged message `sequence` on `link`. Settles, in
     /// order, the receipts whose messages and every earlier one are now
     /// acknowledged.
-    pub(crate) fn acknowledged(&mut self, link: Destination, sequence: u32) {
+    pub fn acknowledged(&mut self, link: Destination, sequence: u32) {
         if let Some(waiting) = self.waiting.get_mut(&(link, sequence)) {
             waiting.acknowledged = true;
         }
@@ -47,7 +47,7 @@ impl LinkReceipts {
     }
 
     /// `link` is gone: no acknowledgement will come for what it carried.
-    pub(crate) fn forget(&mut self, link: Destination) {
+    pub fn forget(&mut self, link: Destination) {
         self.waiting.retain(|(on, _), _| *on != link);
     }
 }

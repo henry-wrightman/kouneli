@@ -64,7 +64,7 @@ fn proof_destination(hash: &[u8; SHA256_LEN]) -> Destination {
 }
 
 #[derive(Debug)]
-pub(crate) struct Receipts {
+pub struct Receipts {
     awaiting: BTreeMap<Destination, Awaiting>,
     /// Entries whose frame hasn't left yet.
     unsent: usize,
@@ -86,7 +86,7 @@ impl Default for Receipts {
 impl Receipts {
     /// Awaits each proof for `wait` from when its packet leaves, for packets
     /// that leave from now on.
-    pub(crate) const fn set_wait(&mut self, wait: Millis) {
+    pub const fn set_wait(&mut self, wait: Millis) {
         self.wait = wait;
     }
 
@@ -94,7 +94,7 @@ impl Receipts {
     /// at `now`, to settle `resolver`. Expired entries go first, then, when
     /// full, the oldest queued. Its wait starts when it leaves
     /// ([`Receipts::left`]).
-    pub(crate) fn expect(
+    pub fn expect(
         &mut self,
         hash: [u8; SHA256_LEN],
         signer: IdentityPublic,
@@ -128,7 +128,7 @@ impl Receipts {
     /// if it is one awaited and its wait hasn't started. Frames are hashed
     /// only while some awaited packet hasn't left; the hash tells any other
     /// frame apart.
-    pub(crate) fn left(&mut self, frame: &[u8], now: Millis) {
+    pub fn left(&mut self, frame: &[u8], now: Millis) {
         if self.unsent == 0 {
             return;
         }
@@ -155,7 +155,7 @@ impl Receipts {
 
     /// Whether a proof addressed to `destination` is awaited at `now`: a
     /// cheap check before any signature work.
-    pub(crate) fn awaits(&self, destination: &Destination, now: Millis) -> bool {
+    pub fn awaits(&self, destination: &Destination, now: Millis) -> bool {
         self.awaiting
             .get(destination)
             .is_some_and(|awaiting| awaiting.is_live(now))
@@ -164,7 +164,7 @@ impl Receipts {
     /// Whether `proof` is an explicit proof claiming another hash than the
     /// packet it is addressed to: forged, which needs no signature check to
     /// tell (D52).
-    pub(crate) fn claims_other(&self, proof: &ProofPacket) -> bool {
+    pub fn claims_other(&self, proof: &ProofPacket) -> bool {
         self.awaiting
             .get(&proof.destination())
             .is_some_and(|awaiting| proof.claims_other_than(&awaiting.hash))
@@ -173,7 +173,7 @@ impl Receipts {
     /// Takes `proof` if it proves an awaited packet, signed by the identity
     /// sent to, and counts the delivery. A proof that doesn't verify leaves
     /// the packet awaited, so a forged one can't cancel the real one.
-    pub(crate) fn prove(&mut self, proof: &ProofPacket, now: Millis) -> bool {
+    pub fn prove(&mut self, proof: &ProofPacket, now: Millis) -> bool {
         let key = proof.destination();
         let proven = self.awaiting.get(&key).is_some_and(|awaiting| {
             awaiting.is_live(now) && proof.verify(&awaiting.signer, &awaiting.hash).is_ok()
@@ -187,7 +187,7 @@ impl Receipts {
 
     /// Forgets the packets whose wait has run out at `now`, leaving their
     /// receipts unconfirmed.
-    pub(crate) fn expire(&mut self, now: Millis) {
+    pub fn expire(&mut self, now: Millis) {
         self.awaiting.retain(|_, awaiting| awaiting.is_live(now));
         self.unsent = self
             .awaiting
@@ -198,24 +198,29 @@ impl Receipts {
 
     /// Forgets every awaited packet, leaving their receipts unconfirmed, as
     /// when the node stops.
-    pub(crate) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         self.awaiting.clear();
         self.unsent = 0;
     }
 
     /// When the next wait runs out, if any packet is awaited.
-    pub(crate) fn next_expiry(&self) -> Option<Millis> {
+    pub fn next_expiry(&self) -> Option<Millis> {
         self.awaiting.values().map(Awaiting::deadline).min()
     }
 
     /// Single packets whose proofs are awaited, counting any that expired
     /// since the last send or tick.
-    pub(crate) fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.awaiting.len()
     }
 
+    /// Whether no proof is awaited.
+    pub fn is_empty(&self) -> bool {
+        self.awaiting.is_empty()
+    }
+
     /// Deliveries proven so far.
-    pub(crate) const fn proven(&self) -> u64 {
+    pub const fn proven(&self) -> u64 {
         self.proven
     }
 }
@@ -234,6 +239,28 @@ mod tests {
         receipt
     }
 
+    /// An explicit proof of `claimed`, with any signature.
+    fn explicit(claimed: [u8; 32]) -> ami_link::ProofPacket {
+        let mut bytes = claimed.to_vec();
+        bytes.extend_from_slice(&[0; 64]);
+        ami_link::ProofPacket::explicit(&ami_link::DeliveryProof::parse(&bytes).unwrap())
+    }
+
+    #[test]
+    fn an_explicit_proof_of_another_hash_at_an_awaited_address_is_forged() {
+        let mut receipts = Receipts::default();
+        let _receipt = awaited(&mut receipts, 7, Millis(0));
+        // The same first 16 bytes, so the same address, but another hash.
+        let mut other = [7; 32];
+        other[31] = 8;
+        assert!(receipts.claims_other(&explicit(other)));
+        assert!(!receipts.claims_other(&explicit([7; 32])));
+        assert!(
+            !receipts.claims_other(&explicit([9; 32])),
+            "nothing awaited there"
+        );
+    }
+
     #[test]
     fn expiring_forgets_a_packet_once_its_deadline_passes() {
         let mut receipts = Receipts::default();
@@ -241,7 +268,9 @@ mod tests {
         let unsent = awaited(&mut receipts, 1, Millis(0));
         receipts.expire(Millis(QUEUE_WAIT_MAX.0.saturating_sub(1)));
         assert_eq!((receipts.len(), unsent.delivery()), (1, Delivery::Pending));
+        assert!(!receipts.is_empty());
         receipts.expire(QUEUE_WAIT_MAX);
+        assert!(receipts.is_empty());
         assert_eq!(
             (receipts.len(), unsent.delivery()),
             (0, Delivery::Unconfirmed)

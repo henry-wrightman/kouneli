@@ -7,14 +7,14 @@ use std::collections::{HashSet, VecDeque};
 use ami_crypto::SHA256_LEN;
 
 #[derive(Debug)]
-pub(crate) struct SeenPackets {
+pub struct SeenPackets {
     max: usize,
     hashes: HashSet<[u8; SHA256_LEN]>,
     order: VecDeque<[u8; SHA256_LEN]>,
 }
 
 impl SeenPackets {
-    pub(crate) fn new(max: usize) -> Self {
+    pub fn new(max: usize) -> Self {
         Self {
             max,
             hashes: HashSet::new(),
@@ -23,7 +23,7 @@ impl SeenPackets {
     }
 
     /// Records `hash`. Returns false if it was already there: a duplicate.
-    pub(crate) fn insert(&mut self, hash: [u8; SHA256_LEN]) -> bool {
+    pub fn insert(&mut self, hash: [u8; SHA256_LEN]) -> bool {
         if self.max == 0 || !self.hashes.insert(hash) {
             return false;
         }
@@ -36,12 +36,18 @@ impl SeenPackets {
         true
     }
 
-    pub(crate) fn contains(&self, hash: &[u8; SHA256_LEN]) -> bool {
+    pub fn contains(&self, hash: &[u8; SHA256_LEN]) -> bool {
         self.hashes.contains(hash)
     }
 
-    pub(crate) fn len(&self) -> usize {
+    /// Hashes held.
+    pub fn len(&self) -> usize {
         self.order.len()
+    }
+
+    /// Whether no hash is held.
+    pub fn is_empty(&self) -> bool {
+        self.order.is_empty()
     }
 }
 
@@ -52,7 +58,9 @@ mod tests {
     #[test]
     fn res_1_the_oldest_hash_is_forgotten_past_the_limit() {
         let mut seen = SeenPackets::new(2);
+        assert!(seen.is_empty());
         assert!(seen.insert([1; 32]));
+        assert!(!seen.is_empty());
         assert!(seen.insert([2; 32]));
         assert_eq!(seen.len(), 2);
         assert!(!seen.insert([2; 32]));
