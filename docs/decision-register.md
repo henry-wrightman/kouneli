@@ -1322,6 +1322,20 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **What it doesn't do:** AX.25 framing, which waits for item 8 or an interop need; or settle the regulations, which are item 8's.
 - **Revisit when:** item 8 answers the amateur questions, or a deployment needs AX.25 or ISM rows §7 lacks.
 
+### D81. Phase 3's dependencies: SHA-1 and the browser bindings, no WebSocket library
+
+- **Why:** Phase 3 item 6. ADR 0014's gateway and browser node need a WebSocket server, SHA-1 for its handshake, randomness in a browser, and JavaScript bindings. Tried on 2026-11-21 in a throwaway worktree with skeleton `ami-ws` and `ami-wasm` crates, against cargo-deny, `check-arch` and `check-release-deps`.
+- **Choice (the human's, 2026-11-21):**
+  - **No WebSocket library.** Every `tungstenite` release takes `rand` with its defaults, which turns on `rand_core`'s OS RNG, which the deny policy bans for the crypto crates and Kizuna's binary (D35); from 0.26.2 it is `rand` 0.9 and a third `getrandom` too. `ami-ws` writes the server side itself: a strict, bounded parser for the upgrade request and a frame codec, with a fuzz target.
+  - **Approved, each pinned to its major version:**
+    - `sha1` 0.10, in `ami-crypto` only, for the handshake's accept key. Not protocol crypto.
+    - For the browser node, in `ami-wasm` only and for `wasm32` only: `wasm-bindgen` 0.2 (with `-macro`, `-macro-support` and `-shared`), `wasm-bindgen-futures` 0.4, `js-sys` 0.3, `web-sys` 0.3 with only the Web APIs it uses, and what they bring: `bumpalo`, `rustversion`, `futures-core`, `futures-task`, `futures-util` and `slab`.
+    - `getrandom`'s `js` feature, in `ami-crypto` for `wasm32` only.
+  - **`check-arch` places them:** Tokio may be used in `ami-ws`; `sha1` only in `ami-crypto`; the four browser crates only in `ami-wasm`.
+  - **The trial:** advisories, licences and sources pass; no second version of any crate; `Cargo.lock` is unchanged until the crates use them.
+- **What it doesn't do:** add the crates or wire the features; each lands with the work that needs it.
+- **Revisit when:** a WebSocket library appears that the deny policy takes, or `wasm-bindgen` moves to a new major version.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

@@ -96,6 +96,8 @@ Status: accepted (2026-11-21, the human), Phase 3 item 4 (D79). It takes effect 
      - It brings `http`, `httparse` and `rand`. Item 6 picks a version whose `rand` doesn't add a second `getrandom` or `rand_core` that the deny policy refuses.
    - **For the browser:** `wasm-bindgen`, `wasm-bindgen-futures`, `js-sys` and `web-sys` in `ami-wasm`. `getrandom`'s `js` feature is turned on inside `ami-crypto`, for WebAssembly only, which puts `wasm-bindgen` under a crate that needs an adversarial review.
 
+**Amended by D81 (2026-11-21):** no WebSocket library. Every `tungstenite` takes `rand` with an OS RNG, which the deny policy bans, so `ami-ws` writes the server side itself and needs only `sha1`, through `ami-crypto`.
+
 ## Consequences
 
 - **A §7 and §14 patch now:** the gateway's rules in §7, the browser in §14, and `ami-ffi`'s row in §3 pointing the browser's bindings elsewhere.
