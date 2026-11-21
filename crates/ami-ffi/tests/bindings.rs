@@ -153,12 +153,76 @@ fn malformed_arguments_are_refused_on_the_way_in() {
 }
 
 #[test]
-fn group_sends_are_unsupported_until_phase_3() {
+fn a_group_send_crosses_the_bindings_with_each_members_result() {
+    let (dir_a, dir_b) = (Dir::new(0o700), Dir::new(0o700));
+    let (a, b) = (start(&dir_a), start(&dir_b));
+    let at_b = b.network().subscribe("kizuna.zone").unwrap();
+    let to_b = b.register("kizuna.zone").unwrap();
+    let own = a.register("kizuna.zone").unwrap();
+    a.dial(&block_on(b.listen("127.0.0.1:0")).unwrap()).unwrap();
+    send_when_reachable(&a, &to_b, b"first");
+    let nowhere = vec![9; 16];
+    let network = a.network();
+    let group = network
+        .define_group(vec![own, to_b.clone(), nowhere.clone()])
+        .unwrap();
+    let sending = network.send_group(group.clone(), AmiPriority::Consensus, b"p".to_vec());
+    let receipt = block_on(sending).unwrap();
+    let members = receipt.members();
+    let tried: Vec<&Vec<u8>> = members.iter().map(|m| &m.destination).collect();
+    assert_eq!(tried.len(), 2, "a's own destination is left out");
+    let reached = members.iter().find(|m| m.destination == to_b).unwrap();
+    assert!(reached.error.is_none());
+    assert!(
+        reached.receipt.is_some(),
+        "a sent member carries its receipt"
+    );
+    let missed = members.iter().find(|m| m.destination == nowhere).unwrap();
+    assert_eq!(missed.error, Some(AmiSendError::NoPath));
+    assert!(missed.receipt.is_none());
+    let settled = block_on(receipt.delivered());
+    assert_eq!((settled.delivered, settled.not_sent), (1, 1));
+    assert_eq!(receipt.delivery(), settled);
+    let mut got: Vec<Vec<u8>> = (0..2)
+        .map(|_| block_on(at_b.recv()).unwrap().payload)
+        .collect();
+    got.sort();
+    assert_eq!(got, [b"first".to_vec(), b"p".to_vec()]);
+    network.forget_group(group.clone()).unwrap();
+    let after = network.send_group(group, AmiPriority::Consensus, b"p".to_vec());
+    assert_eq!(block_on(after).err(), Some(AmiSendError::UnknownGroup));
+}
+
+#[test]
+fn defining_groups_checks_their_members_and_the_bounds() {
     let dir = Dir::new(0o700);
     let node = start(&dir);
     let network = node.network();
-    let sending = network.send_group(vec![0; 16], AmiPriority::Sync, b"x".to_vec());
-    assert_eq!(block_on(sending), Err(AmiSendError::Unsupported));
+    let empty = network.define_group(vec![]);
+    assert!(matches!(empty, Err(AmiError::InvalidInput { .. })));
+    let short = network.define_group(vec![vec![1; 3]]);
+    assert!(matches!(short, Err(AmiError::InvalidInput { .. })));
+    let bad_id = network.forget_group(vec![1; 3]);
+    assert!(matches!(bad_id, Err(AmiError::InvalidInput { .. })));
+    let crowd: Vec<Vec<u8>> = (0..65).map(|i| vec![i; 16]).collect();
+    let too_many = network.define_group(crowd).err();
+    assert!(matches!(
+        too_many,
+        Some(AmiError::TooManyMembers { max: 64 })
+    ));
+    for i in 0..16 {
+        network.define_group(vec![vec![i; 16]]).unwrap();
+    }
+    let full = network.define_group(vec![vec![0xF0; 16]]).err();
+    assert!(matches!(full, Some(AmiError::TooManyGroups { max: 16 })));
+    let short_id = network.send_group(vec![0; 3], AmiPriority::Sync, b"x".to_vec());
+    assert_eq!(
+        block_on(short_id).err(),
+        Some(AmiSendError::InvalidDestination)
+    );
+    node.shutdown();
+    let closed = network.define_group(vec![vec![0xF1; 16]]).err();
+    assert!(matches!(closed, Some(AmiError::Closed)));
 }
 
 #[test]

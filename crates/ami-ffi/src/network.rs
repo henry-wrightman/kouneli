@@ -8,6 +8,7 @@ use ami_core::{Inbound, Network, SendReceipt};
 use ami_runner::NetworkHandle;
 use bytes::Bytes;
 
+use crate::group::AmiGroupReceipt;
 use crate::types::{
     self, AmiDelivery, AmiError, AmiLinkQuality, AmiMessage, AmiPriority, AmiSendError,
 };
@@ -55,23 +56,53 @@ impl AmiNetwork {
         Ok(Arc::new(AmiReceipt(receipt)))
     }
 
-    /// Sends to a group. Defining groups through the bindings comes later, so
-    /// for now every group here is unknown.
+    /// Holds the group with `members`, 16 bytes each, and returns its id,
+    /// the same on every node (spec §12).
     ///
     /// # Errors
     ///
-    /// As [`AmiNetwork::send`].
+    /// [`AmiError::InvalidInput`] for a member that isn't 16 bytes or no
+    /// members; [`AmiError::TooManyMembers`] and
+    /// [`AmiError::TooManyGroups`] with the bound; [`AmiError::Closed`].
+    pub fn define_group(&self, members: Vec<Vec<u8>>) -> Result<Vec<u8>, AmiError> {
+        let members = members
+            .iter()
+            .map(|member| types::destination(member))
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| AmiError::invalid("a member is 16 bytes"))?;
+        Ok(self.0.define_group(&members)?.as_bytes().to_vec())
+    }
+
+    /// Stops holding `group`, for every caller; an unknown id does nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`AmiError::InvalidInput`] if `group` isn't 16 bytes.
+    pub fn forget_group(&self, group: Vec<u8>) -> Result<(), AmiError> {
+        let group = types::group(&group).ok_or_else(|| AmiError::invalid("a group is 16 bytes"))?;
+        self.0.forget_group(&group);
+        Ok(())
+    }
+
+    /// Sends to every member of `group` but the node's own destinations,
+    /// and returns each member's result.
+    ///
+    /// # Errors
+    ///
+    /// [`AmiSendError::UnknownGroup`], `Closed` or `PayloadTooLarge` for the
+    /// send as a whole, or [`AmiSendError::InvalidDestination`] if `group`
+    /// isn't 16 bytes.
     pub async fn send_group(
         &self,
         group: Vec<u8>,
         priority: AmiPriority,
         payload: Vec<u8>,
-    ) -> Result<(), AmiSendError> {
+    ) -> Result<Arc<AmiGroupReceipt>, AmiSendError> {
         let group = types::group(&group).ok_or(AmiSendError::InvalidDestination)?;
         let sending = self
             .0
             .send_group(&group, priority.into(), Bytes::from(payload));
-        sending.await.map(|_| ()).map_err(AmiSendError::from)
+        Ok(Arc::new(AmiGroupReceipt(sending.await?)))
     }
 
     /// A bounded stream of what arrives for `aspect`.
@@ -97,7 +128,7 @@ impl AmiNetwork {
 
 /// What became of one sent message.
 #[derive(uniffi::Object)]
-pub struct AmiReceipt(SendReceipt);
+pub struct AmiReceipt(pub(crate) SendReceipt);
 
 #[uniffi::export]
 impl AmiReceipt {

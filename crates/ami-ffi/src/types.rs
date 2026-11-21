@@ -4,8 +4,8 @@
 use std::fmt;
 
 use ami_core::{
-    Aspect, Delivery, Destination, GroupId, IdentityHash, InboundMessage, LinkQuality, Priority,
-    SendError,
+    Aspect, Delivery, Destination, GroupError, GroupId, IdentityHash, InboundMessage, LinkQuality,
+    Priority, SendError,
 };
 
 /// Why a call other than a send failed.
@@ -22,6 +22,10 @@ pub enum AmiError {
     Io { reason: String },
     /// The link or the node has closed.
     Closed,
+    /// A group would have more distinct members than `max`.
+    TooManyMembers { max: u64 },
+    /// The node already holds `max` groups.
+    TooManyGroups { max: u64 },
 }
 
 impl fmt::Display for AmiError {
@@ -31,6 +35,8 @@ impl fmt::Display for AmiError {
             Self::DataDirectory { reason } => write!(f, "data directory: {reason}"),
             Self::Io { reason } => write!(f, "I/O: {reason}"),
             Self::Closed => f.write_str("closed"),
+            Self::TooManyMembers { max } => write!(f, "a group has at most {max} members"),
+            Self::TooManyGroups { max } => write!(f, "a node holds at most {max} groups"),
         }
     }
 }
@@ -63,6 +69,8 @@ pub enum AmiSendError {
     Unsupported,
     /// The destination or group wasn't 16 bytes.
     InvalidDestination,
+    /// No group with this id is defined on the node.
+    UnknownGroup,
 }
 
 impl fmt::Display for AmiSendError {
@@ -86,9 +94,28 @@ impl From<SendError> for AmiSendError {
             SendError::RateLimited => Self::RateLimited,
             SendError::NotPermitted => Self::NotPermitted,
             SendError::Closed => Self::Closed,
+            SendError::UnknownGroup => Self::UnknownGroup,
             // A new case is a §12 change; until the bindings learn it, the
             // caller is told retrying won't help.
             _ => Self::Unsupported,
+        }
+    }
+}
+
+impl From<GroupError> for AmiError {
+    fn from(error: GroupError) -> Self {
+        let wide = |max: usize| u64::try_from(max).unwrap_or(u64::MAX);
+        match error {
+            GroupError::Closed => Self::Closed,
+            GroupError::TooManyMembers { max } => Self::TooManyMembers { max: wide(max) },
+            GroupError::TooManyGroups { max } => Self::TooManyGroups { max: wide(max) },
+            GroupError::Empty => Self::InvalidInput {
+                reason: error.to_string(),
+            },
+            // A case added later is a §12 change; its text says what it is.
+            _ => Self::InvalidInput {
+                reason: error.to_string(),
+            },
         }
     }
 }
