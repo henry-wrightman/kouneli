@@ -148,6 +148,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - Reticulum's interface access codes are not in the MVP.
 - **Why:** without interface access codes, anyone who can reach a listener can join. Off by default limits that to networks the operator chose.
 - **Revisit when:** before any deployment that is exposed to the internet.
+- **Browser gateways (D79):** access codes don't fit them, since a code in a public page is public. A gateway relies on its connection cap, its shared budgets and its limits; its origin list protects visitors' browsers, not the gateway.
 
 ### D13. State that survives a restart
 
@@ -1296,6 +1297,17 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Nothing ships until the first capability does;** each later stage claims its bit.
 - **What it doesn't do:** define any capability, or settle ratchets, which flag their presence outside the signature and so must keep a relay from hiding the field.
 - **Revisit when:** the first capability ships, or the pin moves to a reference that changes how it reads app data.
+
+### D79. The browser gateway: an Ami node in the browser (ADR 0014)
+
+- **Why:** Phase 3 item 4. §1 asks for "one Rust core" in browsers, and §12 for the same API everywhere; a thin client would decrypt at the gateway and offer a second API.
+- **Choice (the human's, 2026-11-21):**
+  - **A browser runs an Ami node:** the engine in WebAssembly, the §12 API for Rust and JavaScript, its own identity. Its one interface is a WebSocket to a gateway node, one packet per binary message.
+  - **The gateway** is an `amid` listener: off by default, loopback unless configured, TLS by a web server in front, origins checked, 16 connections by default and 32 at most with shared budgets, pings every 30 s and a 600 s idle close. It relays, and relays browsers' announces onto IP interfaces but not radio ones.
+  - **Browser keys** last for the page, or are kept in IndexedDB with strict durability, persistent storage and one tab at a time.
+  - **Two new crates,** `ami-ws` and `ami-wasm`, whose §3 rows land with them; the rules both drivers apply move into `ami-node` first.
+- **What it doesn't do:** approve the dependencies (Phase 3 item 6), or settle whether kept browser keys are safe enough for Kizuna's light client.
+- **Revisit when:** the WebAssembly build is tried, or the reference's access-point mode is observed.
 
 ## Deferred past the MVP
 
