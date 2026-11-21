@@ -73,10 +73,9 @@ On an emulator (Android 36, arm64, 2026-11-20), the Phase 1 suite against the pi
 | `interop_transport.rs` | 3 of 3 | two nodes on the device, a reference transport node on the host |
 | `interop_udp.rs` | 5 of 5 | `adb emu redir` one way, 10.0.2.2 the other |
 
-The stamped-announce test isn't an Android failure. The same run fails locally against `amid` when the host is loaded, and passed on the emulator when run alone (49–55 s against a 60 s limit). A second full run on the emulator, with the final keys code, passed all 24. Why Ami sometimes takes so long to have the path is an open issue.
+The stamped-announce test wasn't an Android failure. The reference holds each stamped announce until it has made the stamp's proof of work, which at its default value takes about a minute on one core on average, often more. The interop driver now asks for cheap stamps (ADR 0004, 2026-11-20), and the test passes in seconds, on the emulator as on the host. A second full run on the emulator, with the final keys code, passed all 24.
 
 ## Not verified
 
 - **A real phone.** Only the emulator has run the suite.
-- **The stamped-announce test,** above.
 - **Bluetooth LE between phones at all.** This is the first time `AmiBluetooth` meets a radio.
