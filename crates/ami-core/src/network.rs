@@ -110,6 +110,12 @@ impl<B: Backend> Ami<B> {
         class: Priority,
         payload: Bytes,
     ) -> Result<SendReceipt, SendError> {
+        self.check(to, &payload)?;
+        self.backend.send(to, class, payload)
+    }
+
+    /// Refuses a send from a closed node, or one larger than `to` takes.
+    fn check(&self, to: &Destination, payload: &Bytes) -> Result<(), SendError> {
         if self.closed.load(Ordering::Acquire) {
             return Err(SendError::Closed);
         }
@@ -117,7 +123,7 @@ impl<B: Backend> Ami<B> {
         if payload.len() > max {
             return Err(SendError::PayloadTooLarge { max });
         }
-        self.backend.send(to, class, payload)
+        Ok(())
     }
 
     /// A group send, which fails as a whole only when the node is closed,
@@ -179,18 +185,11 @@ impl<B: Backend> Network for Ami<B> {
         payload: Bytes,
         options: &SendOptions,
     ) -> Result<SendReceipt, SendError> {
-        let hold = options.held_for();
-        if hold.is_zero() {
+        if options.held_for().is_zero() {
             return self.checked_send(to, class, payload);
         }
-        if self.closed.load(Ordering::Acquire) {
-            return Err(SendError::Closed);
-        }
-        let max = self.backend.max_payload(to);
-        if payload.len() > max {
-            return Err(SendError::PayloadTooLarge { max });
-        }
-        self.backend.send_held(to, class, payload, hold)
+        self.check(to, &payload)?;
+        self.backend.send_held(to, class, payload, options)
     }
 
     fn define_group(&self, members: &[Destination]) -> Result<GroupId, GroupError> {

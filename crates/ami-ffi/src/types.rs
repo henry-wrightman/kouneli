@@ -278,6 +278,8 @@ mod tests {
             (SendError::NotPermitted, AmiSendError::NotPermitted),
             (SendError::Closed, AmiSendError::Closed),
             (SendError::Unsupported, AmiSendError::Unsupported),
+            (SendError::UnknownGroup, AmiSendError::UnknownGroup),
+            (SendError::HoldFull, AmiSendError::HoldFull),
         ];
         for (error, expected) in cases {
             assert_eq!(AmiSendError::from(error), expected);

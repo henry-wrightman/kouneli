@@ -56,13 +56,13 @@ impl Backend for Recorder {
         to: &Destination,
         class: Priority,
         payload: Bytes,
-        hold: Duration,
+        options: &SendOptions,
     ) -> Result<SendReceipt, SendError> {
         let _ = (to, class);
         self.asked
             .lock()
             .unwrap()
-            .push(Asked::Hold(payload.len(), hold));
+            .push(Asked::Hold(payload.len(), options.held_for()));
         Ok(SendReceipt::accepted())
     }
 
@@ -144,6 +144,8 @@ fn with_a_hold_the_backend_holds_it_for_that_long() {
 fn a_held_payload_over_max_payload_never_reaches_the_backend() {
     let ami = node();
     let hold = SendOptions::new().hold(Duration::from_secs(60));
+    send_with(&ami, 100, &hold).unwrap();
+    ami.backend().asked.lock().unwrap().clear();
     assert_eq!(
         send_with(&ami, 101, &hold).err(),
         Some(SendError::PayloadTooLarge { max: 100 })

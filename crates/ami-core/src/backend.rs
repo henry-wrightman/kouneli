@@ -1,9 +1,9 @@
 //! The internal backend trait (spec §4, decision register D29). No backend
 //! type appears in the public API: [`crate::Ami`] wraps one.
 
-use core::time::Duration;
-
-use ami_types::{Aspect, Destination, IdentityHash, LinkQuality, Priority, SendError, SendReceipt};
+use ami_types::{
+    Aspect, Destination, IdentityHash, LinkQuality, Priority, SendError, SendOptions, SendReceipt,
+};
 use bytes::Bytes;
 
 /// What a node needs from the protocol underneath. A backend hands what it
@@ -37,9 +37,11 @@ pub trait Backend: Send + Sync {
     ) -> Result<SendReceipt, SendError>;
 
     /// Queues `payload`, already checked against [`Backend::max_payload`],
-    /// and holds it for up to `hold`, sending it again when `to` appears,
-    /// until delivered or the hold ends (spec §12, ADR 0012). A backend that
-    /// can't hold says so.
+    /// with `options`, whose hold isn't zero: held for up to
+    /// [`SendOptions::held_for`], sent again when `to` appears, until
+    /// delivered or the hold ends (spec §12, ADR 0012). Taking the options
+    /// lets later ones, such as custody, arrive without a new signature. A
+    /// backend that can't hold says so.
     ///
     /// # Errors
     ///
@@ -50,9 +52,9 @@ pub trait Backend: Send + Sync {
         to: &Destination,
         class: Priority,
         payload: Bytes,
-        hold: Duration,
+        options: &SendOptions,
     ) -> Result<SendReceipt, SendError> {
-        let _ = (to, class, payload, hold);
+        let _ = (to, class, payload, options);
         Err(SendError::Unsupported)
     }
 
