@@ -32,6 +32,8 @@ Goal (spec §16): group delivery, store-and-forward, a browser gateway, serial a
    - Does the browser run Ami's core in WASM (`ami-ffi`'s WASM bindings, §3) with a WebSocket interface, or is it a thin client of a gateway node that holds the identity?
    - Where the gateway runs (`amid` on zone boxes, Kizuna §15), what it accepts, and the access codes D12 asks for before any internet-exposed deployment.
    - TLS, origin checks and per-connection limits (§13).
+
+   *Proposed (ADR 0014, with a §7 and §14 patch for the human): a browser runs an Ami node (`ami-wasm`) and connects over a WebSocket to a gateway node (`ami-ws`, in `amid`), one packet per message; TLS in front of it, origins checked, connections capped with shared budgets, browsers' announces relayed onto IP interfaces but not radio ones.*
 5. [ ] **Serial and packet radio (KISS): scope** (§7). Which gear: KISS TNCs over serial, and on what bands. Amateur bands forbid encryption, so this meets the amateur policy (D53, D68) head on: what Ami may carry there, if anything beyond announces and plain messages.
 6. [ ] **Dependency approvals,** each pinned to a major version with a reason, in the PR that first needs it: a WebSocket library, the WASM toolchain and its bindings (`wasm-bindgen` or UniFFI's WASM support), and anything items 1–5 choose. `check-arch` places each (D69).
 7. [ ] **The field test plan** (§16), with Kizuna: where, how many nodes and which links (RNodes, Pis, phones; HaLow if it's at hand, D75), the region and frequencies, and what counts as "delivery to a node that was out of range": how long out of range, and over which links it comes back.
