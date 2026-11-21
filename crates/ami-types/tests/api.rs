@@ -11,8 +11,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::{Context, Poll, Wake, Waker};
 
 use ami_types::{
-    ALL_LOST_PPM, Delivery, Destination, GroupReceipt, LinkQuality, Priority, SendError,
-    SendReceipt,
+    ALL_LOST_PPM, Delivery, Destination, GroupError, GroupReceipt, LinkQuality, Priority,
+    SendError, SendReceipt,
 };
 
 #[test]
@@ -64,12 +64,29 @@ fn send_errors_have_messages() {
         SendError::NotPermitted,
         SendError::Closed,
         SendError::Unsupported,
+        SendError::UnknownGroup,
     ];
     for error in &errors {
         assert!(!error.to_string().is_empty(), "{error:?}");
     }
     assert!(errors[0].to_string().contains("383"));
     assert!(errors[2].to_string().contains("bulk"));
+    assert!(errors[7].to_string().contains("group"));
+}
+
+#[test]
+fn group_errors_have_messages() {
+    let errors = [
+        GroupError::Empty,
+        GroupError::TooManyMembers { max: 64 },
+        GroupError::TooManyGroups { max: 16 },
+        GroupError::Closed,
+    ];
+    for error in &errors {
+        assert!(!error.to_string().is_empty(), "{error:?}");
+    }
+    assert!(errors[1].to_string().contains("64"));
+    assert!(errors[2].to_string().contains("16"));
 }
 
 #[test]
