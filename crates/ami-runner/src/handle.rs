@@ -6,8 +6,8 @@ use std::future::Future;
 use std::sync::Arc;
 
 use ami_core::{
-    Ami, Aspect, Destination, GroupId, GroupReceipt, IdentityHash, Inbound, LinkQuality, Network,
-    Priority, SendError, SendReceipt,
+    Ami, Aspect, Destination, GroupError, GroupId, GroupReceipt, IdentityHash, Inbound,
+    LinkQuality, Network, Priority, SendError, SendReceipt,
 };
 use bytes::Bytes;
 
@@ -33,6 +33,14 @@ impl Network for NetworkHandle {
         payload: Bytes,
     ) -> impl Future<Output = Result<SendReceipt, SendError>> + Send {
         self.0.send(to, class, payload)
+    }
+
+    fn define_group(&self, members: &[Destination]) -> Result<GroupId, GroupError> {
+        self.0.define_group(members)
+    }
+
+    fn forget_group(&self, group: &GroupId) {
+        self.0.forget_group(group);
     }
 
     fn send_group(

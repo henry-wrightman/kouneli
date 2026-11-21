@@ -4,11 +4,12 @@ use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use ami_types::{
-    Aspect, Destination, GroupId, GroupReceipt, IdentityHash, LinkQuality, Priority, SendError,
-    SendReceipt,
+    Aspect, Destination, GroupError, GroupId, GroupReceipt, IdentityHash, LinkQuality, Priority,
+    SendError, SendReceipt,
 };
 use bytes::Bytes;
 
+use crate::groups::{Groups, rotated};
 use crate::{Backend, Inbound, Inboxes};
 
 /// The contract applications such as Kizuna depend on (spec §12). The
@@ -29,7 +30,21 @@ pub trait Network: Send + Sync {
         payload: Bytes,
     ) -> impl Future<Output = Result<SendReceipt, SendError>> + Send;
 
-    /// Sends `payload` to every member of `group`.
+    /// Holds the group with `members` and returns its id, the same on every
+    /// node (spec §12, ADR 0011). A group already held is returned as it is.
+    ///
+    /// # Errors
+    ///
+    /// A [`GroupError`] for no members, too many, too many groups held, or a
+    /// closed node.
+    fn define_group(&self, members: &[Destination]) -> Result<GroupId, GroupError>;
+
+    /// Stops holding `group`, for every caller on the node. An unknown id
+    /// does nothing, and receipts already returned stay valid.
+    fn forget_group(&self, group: &GroupId);
+
+    /// Sends `payload` to every member of `group` but the node's own
+    /// destinations, one copy each, and returns each member's result.
     fn send_group(
         &self,
         group: &GroupId,
@@ -49,6 +64,7 @@ pub trait Network: Send + Sync {
 pub struct Ami<B> {
     backend: B,
     inboxes: Inboxes,
+    groups: Groups,
     closed: AtomicBool,
 }
 
@@ -58,6 +74,7 @@ impl<B: Backend> Ami<B> {
         Self {
             backend,
             inboxes,
+            groups: Groups::new(),
             closed: AtomicBool::new(false),
         }
     }
@@ -90,6 +107,39 @@ impl<B: Backend> Ami<B> {
         }
         self.backend.send(to, class, payload)
     }
+
+    /// A group send, which fails as a whole only when the node is closed,
+    /// the group isn't held, or the payload is above the smallest limit
+    /// among the members it sends to (spec §12).
+    fn checked_group_send(
+        &self,
+        group: &GroupId,
+        class: Priority,
+        payload: &Bytes,
+    ) -> Result<GroupReceipt, SendError> {
+        if self.closed.load(Ordering::Acquire) {
+            return Err(SendError::Closed);
+        }
+        let held = self.groups.members(group).ok_or(SendError::UnknownGroup)?;
+        let members: Vec<Destination> = held
+            .into_iter()
+            .filter(|member| !self.backend.is_local(member))
+            .collect();
+        let smallest = members.iter().map(|m| self.backend.max_payload(m)).min();
+        if let Some(max) = smallest.filter(|max| payload.len() > *max) {
+            return Err(SendError::PayloadTooLarge { max });
+        }
+        // Counted only once the send goes out, among the members it sends to.
+        let turn = self.groups.next_turn(group);
+        let results = rotated(&members, turn)
+            .into_iter()
+            .map(|to| {
+                let result = self.checked_send(&to, class, payload.clone());
+                (to, result)
+            })
+            .collect();
+        Ok(GroupReceipt::new(results))
+    }
 }
 
 impl<B: Backend> Network for Ami<B> {
@@ -110,17 +160,24 @@ impl<B: Backend> Network for Ami<B> {
         self.checked_send(to, class, payload)
     }
 
+    fn define_group(&self, members: &[Destination]) -> Result<GroupId, GroupError> {
+        if self.closed.load(Ordering::Acquire) {
+            return Err(GroupError::Closed);
+        }
+        self.groups.define(members)
+    }
+
+    fn forget_group(&self, group: &GroupId) {
+        self.groups.forget(group);
+    }
+
     async fn send_group(
         &self,
-        _group: &GroupId,
-        _class: Priority,
-        _payload: Bytes,
+        group: &GroupId,
+        class: Priority,
+        payload: Bytes,
     ) -> Result<GroupReceipt, SendError> {
-        if self.closed.load(Ordering::Acquire) {
-            return Err(SendError::Closed);
-        }
-        // Group delivery arrives in Phase 3 (decision register D6).
-        Err(SendError::Unsupported)
+        self.checked_group_send(group, class, &payload)
     }
 
     /// After the node has closed, the aspect isn't registered with the

@@ -7,14 +7,16 @@
 
 mod backend;
 mod config;
+mod groups;
 mod inbound;
 mod network;
 
 pub use ami_types::{
-    Aspect, Delivery, Destination, GroupId, GroupReceipt, IdentityHash, LinkQuality, Priority,
-    ReceiptResolver, SendError, SendReceipt,
+    Aspect, Delivery, Destination, GroupDelivery, GroupError, GroupId, GroupReceipt, IdentityHash,
+    LinkQuality, Priority, ReceiptResolver, SendError, SendReceipt,
 };
 pub use backend::Backend;
 pub use config::InboundConfig;
+pub use groups::group_id;
 pub use inbound::{Inbound, InboundMessage, Inboxes};
 pub use network::{Ami, Network};

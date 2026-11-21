@@ -86,6 +86,12 @@ pub const TRANSFER_PEER_BYTES_MAX: usize = 8_388_608;
 /// Bytes held for incoming chunked transfers in all: 32 MiB.
 pub const TRANSFER_TOTAL_BYTES_MAX: usize = 33_554_432;
 
+/// Members a group may have, each counted once (spec §12, ADR 0011).
+pub const GROUP_MEMBERS_MAX: usize = 64;
+
+/// Groups a node holds at once (spec §12, ADR 0011).
+pub const GROUPS_MAX: usize = 16;
+
 // Checked when the crate builds, so a bad edit can't compile.
 const _: () = assert!(ENCRYPTED_MDU < PLAIN_MDU && PLAIN_MDU < MTU);
 const _: () = assert!(ENCRYPTED_MDU < LINK_MDU && LINK_MDU < PLAIN_MDU);

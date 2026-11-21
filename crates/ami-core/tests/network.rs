@@ -1,6 +1,6 @@
 //! The section 12 `Network` over a backend (decision register D29): sizes
 //! checked before the backend sees a payload, streams per aspect, group sends
-//! unsupported, link quality passed through, and closing.
+//! refused for a group not held, link quality passed through, and closing.
 
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
@@ -31,6 +31,10 @@ impl Backend for Loopback {
     fn register(&self, aspect: &Aspect) -> Destination {
         let first = aspect.as_str().bytes().next().unwrap_or(0);
         Destination::from_bytes([first; 16])
+    }
+
+    fn is_local(&self, _to: &Destination) -> bool {
+        false
     }
 
     fn max_payload(&self, to: &Destination) -> usize {
@@ -108,11 +112,11 @@ fn a_destination_that_takes_nothing_refuses_even_an_empty_payload() {
 }
 
 #[test]
-fn group_sends_are_unsupported_until_phase_3() {
+fn a_group_send_to_a_group_not_held_is_refused() {
     let ami = node();
     let group = GroupId::from_bytes([3; 16]);
     let result = block_on(ami.send_group(&group, Priority::Consensus, Bytes::new()));
-    assert_eq!(result.err(), Some(SendError::Unsupported));
+    assert_eq!(result.err(), Some(SendError::UnknownGroup));
     assert!(ami.backend().sent.lock().unwrap().is_empty());
 }
 

@@ -14,6 +14,10 @@ pub trait Backend: Send + Sync {
     /// announcing.
     fn register(&self, aspect: &Aspect) -> Destination;
 
+    /// Whether `to` is one of the node's own destinations, which a group send
+    /// leaves out (spec §12).
+    fn is_local(&self, to: &Destination) -> bool;
+
     /// The largest payload `to` accepts, after the class byte (D29).
     fn max_payload(&self, to: &Destination) -> usize;
 

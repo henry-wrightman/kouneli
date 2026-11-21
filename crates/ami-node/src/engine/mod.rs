@@ -124,6 +124,12 @@ impl Engine {
         self.identity
     }
 
+    /// Whether `to` is one of this node's destinations.
+    #[must_use]
+    pub fn is_local(&self, to: &Destination) -> bool {
+        self.destinations.contains_key(to)
+    }
+
     /// The node's destination for `aspect`, announced at `now` on every
     /// interface. The next periodic announce moves a full interval later.
     pub fn register(&mut self, aspect: &Aspect, now: Millis) -> Destination {

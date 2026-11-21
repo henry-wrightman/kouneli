@@ -164,19 +164,3 @@ impl Drop for ReceiptResolver {
         self.settle(Delivery::Unconfirmed);
     }
 }
-
-/// A group send was accepted.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct GroupReceipt {
-    /// Members the payload was handed to, not counting the sender.
-    pub members: usize,
-}
-
-impl GroupReceipt {
-    /// A receipt for a group send handed to `members` members.
-    #[must_use]
-    pub const fn accepted(members: usize) -> Self {
-        Self { members }
-    }
-}

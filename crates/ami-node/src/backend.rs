@@ -67,6 +67,10 @@ impl<C: Fn() -> Millis + Send + Sync> Backend for NodeBackend<C> {
         destination
     }
 
+    fn is_local(&self, to: &Destination) -> bool {
+        self.engine().is_local(to)
+    }
+
     fn max_payload(&self, _to: &Destination) -> usize {
         self.engine().max_payload()
     }
