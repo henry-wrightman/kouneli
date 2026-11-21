@@ -214,6 +214,27 @@ tests = [
 ]
 
 [[invariant]]
+id = "STORE-1"
+text = "A held message's receipt becomes Delivered only on the recipient's proof of one of its attempts or its link's acknowledgement, and Unconfirmed once its hold ends, its attempts run out or the node closes. No attempt is made after either, and a single packet still queued for it is dropped."
+tests = [
+    "ami-delivery::holds::store_1_a_late_proof_of_an_earlier_attempt_delivers",
+    "ami-delivery::holds::store_1_a_proof_by_another_identity_or_of_another_hash_settles_nothing",
+    "ami-delivery::holds::store_1_a_hold_ends_unconfirmed_and_withdraws_its_attempts",
+    "ami-node::held_sends::store_1_a_hold_ends_unconfirmed_and_its_queued_attempt_never_leaves",
+    "ami-node::held_sends::store_1_a_forged_proof_of_a_held_attempt_settles_nothing",
+    "ami-sim::holding::store_1_a_recipient_that_never_comes_back_is_never_sent_to_after",
+    "ami-sim::holding::store_1_closing_the_node_ends_what_it_holds",
+]
+
+[[invariant]]
+id = "STORE-2"
+text = "A node never holds more messages than its bounds: 32 for each destination and 512 in all."
+tests = [
+    "ami-delivery::holds::store_2_a_destination_holds_32_and_the_node_512",
+    "ami-node::held_sends::store_2_a_destination_holds_32_and_its_own_waits_unsent",
+]
+
+[[invariant]]
 id = "COMPAT-1"
 text = "In compatibility mode, Ami interoperates with the pinned reference Reticulum version for announces, links and single-packet delivery."
 # The interop tests run by hand or nightly (`just interop`), over TCP and
