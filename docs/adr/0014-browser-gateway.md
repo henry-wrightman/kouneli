@@ -1,6 +1,6 @@
 # ADR 0014: The browser gateway
 
-Status: proposed (2026-11-21), Phase 3 item 4. It needs a spec §3, §7 and §14 patch, which is a protected change. A draft of the §7 and §14 parts, and of `ami-ffi`'s §3 row, goes with this ADR; the new crates' §3 rows land with the work that creates them. Its dependencies are item 6's.
+Status: accepted (2026-11-21, the human), Phase 3 item 4 (D79). It takes effect with the human's spec §7 and §14 patch, with `ami-ffi`'s §3 row; the new crates' §3 rows land with the work that creates them. Its dependencies are item 6's.
 
 ## Context
 
@@ -38,7 +38,7 @@ Status: proposed (2026-11-21), Phase 3 item 4. It needs a spec §3, §7 and §14
   - But the gateway decrypts everything for its browsers, holds their identities or shares its own, and offers a second API that isn't §12 and must be secured on its own.
   - It doesn't meet goal 6's "one Rust core" or §12's identical API.
 
-## Decision (proposed)
+## Decision
 
 1. **Option A.** A browser runs an Ami node; the gateway is a node that browsers connect to.
 2. **Two new crates.** Their §3 rows land with the work that creates them, since `check-arch` fails on a §3 crate that isn't in the workspace:
