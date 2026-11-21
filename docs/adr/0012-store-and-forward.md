@@ -1,6 +1,6 @@
 # ADR 0012: Store-and-forward
 
-Status: proposed (2026-11-21), Phase 3 item 2. It needs a spec §10, §12 and §13 patch, which is a protected change shared with Kizuna; a draft goes with this ADR.
+Status: accepted (2026-11-21, the human), Phase 3 item 2. It takes effect with the human's spec §10, §12 and §13 patch, a protected change shared with Kizuna (D77).
 
 ## Context
 
@@ -48,7 +48,7 @@ So what needs holding is the traffic between phones and zone boxes, chosen per m
   - It needs Ami mode (Phase 3 item 3): a custody exchange, store-node discovery, and a way for the recipient to collect or be found.
   - Per-sender caps follow the link's identity.
 
-## Decision (proposed)
+## Decision
 
 1. **The application asks, per message, through send options.** §12 gains:
 

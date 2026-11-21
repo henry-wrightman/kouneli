@@ -17,14 +17,14 @@ Goal (spec §16): group delivery, store-and-forward, a browser gateway, serial a
    - **LoRa.** Whether deterministic transmit slots per member (§11, Kagai et al. 2026) are part of it, or wait for measurements.
 
    *Decided (D76, ADR 0011), taking effect with the human's §11 and §12 patch: groups defined by their members' destinations, each member's result in the receipt; one copy per member first, one transmission to members on a shared medium before the field test, relays forwarding only if zones span hops.*
-2. [ ] **Store-and-forward: what it is** (§1 goal 3, §10, §13). Messages held by relay nodes until the recipient appears, within size and time limits. Questions for an ADR and a §12 patch:
+2. [x] **Store-and-forward: what it is** (§1 goal 3, §10, §13). Messages held by relay nodes until the recipient appears, within size and time limits. Questions for an ADR and a §12 patch:
    - **Who holds.** Which nodes store for others (transport nodes, or ones configured to), and how a sender's node chooses one.
    - **How the recipient appears.** Its announce, a path request, or the recipient asking; and how a relay knows the message reached it.
    - **The API.** Whether `send` holds automatically when there's no path, or the application asks; and what the receipt says while the message waits (`Pending` for hours?).
    - **Limits** (§13): storage per destination and in total, expiry, and per-sender caps, so a relay can't be filled by one sender.
    - **Privacy.** Stored messages stay encrypted to the recipient, as single packets already are; what a relay learns from holding them.
 
-   *Proposed (ADR 0012, with a §10, §12 and §13 patch for the human): `send_until`, held by the sender's node and sent again when the recipient appears, until its proof or the hold ends; custody at store nodes only if two ends that are never up together need it.*
+   *Decided (D77, ADR 0012), taking effect with the human's §10, §12 and §13 patch: `send_with` and `SendOptions::hold`, held by the sender's node and sent again when the recipient appears, until its proof or the hold ends; custody at store nodes only if two ends that are never up together need it.*
 3. [ ] **Ami mode and its negotiation** (§4, §11). Group delivery and store-and-forward may each need something the reference doesn't carry. §11 says extensions are versioned and negotiated per peer, and a peer without them still interoperates. The decision register defers native mode "when Kizuna needs something compatibility mode can't carry". Decide whether items 1 and 2 need it, and if so how a peer learns another speaks Ami mode (announce app data, a link-level exchange, or a separate destination).
 4. [ ] **The browser gateway: an ADR** (§7, §14). Browsers can't open raw sockets, so they reach Ami through a WebSocket gateway. Questions:
    - Does the browser run Ami's core in WASM (`ami-ffi`'s WASM bindings, §3) with a WebSocket interface, or is it a thin client of a gateway node that holds the identity?

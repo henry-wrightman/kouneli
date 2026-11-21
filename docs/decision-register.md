@@ -1274,6 +1274,17 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **What it doesn't do:** sign membership lists, which first leave the node in stage 2, or settle transmit slots, which wait for collisions in the simulator.
 - **Revisit when:** stage 2's ADR is written, or the field test shows how far a zone spans.
 
+### D77. Store-and-forward, held by the sender's node first (ADR 0012)
+
+- **Why:** Phase 3 item 2, and the gate's "delivery to a node that was out of range". A path lasts days, so a recipient that has gone usually still has one and a send ends `Unconfirmed`; single packets carry no sender, so relays can't cap storage per sender. Kizuna's phones come and go, mostly talking to zone boxes that stay up, and its messages are idempotent.
+- **Choice (the human's, 2026-11-21):**
+  - **The application asks per message:** `send_with(to, class, payload, &SendOptions)`, with `SendOptions::new().hold(duration)`. `send` is unchanged, so consensus traffic is never held.
+  - **Stage 1: the sender's node holds the message** and sends it again, encrypted afresh, when the recipient appears, until its proof or its link's acknowledgement, or the hold ends. At most 7 days, 16 attempts spaced by a doubling proof wait, 32 held messages per destination and 512 a node (`SendError::HoldFull` past them). Not kept across restarts; a held message may arrive more than once.
+  - **Stage 2: custody at store nodes,** only if two ends that are never up together need it, after Ami mode (Phase 3 item 3).
+  - **Relays don't hold packets they can't forward:** they would hold the wrong ones.
+- **What it doesn't do:** fix stale paths for ordinary sends when a node moves (Phase 3 item 14), or keep held messages across restarts.
+- **Revisit when:** the field test shows how soon returning phones are heard, or Kizuna needs phone to phone.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
@@ -1284,7 +1295,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 | Wi-Fi HaLow and long-range Wi-Fi measurements | Before Phase 3's field test | Moved from Phase 2 item 12 by D75; the links carry IP, so TCP and UDP already run over them |
 | `ami-ffi` (UniFFI, WASM) | Phase 2 | |
 | Keys encrypted at rest, OS keystores | Phase 2 | See D10 |
-| Group delivery, store-and-forward | Phase 3 | Spec §16; group delivery decided in D76, store-and-forward is Phase 3 item 2 |
+| Group delivery, store-and-forward | Phase 3 | Spec §16; decided in D76 and D77, built in Phase 3 items 9 and 10 |
 | Interface access codes | Before any internet-exposed deployment | See D12 |
 | Ratchets, if the pinned reference has them | After the MVP, unless interop needs them | Confirmed in ADR 0004 |
 | Persistent path tables | When restart convergence hurts | See D13 |
