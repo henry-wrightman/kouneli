@@ -61,7 +61,7 @@ Status: draft for Phase 0. Values marked *provisional* must be confirmed by meas
 | `ami-link` | Encrypted sessions, delivery | types, crypto, wire | 6,500 |
 | `ami-iface` | Interface drivers: TCP, UDP, RNode serial or Bluetooth, KISS TNCs | types, wire | 8,000 |
 | `ami-transfer` | Chunked transfer: splitting, reassembly and its limits | types, crypto | 2,000 |
-| `ami-core` | Public API, wiring, backend trait | all of the above | 1,500 |
+| `ami-core` | Public API, wiring, backend trait, groups | all of the above | 2,500 |
 | `ami-node` | The Reticulum-compatible backend: a node engine with no I/O that wires routing, links, transfers and identity | types, crypto, wire, route, link, transfer, core | 9,000 |
 | `ami-sim` | Deterministic link simulator and simulator backend, dev-only | all | 4,500 |
 | `ami-ffi` | UniFFI bindings (Kotlin, Swift); the browser's come with their own crate (ADR 0014) | core, iface, runner | 1,000 |

@@ -206,6 +206,14 @@ tests = [
 ]
 
 [[invariant]]
+id = "GROUP-1"
+text = "A group send tries every member but the node's own destinations, one copy each in stage 1, and one member's failure never stops the others."
+tests = [
+    "ami-core::groups::group_1_one_members_failure_never_stops_the_others",
+    "ami-core::groups::group_1_the_nodes_own_destinations_are_left_out_of_the_send",
+]
+
+[[invariant]]
 id = "COMPAT-1"
 text = "In compatibility mode, Ami interoperates with the pinned reference Reticulum version for announces, links and single-packet delivery."
 # The interop tests run by hand or nightly (`just interop`), over TCP and
