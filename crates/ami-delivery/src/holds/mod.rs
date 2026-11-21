@@ -202,16 +202,12 @@ impl Holds {
     }
 
     /// The messages for `to` that may be attempted at `now`, oldest first, at
-    /// most [`RELEASED_MAX`]: not settled, attempts and spacing allowing, and
-    /// not still on a link.
+    /// most [`RELEASED_MAX`]: still held, spaced from its last attempt, and
+    /// not still on a link. After the last attempt the hold ends just as the
+    /// next would be due, so no more than [`ATTEMPTS_MAX`] are ever made.
     pub fn due(&self, to: &Destination, now: Millis) -> Vec<HeldId> {
         self.range(to)
-            .filter(|(_, held)| {
-                now < held.until
-                    && held.attempts < ATTEMPTS_MAX
-                    && held.next <= now
-                    && !held.link_pending()
-            })
+            .filter(|(_, held)| now < held.until && held.next <= now && !held.link_pending())
             .map(|(id, _)| *id)
             .take(RELEASED_MAX)
             .collect()

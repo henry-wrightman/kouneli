@@ -159,12 +159,17 @@ fn one_appearance_releases_the_oldest_four() {
 #[test]
 fn store_1_a_hold_ends_unconfirmed_and_withdraws_its_attempts() {
     let mut holds = Holds::default();
+    holds.set_spacing(Millis(1));
     let keys = IdentityKeys::generate().unwrap();
     let (id, receipt) = holds
         .hold(to(1), Priority::Consensus, b"m", Millis(5_000), Millis(100))
         .unwrap();
     let proof = sent(&mut holds, id, &keys, b"one", Millis(100));
+    assert!(!holds.is_empty());
     assert_eq!(holds.next_wake(), Some(Millis(5_100)));
+    // Spaced well within the hold, but not due once it has ended.
+    assert_eq!(holds.due(&to(1), Millis(5_099)), [id]);
+    assert!(holds.due(&to(1), Millis(5_100)).is_empty());
     holds.expire(Millis(5_099));
     assert!(holds.awaits(&proof.destination(), Millis(5_099)));
     assert!(
