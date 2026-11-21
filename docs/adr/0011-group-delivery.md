@@ -110,7 +110,7 @@ Deterministic transmit slots (§11) are about when each member transmits, not ho
   - its three `Network` implementations add `define_group` and `forget_group`;
   - `kz-sim` uses `group_id` and builds receipts with the constructor;
   - `kz-net` defines its committee as a group and reads each member's result from the receipt instead of from separate sends.
-- **The bindings:** `AmiNetwork` gains `defineGroup` and `forgetGroup`. `sendGroup`'s Kotlin result becomes a list of per-member records (destination, receipt or error), since iterators and borrowed results don't cross UniFFI.
+- **The bindings:** `AmiNetwork` gains `defineGroup` and `forgetGroup`. `sendGroup` returns an `AmiGroupReceipt` object: `members()` as a list of records (destination, receipt or error), since iterators and borrowed results don't cross UniFFI, and `delivery()` and `delivered()` as counts. Built with typed `TooManyMembers` and `TooManyGroups` errors carrying their bound.
 - **A new invariant, proposed as GROUP-1:** a group send tries every member except the node's own, and no member's failure stops the others. The human adds it to `spec/invariants.toml` with stage 1's tests.
 - **API vectors** for groups in `spec/vectors/` (API-2), shared with Kizuna, including `group_id` on fixed lists.
 - **D6 is superseded** once the patch lands. `GroupId`'s doc comment, which says `send_group` returns `Unsupported`, changes with stage 1.

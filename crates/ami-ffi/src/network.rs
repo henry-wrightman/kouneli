@@ -61,9 +61,9 @@ impl AmiNetwork {
     ///
     /// # Errors
     ///
-    /// [`AmiError::InvalidInput`] for a member that isn't 16 bytes, no
-    /// members or too many; [`AmiError::Limit`] when the node holds as many
-    /// groups as it may; [`AmiError::Closed`].
+    /// [`AmiError::InvalidInput`] for a member that isn't 16 bytes or no
+    /// members; [`AmiError::TooManyMembers`] and
+    /// [`AmiError::TooManyGroups`] with the bound; [`AmiError::Closed`].
     pub fn define_group(&self, members: Vec<Vec<u8>>) -> Result<Vec<u8>, AmiError> {
         let members = members
             .iter()

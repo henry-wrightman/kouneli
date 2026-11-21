@@ -173,6 +173,10 @@ fn a_group_send_crosses_the_bindings_with_each_members_result() {
     assert_eq!(tried.len(), 2, "a's own destination is left out");
     let reached = members.iter().find(|m| m.destination == to_b).unwrap();
     assert!(reached.error.is_none());
+    assert!(
+        reached.receipt.is_some(),
+        "a sent member carries its receipt"
+    );
     let missed = members.iter().find(|m| m.destination == nowhere).unwrap();
     assert_eq!(missed.error, Some(AmiSendError::NoPath));
     assert!(missed.receipt.is_none());
@@ -190,30 +194,35 @@ fn a_group_send_crosses_the_bindings_with_each_members_result() {
 }
 
 #[test]
-fn defining_groups_checks_their_members_and_the_bound() {
+fn defining_groups_checks_their_members_and_the_bounds() {
     let dir = Dir::new(0o700);
     let node = start(&dir);
     let network = node.network();
-    assert!(matches!(
-        network.define_group(vec![]),
-        Err(AmiError::InvalidInput { .. })
-    ));
+    let empty = network.define_group(vec![]);
+    assert!(matches!(empty, Err(AmiError::InvalidInput { .. })));
     let short = network.define_group(vec![vec![1; 3]]);
     assert!(matches!(short, Err(AmiError::InvalidInput { .. })));
+    let bad_id = network.forget_group(vec![1; 3]);
+    assert!(matches!(bad_id, Err(AmiError::InvalidInput { .. })));
+    let crowd: Vec<Vec<u8>> = (0..65).map(|i| vec![i; 16]).collect();
+    let too_many = network.define_group(crowd).err();
     assert!(matches!(
-        network.forget_group(vec![1; 3]),
-        Err(AmiError::InvalidInput { .. })
+        too_many,
+        Some(AmiError::TooManyMembers { max: 64 })
     ));
     for i in 0..16 {
         network.define_group(vec![vec![i; 16]]).unwrap();
     }
-    let full = network.define_group(vec![vec![0xF0; 16]]);
-    assert!(matches!(full, Err(AmiError::Limit { .. })));
-    let unknown = network.send_group(vec![0; 3], AmiPriority::Sync, b"x".to_vec());
+    let full = network.define_group(vec![vec![0xF0; 16]]).err();
+    assert!(matches!(full, Some(AmiError::TooManyGroups { max: 16 })));
+    let short_id = network.send_group(vec![0; 3], AmiPriority::Sync, b"x".to_vec());
     assert_eq!(
-        block_on(unknown).err(),
+        block_on(short_id).err(),
         Some(AmiSendError::InvalidDestination)
     );
+    node.shutdown();
+    let closed = network.define_group(vec![vec![0xF1; 16]]).err();
+    assert!(matches!(closed, Some(AmiError::Closed)));
 }
 
 #[test]
