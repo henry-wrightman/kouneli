@@ -21,7 +21,7 @@ Each test starts `amid` listening on 127.0.0.1 and the reference as its TCP clie
 ## Files
 
 - **`reference_peer.py`:** Ami's own driver for the reference, written against its public API.
-  - It writes the reference's config: one TCP client, TCP server or UDP interface on 127.0.0.1, no shared instance, and no LAN discovery. Flags turn on transport, stamping and stamp enforcement, all off by default.
+  - It writes the reference's config: one TCP client, TCP server or UDP interface on 127.0.0.1, no shared instance, and no LAN discovery. Flags turn on transport, stamping and stamp enforcement, all off by default. With stamping on, its announces carry stamps of value 8 rather than the reference's 25, which takes about a minute of proof of work on average.
   - It prints events as JSON lines and takes commands on stdin. The list is in the file.
 - **`frame_proxy.py`:** a TCP proxy that sits between two peers and writes every frame it sees, in hex, to a JSON lines file. Use it to capture what the reference sends, for example to confirm a fact ADR 0004 marks *observe*:
 
