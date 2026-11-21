@@ -26,9 +26,9 @@ use crate::links::Links;
 use crate::outbound::Outbound;
 use crate::path_requests::PathRequests;
 use crate::path_waits::PathWaits;
-use crate::receipts::Receipts;
 use crate::relay_links::RelayLinks;
-use crate::seen::SeenPackets;
+use ami_delivery::Receipts;
+use ami_delivery::SeenPackets;
 
 pub use forward::FORWARDED_MAX;
 

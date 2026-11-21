@@ -10,7 +10,7 @@ use ami_types::limits::LINK_TABLE_MAX;
 use ami_types::{Destination, IdentityHash, InterfaceId, LinkQuality, Priority, ReceiptResolver};
 use ami_wire::{IdentityKeys, IdentityPublic, Packet, TransportId};
 
-use crate::link_receipts::LinkReceipts;
+use ami_delivery::LinkReceipts;
 
 /// How long a link this node opened may carry no message before the node
 /// closes it (D43, *provisional*): as long as it may stay quiet before its

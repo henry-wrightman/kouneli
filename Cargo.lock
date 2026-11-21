@@ -45,6 +45,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ami-delivery"
+version = "0.0.0"
+dependencies = [
+ "ami-crypto",
+ "ami-link",
+ "ami-route",
+ "ami-types",
+ "ami-wire",
+]
+
+[[package]]
 name = "ami-ffi"
 version = "0.0.0"
 dependencies = [
@@ -80,6 +91,7 @@ version = "0.0.0"
 dependencies = [
  "ami-core",
  "ami-crypto",
+ "ami-delivery",
  "ami-link",
  "ami-route",
  "ami-transfer",
