@@ -882,6 +882,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **What it doesn't do:**
   - **Other bands.** EU 433 MHz and other countries' bands aren't in spec §7, so they're refused.
 - **Revisit when:** the regulations check (Left to the human) or a spec change corrects a value, or a deployment needs a region spec §7 doesn't list.
+- **Amateur use (D80):** `amid` refuses the amateur region until a radio interface has a callsign and identifies itself; the library keeps the region, with the radio off.
 
 ### D54. Learning the RNode protocol by observation
 
@@ -1178,6 +1179,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Settle amateur use.** `--region amateur` takes any frequency with no airtime or power limit, D53's policy, still proposed to the human as a spec change.
   - **Know how the device reads a bandwidth.** The device is sent `Bandwidth::hz`, rounded up (7,813 for 7.8 kHz); whether it takes that as the intended bandwidth is for the hardware session (ADR 0005).
 - **Revisit when:** a node needs more than one radio, or the radio is turned on (ADR 0005).
+- **Amateur use (D80):** `amid` refuses the amateur region until a radio interface has a callsign and identifies itself; the library keeps the region, with the radio off.
 
 ### D69. Phase 1 closes without real radios
 
@@ -1308,6 +1310,17 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Two new crates,** `ami-ws` and `ami-wasm`, whose §3 rows land with them; the rules both drivers apply move into `ami-node` first.
 - **What it doesn't do:** approve the dependencies (Phase 3 item 6), or settle whether kept browser keys are safe enough for Kizuna's light client.
 - **Revisit when:** the WebAssembly build is tried, or the reference's access-point mode is observed.
+
+### D80. Serial and packet radio: KISS, amateur only with identification (ADR 0015)
+
+- **Why:** Phase 3 item 5. §7 lists KISS gear for Phase 3; amateur licences generally require station identification, which no Ami radio sends, and forbid encryption, so no §12 message crosses an amateur interface.
+- **Choice (the human's, 2026-11-21):**
+  - **The RNode's gate, port and channel become radio-neutral first** (an airtime model, a configured baud rate, widths in hertz), with the RNode's tests unchanged.
+  - **A KISS interface in `ami-iface`,** over serial or a software TNC's TCP port: data frames on port 0, TNC settings and READY flow control as the reference uses, full duplex off, frames of the full MTU, airtime from the bit rate with room for bit stuffing. Licence-free gear first.
+  - **Amateur use needs a callsign and identification** before the first transmission, on an interval and at the end, for every radio (§7). Until then `amid` refuses it.
+  - **`ami-iface`'s budget is 8,000 lines.**
+- **What it doesn't do:** AX.25 framing, which waits for item 8 or an interop need; or settle the regulations, which are item 8's.
+- **Revisit when:** item 8 answers the amateur questions, or a deployment needs AX.25 or ISM rows §7 lacks.
 
 ## Deferred past the MVP
 
