@@ -1252,6 +1252,17 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Rank anything else,** such as bitrate or the interface's score.
 - **Revisit when:** a destination needs paths on several interfaces at once, such as for failover, or the RNode driver marks real interfaces.
 
+### D75. Wi-Fi HaLow and long-range Wi-Fi are measured before Phase 3's field test
+
+- **Why:** spec §7 lists Wi-Fi HaLow and long-range Wi-Fi for Phase 2, as validator backhaul for Kizuna zones. They carry IP, so Ami's TCP and UDP interfaces already run over them; what's left is measuring real links (Phase 2 item 12). No such hardware is at hand, and §16's Phase 2 gate doesn't ask for it.
+- **Choice (the human's, 2026-11-20):**
+  - **Item 12 moves to before Phase 3's field test,** with the real-radio measurements D69 moved there. The field test is where Kizuna's zones first use the backhaul.
+  - **The measurements:** bitrate and round trip on a real link, delivery-proof times, each priority class's throughput under load, and whether UDP broadcast crosses the bridge. Fixes follow what they show, such as the bitrate the announce budget assumes (D21).
+- **What it doesn't do:**
+  - **Change spec §7.** No new interface is needed: the links are IP, and TCP and UDP shipped in Phase 1.
+  - **Change Phase 2's gate.** Bluetooth LE between two phones is still needed before Phase 2 closes.
+- **Revisit when:** HaLow or long-range Wi-Fi hardware is at hand, or the field test is planned.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
@@ -1259,6 +1270,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 | The radio on, real-radio measurements | Before Phase 3's field test | Moved from the Phase 1 gate by D69; the RNode driver is built with the radio off |
 | Two relay behaviours still to observe (ADR 0004) | When relay behaviour matters to interop | Moved from Phase 1 item 5 by D69 |
 | RNode over Bluetooth | Before Phase 3's field test | A radio, so it moved with the radio by D69; needs Android's Bluetooth (Phase 2) first |
+| Wi-Fi HaLow and long-range Wi-Fi measurements | Before Phase 3's field test | Moved from Phase 2 item 12 by D75; the links carry IP, so TCP and UDP already run over them |
 | `ami-ffi` (UniFFI, WASM) | Phase 2 | |
 | Keys encrypted at rest, OS keystores | Phase 2 | See D10 |
 | Group delivery, store-and-forward | Phase 3 | Spec §16; see D6 |
