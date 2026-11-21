@@ -265,8 +265,9 @@ fn store_1_a_forged_proof_of_a_held_attempt_settles_nothing() {
     let mut forged = explicit.packet_bytes();
     forged[2 + 16 + 1 + 31] ^= 1;
     let score = a.interface_score(LINK, NOW).unwrap();
-    // Forged without a signature check, so a flood leaves the budget.
-    for _ in 0..50 {
+    // Forged without a signature check, so a flood of as many as the
+    // interface's proofs budget allows a second leaves it for the real one.
+    for _ in 0..100 {
         a.receive(LINK, &forged, NOW);
     }
     assert!(a.interface_score(LINK, NOW).unwrap() < score);
