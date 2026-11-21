@@ -13,6 +13,8 @@ Agreed with the human on 2026-11-18, for Ami and Kizuna alike. The full suite wa
 | `just interop` | When the wire format or the daemon changed | The interop suite against the pinned reference (ADR 0004) |
 | `just kotlin-check` | When the bindings or the vectors change; needs a JDK 17 or later | The API vectors (API-2) through the generated Kotlin on the host JVM, with the pinned Gradle wrapper (ADR 0008) |
 | `just android-library` | When `android/ami` or the bindings change; needs a JDK and the Android SDK at `ANDROID_HOME` | The Android library's unit tests and lint, and its AAR (ADR 0007, 0009) |
+| `just interop-android SERIAL [python]` | When the bindings, the library or the protocol change; needs the NDK, an emulator for UDP, and the reference | The Phase 1 interop suite with Ami in the rig app on that device (ADR 0010) |
+| `just interop-ble A B` | The same, with two phones | Ami to Ami over Bluetooth LE between the two phones (D71) |
 | `just android [api]` | When an Android app needs the libraries; needs the Android NDK at `ANDROID_NDK_HOME` | `ami-ffi` built for each Android target, and its Kotlin, in `target/android` (ADR 0006) |
 | QA session | At milestones the human plans | Full mutation testing, the interop suite with `--test-threads 1`, and a Kizuna devnet run, then the fixes they need |
 

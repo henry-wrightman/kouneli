@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The interop rig (ADR 0010). Debug only: the host starts it with
+     `adb shell am start -n ami.rig/.RigActivity`. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- allowBackup="false" covers Android before 12, so fullBackupContent
+         would add nothing; the extraction rules cover 12 and later. -->
+    <application
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:label="Ami rig"
+        tools:ignore="DataExtractionRules">
+        <activity
+            android:name=".RigActivity"
+            android:exported="true" />
+    </application>
+</manifest>
