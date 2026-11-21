@@ -171,7 +171,7 @@ Delivery receipts are signed by the recipient, so senders and applications can p
 These are versioned and negotiated per peer. A peer that doesn't support them still interoperates in compatibility mode.
 
 - **Priority classes:** `control`, `consensus`, `payment`, `sync`, `bulk`, from highest to lowest. `control` is always sent first. Under sustained load, the other classes share each interface's sending by weight, 8, 4, 2 and 1 from `consensus` down, so higher classes send most and lower classes still move; a class with nothing waiting leaves its share to the others.
-- **Group delivery:** efficient delivery to a fixed, signed membership list, such as a Kizuna zone's validators, without flooding the whole mesh. On LoRa, evaluate deterministic transmit slots per member, which kept a 4-node consensus group collision-free at SF10 in Kagai et al. 2026 (about 1.44 s per slot for 120-byte packets).
+- **Group delivery:** efficient delivery to a fixed, signed membership list, such as a Kizuna zone's validators, without flooding the whole mesh. On LoRa, evaluate deterministic transmit slots per member, which kept a 4-node consensus group collision-free at SF10 in Kagai et al. 2026 (about 1.44 s per slot for 120-byte packets). Until one transmission can reach several members, a group send is one copy per member over ordinary single packets, so it needs no negotiation; the membership list never leaves the node, so it isn't signed yet (ADR 0011).
 - **Frame-sized messages:** on LoRa, losses rise sharply above about 124 bytes per frame (as cited in that paper). Ami reports the largest single-frame payload per interface so applications can keep frequent messages within one frame.
 - **Link quality reports:** recent loss, latency and capacity per peer, exposed to applications.
 
@@ -185,6 +185,8 @@ pub trait Network: Send + Sync {
     fn max_payload(&self, to: &Destination) -> usize;
     async fn send(&self, to: &Destination, class: Priority, payload: Bytes)
         -> Result<SendReceipt, SendError>;
+    fn define_group(&self, members: &[Destination]) -> Result<GroupId, GroupError>;
+    fn forget_group(&self, group: &GroupId);
     async fn send_group(&self, group: &GroupId, class: Priority, payload: Bytes)
         -> Result<GroupReceipt, SendError>;
     fn subscribe(&self, aspect: &Aspect) -> Inbound; // bounded stream
@@ -200,7 +202,18 @@ pub enum SendError {
     NotPermitted,                   // no allowed interface can carry it (§7, §13)
     Closed,                         // the node is shutting down
     Unsupported,                    // this node doesn't offer the operation yet
+    UnknownGroup,                   // no group with this id is defined here
 }
+
+#[non_exhaustive]
+pub enum GroupError {
+    Empty,                          // no members
+    TooManyMembers { max: usize },  // above the members a group may have
+    TooManyGroups { max: usize },   // above the groups a node may hold
+    Closed,                         // the node is shutting down
+}
+
+pub fn group_id(members: &[Destination]) -> GroupId; // the same on every node
 
 #[derive(Clone, Debug)]
 #[non_exhaustive]
@@ -209,6 +222,26 @@ pub struct SendReceipt { /* opaque */ }
 impl SendReceipt {
     pub fn delivery(&self) -> Delivery;        // now, never waits
     pub async fn delivered(&self) -> Delivery; // waits until it is no longer Pending
+}
+
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct GroupReceipt { /* opaque */ }
+
+impl GroupReceipt {
+    pub fn new(results: Vec<(Destination, Result<SendReceipt, SendError>)>) -> Self;
+    pub fn members(&self) -> &[(Destination, Result<SendReceipt, SendError>)]; // each member tried
+    pub fn delivery(&self) -> GroupDelivery;          // now, never waits
+    pub async fn delivered(&self) -> GroupDelivery;   // waits until none is pending
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct GroupDelivery {
+    pub delivered: usize,   // receipts Delivered
+    pub unconfirmed: usize, // receipts Unconfirmed
+    pub pending: usize,     // receipts still Pending
+    pub not_sent: usize,    // members whose send returned an error
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -228,7 +261,11 @@ Rules:
 - When a stream is full, the message to drop is chosen from the queued messages and the arriving one: the lowest priority class present, and within that class the oldest. Every drop is counted. A lower class never displaces a higher one.
 - A stream yields higher classes first and, within a class, messages in the order they arrived at this node. No other order is guaranteed: not across classes, not across senders, and not the order a sender sent in.
 - `Inbound` offers `try_recv`, which never waits, and `async fn recv`, which waits for the next message. After the node closes, `recv` still returns the messages already queued, then `None`. Both follow the order rule above. Neither needs a particular async runtime, and no runtime type appears in this API. `Inbound` also reports how many messages are queued and how many have been dropped.
-- Until group delivery (§11) arrives in Phase 3, `send_group` returns `SendError::Unsupported`. Applications send to each member with `send`.
+- A group is defined by its members' destinations. Its id is `group_id(members)`: the first 16 bytes of SHA-256 over the ASCII bytes `ami.group`, then each distinct member's destination in ascending byte order. Every node that defines the same list gets the same id, and a changed list is a new group. A node holds at most 16 groups of at most 64 distinct members each.
+- `forget_group` removes a group for every caller on the node. Forgetting an unknown id does nothing, and receipts already returned stay valid.
+- `send_group` fails as a whole only when the node is closed, the group isn't defined here, or the payload is above the smallest `max_payload` among the members it sends to. Otherwise every member is tried, in an order that starts one place later on each send, and each member's result is in the `GroupReceipt`: one member's failure never stops the others. The node's own destinations are left out of the send and the receipt.
+- `GroupReceipt::delivered` with no members returns at once.
+- How a group send travels is internal and may change by interface (ADR 0011): one copy per member today, one transmission to members on a shared medium later. The API and the receipt stay the same.
 - The API is identical in the real backends and the simulator.
 - Conformance test vectors for this API live in `spec/vectors/` and are shared with Kizuna.
 

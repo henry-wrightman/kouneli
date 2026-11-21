@@ -70,6 +70,7 @@ Tokio, kept to the edges: its runtime runs only in `ami-iface` and `amid`, and `
   - For a committee of 4 to about 20 validators over TCP and UDP, sending to each member costs little.
 - **Kizuna:** its spec §14 says validator traffic uses group delivery, so Kizuna needs a matching note until Phase 3.
 - **Revisit when:** Phase 3 starts, or Kizuna runs over LoRa. There, sending one copy per member multiplies the airtime used.
+- **Superseded by D76 (ADR 0011)** once its §12 patch lands: `send_group` delivers, one copy per member at first.
 
 ### D7. Facts the spec marks *verify*
 
@@ -1263,6 +1264,16 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Change Phase 2's gate.** Bluetooth LE between two phones is still needed before Phase 2 closes.
 - **Revisit when:** HaLow or long-range Wi-Fi hardware is at hand, or the field test is planned.
 
+### D76. Group delivery (ADR 0011)
+
+- **Why:** Phase 3 item 1. Kizuna's committees of 4 to 21 validators get proposals, TCs and forwarded transactions, and handle each member's result on their own (Kizuna D-19). On LoRa at 1% duty cycle, one copy per member carries only a couple of proposals an hour.
+- **Choice (the human's, 2026-11-21):**
+  - **Groups are defined by their members' destinations** (`define_group`, `forget_group`). The id, `group_id(members)`, is the same on every node, and a changed list is a new group. At most 64 members a group and 16 groups a node.
+  - **`send_group` tries every member, and the receipt holds each member's result.** It fails as a whole only when the node is closed, the group is unknown (`SendError::UnknownGroup`), or the payload is too large for some member.
+  - **In stages.** One copy per member first, in `ami-core`, with no wire change. Then one transmission to the members who hear the sender directly on LoRa, before the field test. Relays forwarding toward members only if zones span hops.
+- **What it doesn't do:** sign membership lists, which first leave the node in stage 2, or settle transmit slots, which wait for collisions in the simulator.
+- **Revisit when:** stage 2's ADR is written, or the field test shows how far a zone spans.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
@@ -1273,7 +1284,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 | Wi-Fi HaLow and long-range Wi-Fi measurements | Before Phase 3's field test | Moved from Phase 2 item 12 by D75; the links carry IP, so TCP and UDP already run over them |
 | `ami-ffi` (UniFFI, WASM) | Phase 2 | |
 | Keys encrypted at rest, OS keystores | Phase 2 | See D10 |
-| Group delivery, store-and-forward | Phase 3 | Spec §16; see D6 |
+| Group delivery, store-and-forward | Phase 3 | Spec §16; group delivery decided in D76, store-and-forward is Phase 3 item 2 |
 | Interface access codes | Before any internet-exposed deployment | See D12 |
 | Ratchets, if the pinned reference has them | After the MVP, unless interop needs them | Confirmed in ADR 0004 |
 | Persistent path tables | When restart convergence hurts | See D13 |
