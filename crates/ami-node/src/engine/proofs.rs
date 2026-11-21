@@ -45,7 +45,8 @@ impl Engine {
         let Ok(proof) = ProofPacket::from_packet(packet) else {
             return;
         };
-        if self.receipts.awaits(&proof.destination(), now) {
+        let to = proof.destination();
+        if self.receipts.awaits(&to, now) || self.holds.awaits(&to, now) {
             self.take_own_proof(&proof, interface, now);
         } else {
             self.pass_proof_back(packet, &proof, interface, now);
@@ -59,11 +60,11 @@ impl Engine {
     /// interface's score, as a bad announce does; an explicit one claiming
     /// another hash fails before it spends anything (D52).
     fn take_own_proof(&mut self, proof: &ProofPacket, interface: InterfaceId, now: Millis) {
-        let forged = self.receipts.claims_other(proof);
+        let forged = self.receipts.claims_other(proof) || self.holds.claims_other(proof);
         if !forged && !self.verification_allowed(interface, Flow::Anonymous, now) {
             return;
         }
-        if forged || !self.receipts.prove(proof, now) {
+        if forged || !(self.receipts.prove(proof, now) || self.prove_held(proof, now)) {
             self.router.report_bad_announce(interface, now);
         }
     }
@@ -118,13 +119,16 @@ impl Engine {
     pub fn abandon_receipts(&mut self) {
         self.receipts.clear();
         self.links.abandon_receipts();
+        self.abandon_held();
     }
 
     /// How long a single packet's proof is awaited before its receipt is
     /// unconfirmed (spec §12, D61), [`crate::PROOF_WAIT`] by default.
-    /// Packets already sent keep the wait they were sent with.
+    /// Packets already sent keep the wait they were sent with. Attempts at
+    /// held messages are spaced from it (ADR 0012).
     pub fn set_proof_wait(&mut self, wait: Millis) {
         self.receipts.set_wait(wait);
+        self.holds.set_spacing(wait);
     }
 
     /// Spends `interface`'s inbound budget, in `flow`, and a signature check

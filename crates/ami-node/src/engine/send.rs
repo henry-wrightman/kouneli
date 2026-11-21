@@ -16,6 +16,18 @@ use ami_wire::{
 use super::{Engine, SINGLE_PAYLOAD_MAX, micros};
 use crate::links::{LinkSend, Produced};
 
+/// The interface a packet leaves by, and the relay it goes through.
+pub(super) type Route = (InterfaceId, Option<TransportId>);
+
+/// What a send went out as.
+pub(super) enum Sent {
+    /// A message on the link to the destination, with its receipt.
+    Link(SendReceipt),
+    /// A single packet with this hash, sealed for this identity, by this
+    /// route.
+    Single([u8; SHA256_LEN], Box<IdentityPublic>, Route),
+}
+
 impl Engine {
     /// Sends `payload` to `to` in `class`, on the interface its path came
     /// from: on the link this node opened to `to` if it is open and can take
@@ -52,13 +64,44 @@ impl Engine {
         payload: &[u8],
         now: Millis,
     ) -> Result<SendReceipt, SendError> {
+        match self.route_send(to, class, payload, None, now)? {
+            Sent::Link(receipt) => Ok(receipt),
+            Sent::Single(hash, identity, route) => {
+                let (receipt, resolver) = SendReceipt::tracked();
+                self.receipts.expect(hash, *identity, resolver, now);
+                if self.open_links && !self.links.has_link_to(to) {
+                    self.start_link(to, &identity, route, now);
+                }
+                Ok(receipt)
+            }
+        }
+    }
+
+    /// Sends `payload` along `via`, or else `to`'s path: on the link this
+    /// node opened to `to` if it is on that route, or as a single packet.
+    /// Opens no link. A link on another route than `via` is left alone: the
+    /// path the router keeps hasn't moved.
+    pub(super) fn route_send(
+        &mut self,
+        to: &Destination,
+        class: Priority,
+        payload: &[u8],
+        via: Option<Route>,
+        now: Millis,
+    ) -> Result<Sent, SendError> {
         if payload.len() > SINGLE_PAYLOAD_MAX {
             return Err(SendError::PayloadTooLarge {
                 max: SINGLE_PAYLOAD_MAX,
             });
         }
-        let path = self.router.path(to, now).ok_or(SendError::NoPath)?;
-        let (interface, next_hop) = (path.interface(), path.next_hop());
+        let route = match via {
+            Some(route) => route,
+            None => {
+                let path = self.router.path(to, now).ok_or(SendError::NoPath)?;
+                (path.interface(), path.next_hop())
+            }
+        };
+        let (interface, next_hop) = route;
         // Routing keeps paths through a closed interface until they expire.
         if !self.interfaces.contains(&interface) {
             return Err(SendError::NoPath);
@@ -71,18 +114,13 @@ impl Engine {
         if !self.outbound.has_room(class, interface) {
             return Err(SendError::QueueFull { class });
         }
-        let route = (interface, next_hop);
-        if let Some(receipt) = self.send_on_link(to, route, class, payload, now) {
-            return Ok(receipt);
+        let on_route = via.is_none() || self.links.route_to(to) == Some(route);
+        if on_route && let Some(receipt) = self.send_on_link(to, route, class, payload, now) {
+            return Ok(Sent::Link(receipt));
         }
         let identity = self.router.identity(to).ok_or(SendError::NoPath)?;
         let hash = self.send_single(to, &identity, next_hop, class, payload, interface)?;
-        let (receipt, resolver) = SendReceipt::tracked();
-        self.receipts.expect(hash, identity, resolver, now);
-        if self.open_links && !self.links.has_link_to(to) {
-            self.start_link(to, &identity, route, now);
-        }
-        Ok(receipt)
+        Ok(Sent::Single(hash, Box::new(identity), route))
     }
 
     /// Sends on the link this node started to `to`, if it is open, still on
@@ -93,7 +131,7 @@ impl Engine {
     fn send_on_link(
         &mut self,
         to: &Destination,
-        route: (InterfaceId, Option<TransportId>),
+        route: Route,
         class: Priority,
         payload: &[u8],
         now: Millis,
@@ -130,7 +168,7 @@ impl Engine {
         &mut self,
         to: &Destination,
         identity: &IdentityPublic,
-        route: (InterfaceId, Option<TransportId>),
+        route: Route,
         now: Millis,
     ) {
         let Some((on, request)) = self.links.start(*to, identity, route, micros(now)) else {

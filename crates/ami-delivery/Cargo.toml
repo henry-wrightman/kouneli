@@ -1,6 +1,6 @@
 [package]
 name = "ami-delivery"
-description = "What becomes of a sent message: receipts, link receipts and duplicate suppression"
+description = "What becomes of a sent message: receipts, link receipts, duplicate suppression and held messages"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

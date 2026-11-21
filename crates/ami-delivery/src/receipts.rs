@@ -55,7 +55,7 @@ impl Awaiting {
 }
 
 /// Where a proof of the packet with `hash` is addressed.
-fn proof_destination(hash: &[u8; SHA256_LEN]) -> Destination {
+pub(crate) fn proof_destination(hash: &[u8; SHA256_LEN]) -> Destination {
     let mut bytes = [0; TRUNCATED_HASH_LEN];
     for (to, from) in bytes.iter_mut().zip(hash) {
         *to = *from;

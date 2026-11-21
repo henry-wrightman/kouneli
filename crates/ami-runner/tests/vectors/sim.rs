@@ -2,9 +2,11 @@
 //! node joined to every other by a lossless link.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
 use ami_core::{
     Aspect, Destination, GroupError, GroupId, Inbound, InboundConfig, Network, Priority, SendError,
+    SendOptions,
 };
 use ami_sim::{LinkConfig, SimNet, SimNode};
 use bytes::Bytes;
@@ -90,12 +92,18 @@ impl Harness for SimHarness {
         to: &Destination,
         class: Priority,
         payload: Vec<u8>,
+        hold: Duration,
     ) -> Result<(), SendError> {
-        let sent = self
-            .node(from)
-            .network()
-            .send(to, class, Bytes::from(payload));
-        super::ready(sent).map(|_| ())
+        let network = self.node(from).network();
+        let payload = Bytes::from(payload);
+        // A plain send goes through `send`, so both calls are covered.
+        let sent = if hold.is_zero() {
+            super::ready(network.send(to, class, payload))
+        } else {
+            let options = SendOptions::new().hold(hold);
+            super::ready(network.send_with(to, class, payload, &options))
+        };
+        sent.map(|_| ())
     }
 
     fn settle(&mut self) {

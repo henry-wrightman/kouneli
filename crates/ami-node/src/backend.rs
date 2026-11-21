@@ -6,7 +6,9 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use ami_core::Backend;
 use ami_route::Millis;
-use ami_types::{Aspect, Destination, IdentityHash, LinkQuality, Priority, SendError, SendReceipt};
+use ami_types::{
+    Aspect, Destination, IdentityHash, LinkQuality, Priority, SendError, SendOptions, SendReceipt,
+};
 use bytes::Bytes;
 
 use crate::Engine;
@@ -93,6 +95,31 @@ impl<C: Fn() -> Millis + Send + Sync> Backend for NodeBackend<C> {
             self.notify();
         }
         sent
+    }
+
+    fn send_held(
+        &self,
+        to: &Destination,
+        class: Priority,
+        payload: Bytes,
+        options: &SendOptions,
+    ) -> Result<SendReceipt, SendError> {
+        let now = (self.clock)();
+        let hold = Millis(u64::try_from(options.held_for().as_millis()).unwrap_or(u64::MAX));
+        let mut engine = self.engine();
+        let before = engine.queued();
+        let held = engine.send_held(to, class, &payload, hold, now);
+        let queued = engine.queued() != before;
+        drop(engine);
+        if queued {
+            self.notify();
+        }
+        held
+    }
+
+    /// Held messages end unconfirmed when the node closes (spec §12).
+    fn close(&self) {
+        self.engine().abandon_held();
     }
 
     fn link_quality(&self, peer: &IdentityHash) -> Option<LinkQuality> {

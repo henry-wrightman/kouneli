@@ -44,6 +44,10 @@ sealed interface Step {
         val aspect: String,
         val priority: AmiPriority,
         val payload: Payload,
+        /** Milliseconds to hold it for; zero is a plain send. */
+        val holdMs: Long,
+        /** How many times it is sent, each expecting [expect]. */
+        val times: Int,
         /** `null` for "ok", else the error kind. */
         val expect: String?,
     ) : Step
@@ -122,7 +126,8 @@ private fun step(element: JsonElement): Step {
     val step = element.jsonObject
     when (val op = step.text("op")) {
         "subscribe" -> only(step, "op", "node", "aspect")
-        "send" -> only(step, "op", "from", "to", "aspect", "class", "payload", "expect")
+        "send" ->
+            only(step, "op", "from", "to", "aspect", "class", "payload", "hold_ms", "times", "expect")
         "settle" -> only(step, "op")
         "expect_inbound" -> only(step, "op", "node", "aspect", "payloads", "dropped")
         "expect_link_quality" -> only(step, "op", "node", "peer", "present")
@@ -139,6 +144,8 @@ private fun step(element: JsonElement): Step {
             aspect = step.text("aspect"),
             priority = priority(step.text("class")),
             payload = payload(step.getValue("payload")),
+            holdMs = step["hold_ms"]?.jsonPrimitive?.long?.also { require(it >= 0) } ?: 0,
+            times = step["times"]?.jsonPrimitive?.int?.also { require(it >= 1) } ?: 1,
             expect = when (val expect = step.getValue("expect")) {
                 is JsonPrimitive -> null.also { require(expect.content == "ok") }
                 else -> expect.jsonObject.text("error")

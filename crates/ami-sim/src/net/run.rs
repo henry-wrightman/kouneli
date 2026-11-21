@@ -82,6 +82,9 @@ impl SimNet {
         for wire in &mut self.wires {
             while let Ok(Some(delivery)) = wire.link.poll(at) {
                 moved = true;
+                if !wire.reaches {
+                    continue;
+                }
                 if let Some(node) = self.nodes.get(wire.to) {
                     let mut engine = node.network.backend().engine();
                     engine.receive(wire.to_interface, &delivery.frame, now);

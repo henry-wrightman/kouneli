@@ -59,7 +59,10 @@ private fun send(step: Step.Send, nodes: Nodes, sent: Sent, at: String) {
     val destination = nodes.destination(step.to, step.aspect)
     val bytes = step.payload.bytes(nodes.maxPayload(step.from, destination))
     sent[Triple(step.to, step.aspect, step.payload.byte)] = bytes.size
-    assertEquals(step.expect, nodes.send(step.from, destination, step.priority, bytes), at)
+    repeat(step.times) { time ->
+        val result = nodes.send(step.from, destination, step.priority, bytes, step.holdMs)
+        assertEquals(step.expect, result, "$at, send $time")
+    }
 }
 
 /** The bytes an expectation names: an exact length, or what the matching send used. */

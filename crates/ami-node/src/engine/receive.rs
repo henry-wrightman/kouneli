@@ -56,8 +56,11 @@ impl Engine {
             // The node's own announces, heard back, give it no path to itself.
             Ok(announce) if self.destinations.contains_key(&announce.destination()) => {}
             Ok(announce) => {
-                self.router.on_announce(&announce, interface, now);
-                self.answer_waiting(&announce.destination(), now);
+                let outcome = self.router.on_announce(&announce, interface, now);
+                let to = announce.destination();
+                self.answer_waiting(&to, now);
+                let via = (interface, announce.transport_id());
+                self.release_held(&to, (outcome, announce.emission_time()), via, now);
             }
             Err(_) => self.router.report_bad_announce(interface, now),
         }
@@ -142,5 +145,6 @@ impl Engine {
         }
         let produced = self.links.handle(packet, micros(now));
         self.apply(produced);
+        self.settle_held_links();
     }
 }
