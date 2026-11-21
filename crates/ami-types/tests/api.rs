@@ -82,11 +82,6 @@ fn send_error_is_a_std_error() {
 fn receipts_record_acceptance() {
     // Nothing tracks a plain accepted receipt, so no answer is coming.
     assert_eq!(SendReceipt::accepted().delivery(), Delivery::Unconfirmed);
-    let group = GroupReceipt::new(vec![(
-        Destination::from_bytes([4; 16]),
-        Ok(SendReceipt::accepted()),
-    )]);
-    assert_eq!(group.members().len(), 1);
 }
 
 /// Polls `future` once with a waker that counts its wakes.
@@ -203,4 +198,41 @@ fn interface_ids_keep_their_number() {
     assert_eq!(id.get(), 7);
     assert_eq!(id.to_string(), "if7");
     assert!(ami_types::InterfaceId::new(1) < id);
+}
+
+#[test]
+fn a_group_receipt_counts_each_members_fate() {
+    let (pending, resolver) = SendReceipt::tracked();
+    let receipt = GroupReceipt::new(vec![
+        (
+            Destination::from_bytes([1; 16]),
+            Ok(SendReceipt::accepted()),
+        ),
+        (Destination::from_bytes([2; 16]), Err(SendError::NoPath)),
+        (Destination::from_bytes([3; 16]), Ok(pending)),
+    ]);
+    let tried: Vec<Destination> = receipt.members().iter().map(|(to, _)| *to).collect();
+    assert_eq!(
+        tried,
+        [[1; 16], [2; 16], [3; 16]].map(Destination::from_bytes)
+    );
+    let now = receipt.clone().delivery();
+    assert_eq!(
+        (now.delivered, now.unconfirmed, now.pending, now.not_sent),
+        (0, 1, 1, 1)
+    );
+    resolver.delivered();
+    let mut settled = pin!(receipt.delivered());
+    let Poll::Ready(done) = poll_once(settled.as_mut(), &Arc::new(Wakes::default())) else {
+        panic!("every receipt has settled");
+    };
+    assert_eq!(
+        (
+            done.delivered,
+            done.unconfirmed,
+            done.pending,
+            done.not_sent
+        ),
+        (1, 1, 0, 1)
+    );
 }

@@ -1,8 +1,8 @@
 //! Groups (spec §12, ADR 0011, D76): defined by their members'
 //! destinations, at most [`GROUPS_MAX`] a node and [`GROUP_MEMBERS_MAX`]
 //! distinct members each. Each send to a group starts one member later than
-//! the last, so when a queue fills it isn't always the same members that
-//! miss out.
+//! the last among those it sends to, so when a queue fills it isn't always
+//! the same members that miss out.
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -42,22 +42,16 @@ fn id_of(sorted: &[Destination]) -> GroupId {
     GroupId::from_bytes(id)
 }
 
-/// One group: its members in order, and where the next send starts.
+/// One group: its members in order, and how many sends have gone out to it.
+#[derive(Debug)]
 struct Group {
     members: Vec<Destination>,
-    next: usize,
+    turns: usize,
 }
 
 /// The groups a node holds.
+#[derive(Debug)]
 pub struct Groups(Mutex<BTreeMap<GroupId, Group>>);
-
-impl core::fmt::Debug for Groups {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("Groups")
-            .field("held", &self.lock().len())
-            .finish()
-    }
-}
 
 impl Groups {
     /// No groups yet.
@@ -87,7 +81,7 @@ impl Groups {
             if groups.len() >= GROUPS_MAX {
                 return Err(GroupError::TooManyGroups { max: GROUPS_MAX });
             }
-            groups.insert(id, Group { members, next: 0 });
+            groups.insert(id, Group { members, turns: 0 });
         }
         Ok(id)
     }
@@ -97,15 +91,25 @@ impl Groups {
         self.lock().remove(group);
     }
 
-    /// `group`'s members in the order this send tries them, starting one
-    /// later than the last send did, or `None` if it isn't held.
-    pub fn next_order(&self, group: &GroupId) -> Option<Vec<Destination>> {
-        let mut groups = self.lock();
-        let held = groups.get_mut(group)?;
-        let count = held.members.len();
-        let start = held.next.checked_rem(count).unwrap_or(0);
-        held.next = start.saturating_add(1).checked_rem(count).unwrap_or(0);
-        let (head, tail) = held.members.split_at(start);
-        Some(tail.iter().chain(head).copied().collect())
+    /// `group`'s members, or `None` if it isn't held.
+    pub fn members(&self, group: &GroupId) -> Option<Vec<Destination>> {
+        self.lock().get(group).map(|held| held.members.clone())
     }
+
+    /// Counts a send to `group`, and returns how many went before it, so
+    /// each send starts one member later. Zero for a group no longer held.
+    pub fn next_turn(&self, group: &GroupId) -> usize {
+        self.lock().get_mut(group).map_or(0, |held| {
+            let turn = held.turns;
+            held.turns = turn.wrapping_add(1);
+            turn
+        })
+    }
+}
+
+/// `members` starting at the `turn`th, wrapping round.
+pub fn rotated(members: &[Destination], turn: usize) -> Vec<Destination> {
+    let start = turn.checked_rem(members.len()).unwrap_or(0);
+    let (head, tail) = members.split_at(start);
+    tail.iter().chain(head).copied().collect()
 }

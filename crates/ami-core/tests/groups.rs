@@ -89,6 +89,21 @@ fn send(ami: &Ami<Fake>, group: &GroupId, len: usize) -> Result<GroupReceipt, Se
     block_on(ami.send_group(group, Priority::Consensus, Bytes::from(vec![0; len])))
 }
 
+/// `to`'s result in `receipt`, if it was tried.
+fn result(receipt: &GroupReceipt, to: u8) -> Option<&Result<SendReceipt, SendError>> {
+    let to = dest(to);
+    receipt
+        .members()
+        .iter()
+        .find(|(member, _)| *member == to)
+        .map(|(_, outcome)| outcome)
+}
+
+/// The counts, in the order delivered, unconfirmed, pending, not sent.
+const fn counts(d: GroupDelivery) -> (usize, usize, usize, usize) {
+    (d.delivered, d.unconfirmed, d.pending, d.not_sent)
+}
+
 /// The members a receipt lists, in the order they were tried.
 fn tried(receipt: &GroupReceipt) -> Vec<Destination> {
     receipt.members().iter().map(|(to, _)| *to).collect()
@@ -190,16 +205,16 @@ fn group_1_one_members_failure_never_stops_the_others() {
     let id = ami.define_group(&members(&[1, 2, 3, 4])).unwrap();
     let receipt = send(&ami, &id, 10).unwrap();
     assert_eq!(tried(&receipt), members(&[1, 2, 3, 4]));
-    assert!(receipt.member(&dest(1)).unwrap().is_ok());
+    assert!(result(&receipt, 1).unwrap().is_ok());
     assert_eq!(
-        receipt.member(&dest(2)).unwrap().as_ref().err(),
+        result(&receipt, 2).unwrap().as_ref().err(),
         Some(&SendError::NoPath)
     );
     assert_eq!(
-        receipt.member(&dest(3)).unwrap().as_ref().err(),
+        result(&receipt, 3).unwrap().as_ref().err(),
         Some(&queue_full)
     );
-    assert!(receipt.member(&dest(4)).unwrap().is_ok());
+    assert!(result(&receipt, 4).unwrap().is_ok());
     assert_eq!(*ami.backend().sent.lock().unwrap(), members(&[1, 2, 3, 4]));
 }
 
@@ -215,12 +230,12 @@ fn group_1_the_nodes_own_destinations_are_left_out_of_the_send() {
     let id = ami.define_group(&members(&[1, 2, 3])).unwrap();
     let receipt = send(&ami, &id, 50).unwrap();
     assert_eq!(tried(&receipt), members(&[1, 3]));
-    assert!(receipt.member(&dest(2)).is_none());
+    assert!(result(&receipt, 2).is_none());
 
     let alone = ami.define_group(&members(&[2])).unwrap();
     let empty = send(&ami, &alone, 50).unwrap();
     assert!(empty.members().is_empty());
-    assert_eq!(block_on(empty.delivered()), GroupDelivery::default());
+    assert_eq!(counts(block_on(empty.delivered())), (0, 0, 0, 0));
 }
 
 #[test]
@@ -260,39 +275,49 @@ fn the_receipt_counts_each_members_fate_now_and_once_settled() {
     let id = ami.define_group(&members(&[1, 2, 3, 4])).unwrap();
     let receipt = send(&ami, &id, 1).unwrap();
     let copy = receipt.clone();
-    let pending = GroupDelivery::new(0, 0, 3, 1);
-    assert_eq!(receipt.delivery(), pending);
+    assert_eq!(counts(receipt.delivery()), (0, 0, 3, 1));
 
     let mut resolvers = std::mem::take(&mut *ami.backend().resolvers.lock().unwrap());
     let (to, first) = resolvers.remove(0);
     assert_eq!(to, dest(1));
     first.delivered();
-    assert_eq!(copy.delivery(), GroupDelivery::new(1, 0, 2, 1));
-    assert_eq!(
-        receipt
-            .member(&dest(1))
-            .unwrap()
-            .as_ref()
-            .unwrap()
-            .delivery(),
-        Delivery::Delivered
-    );
+    assert_eq!(counts(copy.delivery()), (1, 0, 2, 1));
+    let first_member = result(&receipt, 1).unwrap().as_ref().unwrap();
+    assert_eq!(first_member.delivery(), Delivery::Delivered);
     let (_, second) = resolvers.remove(0);
     second.delivered();
     // Dropping the last resolver unresolved leaves it unconfirmed.
     drop(resolvers);
+    assert_eq!(counts(block_on(receipt.delivered())), (2, 1, 0, 1));
+}
+
+#[test]
+fn rotation_counts_only_the_members_sent_to() {
+    // The node's own destination first: it is left out before rotating.
+    let fake = Fake {
+        local: members(&[1]),
+        ..Fake::default()
+    };
+    let ami = node(fake);
+    let id = ami.define_group(&members(&[1, 2, 3])).unwrap();
+    let orders: Vec<Vec<Destination>> = (0..3)
+        .map(|_| tried(&send(&ami, &id, 1).unwrap()))
+        .collect();
     assert_eq!(
-        block_on(receipt.delivered()),
-        GroupDelivery::new(2, 1, 0, 1)
+        orders,
+        [members(&[2, 3]), members(&[3, 2]), members(&[2, 3])]
     );
 }
 
 #[test]
-fn other_networks_can_build_a_group_receipt() {
-    let receipt = GroupReceipt::new(vec![
-        (dest(1), Ok(SendReceipt::accepted())),
-        (dest(2), Err(SendError::NoPath)),
-    ]);
-    assert_eq!(tried(&receipt), members(&[1, 2]));
-    assert_eq!(receipt.delivery(), GroupDelivery::new(0, 1, 0, 1));
+fn a_refused_send_doesnt_move_the_start() {
+    let fake = Fake {
+        max: BTreeMap::from([(dest(2), 5)]),
+        ..Fake::default()
+    };
+    let ami = node(fake);
+    let id = ami.define_group(&members(&[1, 2])).unwrap();
+    assert_eq!(tried(&send(&ami, &id, 1).unwrap()), members(&[1, 2]));
+    assert!(send(&ami, &id, 6).is_err());
+    assert_eq!(tried(&send(&ami, &id, 1).unwrap()), members(&[2, 1]));
 }

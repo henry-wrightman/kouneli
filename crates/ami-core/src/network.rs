@@ -9,7 +9,7 @@ use ami_types::{
 };
 use bytes::Bytes;
 
-use crate::groups::Groups;
+use crate::groups::{Groups, rotated};
 use crate::{Backend, Inbound, Inboxes};
 
 /// The contract applications such as Kizuna depend on (spec §12). The
@@ -120,11 +120,8 @@ impl<B: Backend> Ami<B> {
         if self.closed.load(Ordering::Acquire) {
             return Err(SendError::Closed);
         }
-        let order = self
-            .groups
-            .next_order(group)
-            .ok_or(SendError::UnknownGroup)?;
-        let members: Vec<Destination> = order
+        let held = self.groups.members(group).ok_or(SendError::UnknownGroup)?;
+        let members: Vec<Destination> = held
             .into_iter()
             .filter(|member| !self.backend.is_local(member))
             .collect();
@@ -132,7 +129,9 @@ impl<B: Backend> Ami<B> {
         if let Some(max) = smallest.filter(|max| payload.len() > *max) {
             return Err(SendError::PayloadTooLarge { max });
         }
-        let results = members
+        // Counted only once the send goes out, among the members it sends to.
+        let turn = self.groups.next_turn(group);
+        let results = rotated(&members, turn)
             .into_iter()
             .map(|to| {
                 let result = self.checked_send(&to, class, payload.clone());

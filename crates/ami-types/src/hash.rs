@@ -59,9 +59,9 @@ pub struct IdentityHash([u8; TRUNCATED_HASH_LEN]);
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Destination([u8; TRUNCATED_HASH_LEN]);
 
-/// Identifier of a fixed, signed membership list, such as a Kizuna zone's
-/// validators (spec §11). Group delivery arrives in Phase 3; until then
-/// `send_group` returns [`crate::SendError::Unsupported`].
+/// Identifier of a group: a fixed membership list, such as a Kizuna zone's
+/// validators (spec §11, §12). `ami-core`'s `group_id` derives it from the
+/// members' destinations, the same on every node.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GroupId([u8; TRUNCATED_HASH_LEN]);
 

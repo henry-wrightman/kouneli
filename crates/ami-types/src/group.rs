@@ -24,20 +24,12 @@ impl GroupReceipt {
         &self.members
     }
 
-    /// The result for `to`, if it was tried.
-    #[must_use]
-    pub fn member(&self, to: &Destination) -> Option<&Result<SendReceipt, SendError>> {
-        self.members
-            .iter()
-            .find_map(|(member, result)| (member == to).then_some(result))
-    }
-
     /// How the members stand now. Never waits.
     #[must_use]
     pub fn delivery(&self) -> GroupDelivery {
         self.members
             .iter()
-            .fold(GroupDelivery::default(), |counts, (_, result)| {
+            .fold(GroupDelivery::NONE, |counts, (_, result)| {
                 counts.with(result.as_ref().ok().map(SendReceipt::delivery))
             })
     }
@@ -46,7 +38,7 @@ impl GroupReceipt {
     /// With no members it returns at once. Works on any async runtime, or
     /// none.
     pub async fn delivered(&self) -> GroupDelivery {
-        let mut counts = GroupDelivery::default();
+        let mut counts = GroupDelivery::NONE;
         for (_, result) in &self.members {
             let settled = match result {
                 Ok(receipt) => Some(receipt.delivered().await),
@@ -60,7 +52,7 @@ impl GroupReceipt {
 
 /// How a group send's members stand: counts that add up to the members
 /// tried.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct GroupDelivery {
     /// Receipts that are [`Delivery::Delivered`].
@@ -74,21 +66,13 @@ pub struct GroupDelivery {
 }
 
 impl GroupDelivery {
-    /// Counts given in the order of the fields.
-    #[must_use]
-    pub const fn new(
-        delivered: usize,
-        unconfirmed: usize,
-        pending: usize,
-        not_sent: usize,
-    ) -> Self {
-        Self {
-            delivered,
-            unconfirmed,
-            pending,
-            not_sent,
-        }
-    }
+    /// No members.
+    const NONE: Self = Self {
+        delivered: 0,
+        unconfirmed: 0,
+        pending: 0,
+        not_sent: 0,
+    };
 
     /// These counts, with one more member: its delivery, or `None` if its
     /// send failed.
