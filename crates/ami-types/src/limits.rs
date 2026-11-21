@@ -92,6 +92,9 @@ pub const GROUP_MEMBERS_MAX: usize = 64;
 /// Groups a node holds at once (spec §12, ADR 0011).
 pub const GROUPS_MAX: usize = 16;
 
+/// The longest a send may ask to be held: seven days (spec §12, ADR 0012).
+pub const HOLD_MAX: core::time::Duration = core::time::Duration::from_secs(7 * 24 * 60 * 60);
+
 // Checked when the crate builds, so a bad edit can't compile.
 const _: () = assert!(ENCRYPTED_MDU < PLAIN_MDU && PLAIN_MDU < MTU);
 const _: () = assert!(ENCRYPTED_MDU < LINK_MDU && LINK_MDU < PLAIN_MDU);

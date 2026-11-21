@@ -13,7 +13,7 @@ mod network;
 
 pub use ami_types::{
     Aspect, Delivery, Destination, GroupDelivery, GroupError, GroupId, GroupReceipt, IdentityHash,
-    LinkQuality, Priority, ReceiptResolver, SendError, SendReceipt,
+    LinkQuality, Priority, ReceiptResolver, SendError, SendOptions, SendReceipt,
 };
 pub use backend::Backend;
 pub use config::InboundConfig;

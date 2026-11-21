@@ -71,6 +71,8 @@ pub enum AmiSendError {
     InvalidDestination,
     /// No group with this id is defined on the node.
     UnknownGroup,
+    /// The node holds as many messages as it may; try later.
+    HoldFull,
 }
 
 impl fmt::Display for AmiSendError {
@@ -95,6 +97,7 @@ impl From<SendError> for AmiSendError {
             SendError::NotPermitted => Self::NotPermitted,
             SendError::Closed => Self::Closed,
             SendError::UnknownGroup => Self::UnknownGroup,
+            SendError::HoldFull => Self::HoldFull,
             // A new case is a §12 change; until the bindings learn it, the
             // caller is told retrying won't help.
             _ => Self::Unsupported,
@@ -275,6 +278,8 @@ mod tests {
             (SendError::NotPermitted, AmiSendError::NotPermitted),
             (SendError::Closed, AmiSendError::Closed),
             (SendError::Unsupported, AmiSendError::Unsupported),
+            (SendError::UnknownGroup, AmiSendError::UnknownGroup),
+            (SendError::HoldFull, AmiSendError::HoldFull),
         ];
         for (error, expected) in cases {
             assert_eq!(AmiSendError::from(error), expected);

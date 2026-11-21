@@ -228,6 +228,7 @@ pub struct SendOptions { /* opaque */ }
 impl SendOptions {
     pub fn new() -> Self;                            // as send
     pub fn hold(self, hold: Duration) -> Self;       // hold until delivered, at most 7 days
+    pub fn held_for(&self) -> Duration;              // the hold; zero for a plain send
 }
 
 #[non_exhaustive]

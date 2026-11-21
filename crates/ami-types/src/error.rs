@@ -35,6 +35,9 @@ pub enum SendError {
     Unsupported,
     /// No group with this id is defined on this node.
     UnknownGroup,
+    /// The node holds as many messages as it may, for this destination or
+    /// in all. Retrying later may succeed.
+    HoldFull,
 }
 
 impl fmt::Display for SendError {
@@ -51,6 +54,7 @@ impl fmt::Display for SendError {
             Self::Closed => f.write_str("the node is shutting down"),
             Self::Unsupported => f.write_str("this node doesn't offer the operation yet"),
             Self::UnknownGroup => f.write_str("no group with this id is defined here"),
+            Self::HoldFull => f.write_str("the node holds as many messages as it may; try later"),
         }
     }
 }

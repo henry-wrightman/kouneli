@@ -65,6 +65,7 @@ fn send_errors_have_messages() {
         SendError::Closed,
         SendError::Unsupported,
         SendError::UnknownGroup,
+        SendError::HoldFull,
     ];
     for error in &errors {
         assert!(!error.to_string().is_empty(), "{error:?}");

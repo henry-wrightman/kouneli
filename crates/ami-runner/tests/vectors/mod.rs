@@ -219,6 +219,7 @@ fn kind(error: &SendError) -> String {
         SendError::NotPermitted => "not_permitted",
         SendError::Closed => "closed",
         SendError::UnknownGroup => "unknown_group",
+        SendError::HoldFull => "hold_full",
         _ => "unsupported",
     }
     .to_owned()
