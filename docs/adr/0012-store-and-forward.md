@@ -60,7 +60,7 @@ So what needs holding is the traffic between phones and zone boxes, chosen per m
    - `SendOptions` is `#[non_exhaustive]`, built with `SendOptions::new()` and `.hold(Duration)`. Later options, such as stage 2's custody, need no new method.
    - `send` is `send_with` and no options, and is unchanged. So consensus traffic is never held. Kizuna would hold spends, receipts and settlements, for a time that fits each one's deadline.
    - No group form: committee traffic is consensus, which isn't held.
-2. **Stage 1 is option B,** in the node engine (`ami-node`) behind `Backend`, and in the simulator's backend alike (§12).
+2. **Stage 1 is option B:** the holding table in `ami-delivery`, beside the receipts it settles, wired in by the node engine (`ami-node`) behind `Backend`, and the simulator's backend alike (§12). *(Placed in `ami-delivery` when that crate was split out of `ami-node` on 2026-11-21, before stage 1 was built.)*
    - **What's held.** The payload, not the packet. Each attempt is encrypted afresh, because a receiver never proves a hash it has seen.
    - **First attempt:** at once if a path and keys are known. Otherwise the message waits, and the hold asks for a path itself.
    - **Later attempts.** If no proof or acknowledgement comes, the message is sent again when an announce from the recipient arrives that is newer than the last attempt, whether the router took it as a new path or kept the old one.
