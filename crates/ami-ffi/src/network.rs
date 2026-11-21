@@ -55,7 +55,8 @@ impl AmiNetwork {
         Ok(Arc::new(AmiReceipt(receipt)))
     }
 
-    /// Sends to a group: [`AmiSendError::Unsupported`] until Phase 3.
+    /// Sends to a group. Defining groups through the bindings comes later, so
+    /// for now every group here is unknown.
     ///
     /// # Errors
     ///

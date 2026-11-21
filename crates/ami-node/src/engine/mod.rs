@@ -126,6 +126,12 @@ impl Engine {
 
     /// The node's destination for `aspect`, announced at `now` on every
     /// interface. The next periodic announce moves a full interval later.
+    /// Whether `to` is one of this node's destinations.
+    #[must_use]
+    pub fn is_local(&self, to: &Destination) -> bool {
+        self.destinations.contains_key(to)
+    }
+
     pub fn register(&mut self, aspect: &Aspect, now: Millis) -> Destination {
         let name = NameHash::of(aspect);
         let destination = destination_hash(&name, &self.identity);

@@ -11,7 +11,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::{Context, Poll, Wake, Waker};
 
 use ami_types::{
-    ALL_LOST_PPM, Delivery, GroupReceipt, LinkQuality, Priority, SendError, SendReceipt,
+    ALL_LOST_PPM, Delivery, Destination, GroupReceipt, LinkQuality, Priority, SendError,
+    SendReceipt,
 };
 
 #[test]
@@ -81,7 +82,11 @@ fn send_error_is_a_std_error() {
 fn receipts_record_acceptance() {
     // Nothing tracks a plain accepted receipt, so no answer is coming.
     assert_eq!(SendReceipt::accepted().delivery(), Delivery::Unconfirmed);
-    assert_eq!(GroupReceipt::accepted(4).members, 4);
+    let group = GroupReceipt::new(vec![(
+        Destination::from_bytes([4; 16]),
+        Ok(SendReceipt::accepted()),
+    )]);
+    assert_eq!(group.members().len(), 1);
 }
 
 /// Polls `future` once with a waker that counts its wakes.

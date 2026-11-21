@@ -23,7 +23,7 @@ Status: accepted (2026-11-21, the human), Phase 3 item 1. It takes effect with t
 - `send_group` in `ami-core`, which returns `Unsupported`.
 - `SendError::PayloadTooLarge` already says that for a group send, `max` is the smallest limit among the members.
 - `AmiNetwork::send_group` in the bindings.
-- `ami-core` is at 637 of its 1,500 lines.
+- `ami-core` was at 1,213 of its 1,500 lines, tests included. (This said 637, counting `src/` only. Stage 1 took it to about 1,690, and the human raised the budget to 2,500 on 2026-11-21.)
 
 **What the pinned reference offers.** Read from its source (1.6.0), and not yet observed by the interop rig, its group destinations:
 - are encrypted with a key that every member must already hold;
