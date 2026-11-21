@@ -5,7 +5,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use ami_core::{Aspect, Destination, Inbound, InboundConfig, Network, Priority, SendError};
+use ami_core::{
+    Aspect, Destination, GroupError, GroupId, Inbound, InboundConfig, Network, Priority, SendError,
+};
 use ami_iface::TcpConfig;
 use ami_runner::NodeOptions;
 use bytes::Bytes;
@@ -158,5 +160,30 @@ impl Harness for NodeHarness {
     fn link_quality(&self, node: &str, peer: &str) -> bool {
         let peer = self.node(peer).network().local_identity();
         self.node(node).network().link_quality(&peer).is_some()
+    }
+
+    fn define_group(&mut self, node: &str, members: &[Destination]) -> Result<GroupId, GroupError> {
+        self.node(node).network().define_group(members)
+    }
+
+    fn forget_group(&mut self, node: &str, group: &GroupId) {
+        self.node(node).network().forget_group(group);
+    }
+
+    fn send_group(
+        &mut self,
+        from: &str,
+        group: &GroupId,
+        class: Priority,
+        payload: Vec<u8>,
+    ) -> Result<Vec<(Destination, bool)>, SendError> {
+        let network = self.node(from).network();
+        let sending = network.send_group(group, class, Bytes::from(payload));
+        let receipt = self.runtime.block_on(sending)?;
+        Ok(receipt
+            .members()
+            .iter()
+            .map(|(to, result)| (*to, result.is_ok()))
+            .collect())
     }
 }

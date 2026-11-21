@@ -1,0 +1,447 @@
+format = 1
+spec = ["§12"]
+invariants = ["API-2", "GROUP-1"]
+description = "A group send tries every member but the sender's own destinations, once each; groups are defined by their members and refused once forgotten."
+
+[[case]]
+name = "a_group_send_reaches_every_other_member_once"
+description = "The sender is a member too: the other two each receive one copy, and the sender's stream gets nothing."
+nodes = ["a", "b", "c"]
+
+[[case.step]]
+op = "subscribe"
+node = "a"
+aspect = "vectors.group"
+
+[[case.step]]
+op = "subscribe"
+node = "b"
+aspect = "vectors.group"
+
+[[case.step]]
+op = "subscribe"
+node = "c"
+aspect = "vectors.group"
+
+[[case.step]]
+op = "define_group"
+node = "a"
+group = "committee"
+aspect = "vectors.group"
+members = ["a", "b", "c"]
+expect = "ok"
+
+[[case.step]]
+op = "send_group"
+from = "a"
+group = "committee"
+class = "consensus"
+payload = { len = 12, byte = 0x47 }
+tried = ["b", "c"]
+expect = "ok"
+
+[[case.step]]
+op = "settle"
+
+[[case.step]]
+op = "expect_inbound"
+node = "b"
+aspect = "vectors.group"
+payloads = [{ len = 12, byte = 0x47 }]
+dropped = 0
+
+[[case.step]]
+op = "expect_inbound"
+node = "c"
+aspect = "vectors.group"
+payloads = [{ len = 12, byte = 0x47 }]
+dropped = 0
+
+[[case.step]]
+op = "expect_inbound"
+node = "a"
+aspect = "vectors.group"
+payloads = []
+dropped = 0
+
+[[case]]
+name = "every_member_derives_the_same_group"
+description = "Two members define the same list in different orders and get the same group, and each can send to it."
+nodes = ["a", "b", "c"]
+
+[[case.step]]
+op = "subscribe"
+node = "a"
+aspect = "vectors.group"
+
+[[case.step]]
+op = "subscribe"
+node = "c"
+aspect = "vectors.group"
+
+[[case.step]]
+op = "define_group"
+node = "a"
+group = "committee"
+aspect = "vectors.group"
+members = ["a", "b", "c"]
+expect = "ok"
+
+[[case.step]]
+op = "define_group"
+node = "b"
+group = "committee"
+aspect = "vectors.group"
+members = ["c", "a", "b", "a"]
+expect = "ok"
+
+[[case.step]]
+op = "send_group"
+from = "b"
+group = "committee"
+class = "sync"
+payload = { len = 3, byte = 0x48 }
+tried = ["a", "c"]
+expect = "ok"
+
+[[case.step]]
+op = "settle"
+
+[[case.step]]
+op = "subscribe"
+node = "b"
+aspect = "vectors.group"
+
+[[case.step]]
+op = "send_group"
+from = "a"
+group = "committee"
+class = "sync"
+payload = { len = 4, byte = 0x4C }
+tried = ["b", "c"]
+expect = "ok"
+
+[[case.step]]
+op = "settle"
+
+[[case.step]]
+op = "expect_inbound"
+node = "a"
+aspect = "vectors.group"
+payloads = [{ len = 3, byte = 0x48 }]
+dropped = 0
+
+[[case.step]]
+op = "expect_inbound"
+node = "b"
+aspect = "vectors.group"
+payloads = [{ len = 4, byte = 0x4C }]
+dropped = 0
+
+[[case.step]]
+op = "expect_inbound"
+node = "c"
+aspect = "vectors.group"
+payloads = [{ len = 3, byte = 0x48 }, { len = 4, byte = 0x4C }]
+dropped = 0
+
+[[case]]
+name = "a_payload_over_the_members_limit_is_refused_and_nothing_arrives"
+description = "One byte over the members' max_payload (the same for each here) is refused as a whole; at the limit every member gets it whole."
+nodes = ["a", "b", "c"]
+
+[[case.step]]
+op = "subscribe"
+node = "b"
+aspect = "vectors.group"
+
+[[case.step]]
+op = "subscribe"
+node = "c"
+aspect = "vectors.group"
+
+[[case.step]]
+op = "define_group"
+node = "a"
+group = "committee"
+aspect = "vectors.group"
+members = ["b", "c"]
+expect = "ok"
+
+[[case.step]]
+op = "send_group"
+from = "a"
+group = "committee"
+class = "payment"
+payload = { len = "max+1", byte = 0x49 }
+tried = []
+expect = { error = "payload_too_large" }
+
+[[case.step]]
+op = "send_group"
+from = "a"
+group = "committee"
+class = "payment"
+payload = { len = "max", byte = 0x4A }
+tried = ["b", "c"]
+expect = "ok"
+
+[[case.step]]
+op = "settle"
+
+[[case.step]]
+op = "expect_inbound"
+node = "b"
+aspect = "vectors.group"
+payloads = [{ len = "max", byte = 0x4A }]
+dropped = 0
+
+[[case.step]]
+op = "expect_inbound"
+node = "c"
+aspect = "vectors.group"
+payloads = [{ len = "max", byte = 0x4A }]
+dropped = 0
+
+[[case]]
+name = "a_forgotten_group_is_refused"
+description = "After forget_group, a send to the group is refused as unknown and nothing is sent."
+nodes = ["a", "b"]
+
+[[case.step]]
+op = "subscribe"
+node = "b"
+aspect = "vectors.group"
+
+[[case.step]]
+op = "define_group"
+node = "a"
+group = "pair"
+aspect = "vectors.group"
+members = ["b"]
+expect = "ok"
+
+[[case.step]]
+op = "forget_group"
+node = "a"
+group = "pair"
+
+[[case.step]]
+op = "send_group"
+from = "a"
+group = "pair"
+class = "bulk"
+payload = { len = 1, byte = 0x4B }
+tried = []
+expect = { error = "unknown_group" }
+
+[[case.step]]
+op = "settle"
+
+[[case.step]]
+op = "expect_inbound"
+node = "b"
+aspect = "vectors.group"
+payloads = []
+dropped = 0
+
+[[case]]
+name = "a_group_with_no_members_is_refused"
+description = "Defining a group with no members fails."
+nodes = ["a"]
+
+[[case.step]]
+op = "define_group"
+node = "a"
+group = "nobody"
+aspect = "vectors.group"
+members = []
+expect = { error = "empty" }
+
+[[case]]
+name = "a_node_that_never_defined_the_group_refuses_it"
+description = "A group is held per node: a send from a node that never defined it is refused as unknown."
+nodes = ["a", "b", "c"]
+
+[[case.step]]
+op = "subscribe"
+node = "c"
+aspect = "vectors.group"
+
+[[case.step]]
+op = "define_group"
+node = "a"
+group = "pair"
+aspect = "vectors.group"
+members = ["c"]
+expect = "ok"
+
+[[case.step]]
+op = "send_group"
+from = "b"
+group = "pair"
+class = "sync"
+payload = { len = 1, byte = 0x4D }
+tried = []
+expect = { error = "unknown_group" }
+
+[[case.step]]
+op = "settle"
+
+[[case.step]]
+op = "expect_inbound"
+node = "c"
+aspect = "vectors.group"
+payloads = []
+dropped = 0
+
+[[case]]
+name = "forgetting_on_one_node_leaves_the_others_copy"
+description = "Each node holds its own copy: after a forgets the group, b still sends to it."
+nodes = ["a", "b", "c"]
+
+[[case.step]]
+op = "subscribe"
+node = "c"
+aspect = "vectors.group"
+
+[[case.step]]
+op = "define_group"
+node = "a"
+group = "pair"
+aspect = "vectors.group"
+members = ["c"]
+expect = "ok"
+
+[[case.step]]
+op = "define_group"
+node = "b"
+group = "pair"
+aspect = "vectors.group"
+members = ["c"]
+expect = "ok"
+
+[[case.step]]
+op = "forget_group"
+node = "a"
+group = "pair"
+
+[[case.step]]
+op = "send_group"
+from = "b"
+group = "pair"
+class = "sync"
+payload = { len = 2, byte = 0x4E }
+tried = ["c"]
+expect = "ok"
+
+[[case.step]]
+op = "settle"
+
+[[case.step]]
+op = "expect_inbound"
+node = "c"
+aspect = "vectors.group"
+payloads = [{ len = 2, byte = 0x4E }]
+dropped = 0
+
+[[case]]
+name = "a_changed_member_list_is_a_new_group"
+description = "Groups with different members are different groups: forgetting one leaves the other."
+nodes = ["a", "b", "c"]
+
+[[case.step]]
+op = "subscribe"
+node = "b"
+aspect = "vectors.group"
+
+[[case.step]]
+op = "subscribe"
+node = "c"
+aspect = "vectors.group"
+
+[[case.step]]
+op = "define_group"
+node = "a"
+group = "both"
+aspect = "vectors.group"
+members = ["b", "c"]
+expect = "ok"
+
+[[case.step]]
+op = "define_group"
+node = "a"
+group = "one"
+aspect = "vectors.group"
+members = ["b"]
+expect = "ok"
+
+[[case.step]]
+op = "forget_group"
+node = "a"
+group = "one"
+
+[[case.step]]
+op = "send_group"
+from = "a"
+group = "both"
+class = "bulk"
+payload = { len = 5, byte = 0x4F }
+tried = ["b", "c"]
+expect = "ok"
+
+[[case.step]]
+op = "send_group"
+from = "a"
+group = "one"
+class = "bulk"
+payload = { len = 5, byte = 0x50 }
+tried = []
+expect = { error = "unknown_group" }
+
+[[case.step]]
+op = "settle"
+
+[[case.step]]
+op = "expect_inbound"
+node = "b"
+aspect = "vectors.group"
+payloads = [{ len = 5, byte = 0x4F }]
+dropped = 0
+
+[[case]]
+name = "a_group_of_only_the_sender_sends_to_no_one"
+description = "The sender's own destinations are left out, so a group of only the sender succeeds and tries no one."
+nodes = ["a", "b"]
+
+[[case.step]]
+op = "subscribe"
+node = "a"
+aspect = "vectors.group"
+
+[[case.step]]
+op = "define_group"
+node = "a"
+group = "self"
+aspect = "vectors.group"
+members = ["a"]
+expect = "ok"
+
+[[case.step]]
+op = "send_group"
+from = "a"
+group = "self"
+class = "control"
+payload = { len = 1, byte = 0x51 }
+tried = []
+expect = "ok"
+
+[[case.step]]
+op = "settle"
+
+[[case.step]]
+op = "expect_inbound"
+node = "a"
+aspect = "vectors.group"
+payloads = []
+dropped = 0

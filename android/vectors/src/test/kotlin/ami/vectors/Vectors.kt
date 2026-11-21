@@ -55,6 +55,27 @@ sealed interface Step {
         val dropped: Long,
     ) : Step
     data class ExpectLinkQuality(val node: String, val peer: String, val present: Boolean) : Step
+
+    data class DefineGroup(
+        val node: String,
+        val group: String,
+        val aspect: String,
+        val members: List<String>,
+        /** `null` for "ok", else the group error kind. */
+        val expect: String?,
+    ) : Step
+
+    data class ForgetGroup(val node: String, val group: String) : Step
+
+    data class SendGroup(
+        val from: String,
+        val group: String,
+        val priority: AmiPriority,
+        val payload: Payload,
+        val tried: List<String>,
+        /** `null` for "ok", else the error kind. */
+        val expect: String?,
+    ) : Step
 }
 
 data class Case(
@@ -105,6 +126,9 @@ private fun step(element: JsonElement): Step {
         "settle" -> only(step, "op")
         "expect_inbound" -> only(step, "op", "node", "aspect", "payloads", "dropped")
         "expect_link_quality" -> only(step, "op", "node", "peer", "present")
+        "define_group" -> only(step, "op", "node", "group", "aspect", "members", "expect")
+        "forget_group" -> only(step, "op", "node", "group")
+        "send_group" -> only(step, "op", "from", "group", "class", "payload", "tried", "expect")
         else -> error("unknown op $op")
     }
     return when (step.text("op")) {
@@ -127,12 +151,37 @@ private fun step(element: JsonElement): Step {
             payloads = step.getValue("payloads").jsonArray.map(::payload),
             dropped = step.getValue("dropped").jsonPrimitive.long,
         )
+        "define_group" -> Step.DefineGroup(
+            node = step.text("node"),
+            group = step.text("group"),
+            aspect = step.text("aspect"),
+            members = step.names("members"),
+            expect = step.expect(),
+        )
+        "forget_group" -> Step.ForgetGroup(step.text("node"), step.text("group"))
+        "send_group" -> Step.SendGroup(
+            from = step.text("from"),
+            group = step.text("group"),
+            priority = priority(step.text("class")),
+            payload = payload(step.getValue("payload")),
+            tried = step.names("tried"),
+            expect = step.expect(),
+        )
         else -> Step.ExpectLinkQuality(
             node = step.text("node"),
             peer = step.text("peer"),
             present = step.getValue("present").jsonPrimitive.boolean,
         )
     }
+}
+
+private fun JsonObject.names(name: String): List<String> =
+    getValue(name).jsonArray.map { it.jsonPrimitive.content }
+
+/** `null` for "ok", else the error kind. */
+private fun JsonObject.expect(): String? = when (val expect = getValue("expect")) {
+    is JsonPrimitive -> null.also { require(expect.content == "ok") }
+    else -> expect.jsonObject.text("error")
 }
 
 private fun payload(element: JsonElement): Payload {

@@ -47,13 +47,35 @@ A payload is a table:
 | `settle` | none | Waits until every sent message has been delivered or dropped. |
 | `expect_inbound` | `node`, `aspect`, `payloads`, `dropped` | Reads the stream without blocking until it is empty: the messages must match `payloads` in the order the stream yields them (spec §12: higher classes first, then arrival order), and the stream's drop count must equal `dropped`. |
 | `expect_link_quality` | `node`, `peer`, `present` | Whether `link_quality(peer)` returns a value. |
+| `define_group` | `node`, `group`, `aspect`, `members`, `expect` | Calls `define_group` on `node` with each member node's destination for `aspect`. `group` names the group for later steps. `expect` is `"ok"` or `{ error = "<group kind>" }`. |
+| `forget_group` | `node`, `group` | Calls `forget_group` on `node`. |
+| `send_group` | `from`, `group`, `class`, `payload`, `tried`, `expect` | Calls `send_group`. `tried` lists the member nodes the receipt names (see Groups); empty when the send fails as a whole. `expect` is `"ok"` or `{ error = "<kind>" }`. |
 
 Priority classes are written as in spec §11: `control`, `consensus`,
 `payment`, `sync`, `bulk`, from highest to lowest.
 
 Error kinds are the `SendError` variants in spec §12, in snake case:
-`payload_too_large`, `no_path`, `queue_full`, `rate_limited`, `not_permitted`
-and `closed`. They name the reason, so other languages can use the same files.
+`payload_too_large`, `no_path`, `queue_full`, `rate_limited`, `not_permitted`,
+`closed` and `unknown_group`. Group kinds are `GroupError`'s: `empty`,
+`too_many_members`, `too_many_groups` and `closed`. They name the reason, so
+other languages can use the same files.
+
+## Groups
+
+- Members are node names, each meaning that node's destination for the step's
+  `aspect`, registered and announced as for `to`. They are passed in the order
+  listed, repeats included.
+- A group name holds for the whole case. The first successful `define_group`
+  with it binds it to the id returned; a later one on any node must return the
+  same id, since spec §12 derives the id from the members alone.
+  `send_group` and `forget_group` pass that id to their node, whether or not
+  that node defined it.
+- In `send_group`, `"max"` and `"max+1"` are relative to the smallest
+  `max_payload` the sender reports for the members other than itself, or 0 if
+  there are none, and in `expect_inbound` they mean the length that send used.
+- `tried` must be exactly the members the receipt lists, compared without
+  regard to order, and every one of their results must be a receipt, not an
+  error. It says nothing about delivery.
 
 Steps that send several messages put a `settle` between sends wherever the
 case depends on arrival order.

@@ -1,13 +1,14 @@
 //! The section 12 conformance vectors in `spec/vectors/api` (invariant
 //! API-2): read from TOML, then run step by step against a [`Harness`].
 
+pub mod groups;
 pub mod nodes;
 pub mod sim;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use ami_core::{Aspect, Destination, Priority, SendError};
+use ami_core::{Aspect, Destination, GroupError, GroupId, Priority, SendError};
 use toml::{Table, Value};
 
 /// A payload as a vector states it.
@@ -78,6 +79,25 @@ pub enum Step {
         peer: String,
         present: bool,
     },
+    DefineGroup {
+        node: String,
+        group: String,
+        aspect: Aspect,
+        members: Vec<String>,
+        expect: Result<(), String>,
+    },
+    ForgetGroup {
+        node: String,
+        group: String,
+    },
+    SendGroup {
+        from: String,
+        group: String,
+        class: Priority,
+        payload: Payload,
+        tried: Vec<String>,
+        expect: Result<(), String>,
+    },
 }
 
 /// One case: its nodes, their stream capacity, and its steps.
@@ -112,6 +132,19 @@ pub trait Harness {
     fn drain(&mut self, node: &str, aspect: &Aspect) -> (Vec<Vec<u8>>, u64);
     /// Whether `node` reports link quality for `peer`.
     fn link_quality(&self, node: &str, peer: &str) -> bool;
+    /// Defines a group on `node`.
+    fn define_group(&mut self, node: &str, members: &[Destination]) -> Result<GroupId, GroupError>;
+    /// Forgets a group on `node`.
+    fn forget_group(&mut self, node: &str, group: &GroupId);
+    /// Sends to a group from `from`: each member tried, and whether its
+    /// send went out.
+    fn send_group(
+        &mut self,
+        from: &str,
+        group: &GroupId,
+        class: Priority,
+        payload: Vec<u8>,
+    ) -> Result<Vec<(Destination, bool)>, SendError>;
 }
 
 /// Lengths each send used, by destination node, aspect and byte, so an
@@ -122,6 +155,7 @@ type Sent = BTreeMap<(String, String, u8), usize>;
 /// first mismatch.
 pub fn run(case: &Case, harness: &mut impl Harness) {
     let mut sent = Sent::new();
+    let mut groups = groups::Groups::default();
     for (index, step) in case.steps.iter().enumerate() {
         let at = format!("{} step {index}", case.name);
         match step {
@@ -146,6 +180,9 @@ pub fn run(case: &Case, harness: &mut impl Harness) {
                 present,
             } => {
                 assert_eq!(harness.link_quality(node, peer), *present, "{at}");
+            }
+            Step::DefineGroup { .. } | Step::ForgetGroup { .. } | Step::SendGroup { .. } => {
+                groups::run(step, harness, &mut groups, &mut sent, &at);
             }
         }
     }
@@ -181,6 +218,7 @@ fn kind(error: &SendError) -> String {
         SendError::RateLimited => "rate_limited",
         SendError::NotPermitted => "not_permitted",
         SendError::Closed => "closed",
+        SendError::UnknownGroup => "unknown_group",
         _ => "unsupported",
     }
     .to_owned()
@@ -261,14 +299,10 @@ fn parse_case(value: &Value) -> Case {
 
 fn parse_step(step: &Value) -> Step {
     let op = string(&step["op"]);
-    let fields: &[&str] = match op.as_str() {
-        "subscribe" => &["op", "node", "aspect"],
-        "send" => &["op", "from", "to", "aspect", "class", "payload", "expect"],
-        "settle" => &["op"],
-        "expect_inbound" => &["op", "node", "aspect", "payloads", "dropped"],
-        _ => &["op", "node", "peer", "present"],
-    };
-    only(step, fields);
+    if let Some(group_step) = groups::parse(&op, step) {
+        return group_step;
+    }
+    only(step, keys(&op));
     let field = |name: &str| string(&step[name]);
     let aspect = || Aspect::new(&field("aspect")).unwrap();
     match field("op").as_str() {
@@ -305,6 +339,17 @@ fn parse_step(step: &Value) -> Step {
             present: step["present"].as_bool().unwrap(),
         },
         other => panic!("unknown op {other}"),
+    }
+}
+
+/// The keys each op other than the group ops may have.
+fn keys(op: &str) -> &'static [&'static str] {
+    match op {
+        "subscribe" => &["op", "node", "aspect"],
+        "send" => &["op", "from", "to", "aspect", "class", "payload", "expect"],
+        "settle" => &["op"],
+        "expect_inbound" => &["op", "node", "aspect", "payloads", "dropped"],
+        _ => &["op", "node", "peer", "present"],
     }
 }
 
