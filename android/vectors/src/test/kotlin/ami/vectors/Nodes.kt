@@ -127,4 +127,5 @@ private fun kind(error: AmiSendException): String = when (error) {
     is AmiSendException.Closed -> "closed"
     is AmiSendException.Unsupported -> "unsupported"
     is AmiSendException.InvalidDestination -> "invalid_destination"
+    is AmiSendException.UnknownGroup -> "unknown_group"
 }

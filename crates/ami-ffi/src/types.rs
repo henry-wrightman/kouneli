@@ -4,8 +4,8 @@
 use std::fmt;
 
 use ami_core::{
-    Aspect, Delivery, Destination, GroupId, IdentityHash, InboundMessage, LinkQuality, Priority,
-    SendError,
+    Aspect, Delivery, Destination, GroupError, GroupId, IdentityHash, InboundMessage, LinkQuality,
+    Priority, SendError,
 };
 
 /// Why a call other than a send failed.
@@ -22,6 +22,8 @@ pub enum AmiError {
     Io { reason: String },
     /// The link or the node has closed.
     Closed,
+    /// A bound was reached, such as the groups a node holds.
+    Limit { reason: String },
 }
 
 impl fmt::Display for AmiError {
@@ -31,6 +33,7 @@ impl fmt::Display for AmiError {
             Self::DataDirectory { reason } => write!(f, "data directory: {reason}"),
             Self::Io { reason } => write!(f, "I/O: {reason}"),
             Self::Closed => f.write_str("closed"),
+            Self::Limit { reason } => write!(f, "limit: {reason}"),
         }
     }
 }
@@ -63,6 +66,8 @@ pub enum AmiSendError {
     Unsupported,
     /// The destination or group wasn't 16 bytes.
     InvalidDestination,
+    /// No group with this id is defined on the node.
+    UnknownGroup,
 }
 
 impl fmt::Display for AmiSendError {
@@ -86,9 +91,25 @@ impl From<SendError> for AmiSendError {
             SendError::RateLimited => Self::RateLimited,
             SendError::NotPermitted => Self::NotPermitted,
             SendError::Closed => Self::Closed,
+            SendError::UnknownGroup => Self::UnknownGroup,
             // A new case is a §12 change; until the bindings learn it, the
             // caller is told retrying won't help.
             _ => Self::Unsupported,
+        }
+    }
+}
+
+impl From<GroupError> for AmiError {
+    fn from(error: GroupError) -> Self {
+        match error {
+            GroupError::Closed => Self::Closed,
+            GroupError::TooManyGroups { .. } => Self::Limit {
+                reason: error.to_string(),
+            },
+            // No members, too many, or a case added later.
+            _ => Self::InvalidInput {
+                reason: error.to_string(),
+            },
         }
     }
 }
