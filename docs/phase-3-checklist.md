@@ -1,0 +1,62 @@
+# Phase 3 checklist
+
+**Status: draft (2026-11-20).** Phase 2 is still open: its gate waits on Bluetooth LE between two phones (Phase 2 item 11). This list was drafted early so the decisions can start; work items wait for their decisions, and for Phase 2's gate where the human says so.
+
+Goal (spec §16): group delivery, store-and-forward, a browser gateway, serial and packet radio, and LoRa on real radios.
+
+**Gate:** real-radio measurements published (§15); Kizuna zone traffic runs over Ami in a field test, including delivery to a node that was out of range. Every invariant names a passing test (`--require-tests` on).
+
+**Order:** the decisions first (items 1–8), because each new delivery mode, the gateway and the packet-radio interface need a spec change, a dependency or a regulatory answer that only the human can give. Then the work items, which can run in parallel once their decision lands. Hardware runs (items 15–18) wait for the hardware; the field test (item 19) comes last, since it needs most of the rest.
+
+## Decisions first (human, with an agent's proposal)
+
+1. [ ] **Group delivery: what it is** (§11, §12, D6). §12 has `send_group(&GroupId, …)` and a `GroupReceipt`, but no way to say who is in a group, and §11 says only "a fixed, signed membership list … without flooding the whole mesh". Questions for an ADR and a §12 patch, shared with Kizuna (its D-19):
+   - **Membership.** How an application defines a group: a signed list of member identities, its signer, how a node learns it, and how it changes (Kizuna committees change in its Phase 2). The `GroupId` is derived from what?
+   - **Delivery.** Fan-out by the sender, one copy per member, on the same wire as `send`; or one transmission that every member on a shared medium hears (the reference's group destinations, with a shared key, or an Ami-mode packet), with relays forwarding only toward members.
+   - **Receipts.** What `GroupReceipt` reports: members handed the message, members that proved it, or both.
+   - **LoRa.** Whether deterministic transmit slots per member (§11, Kagai et al. 2026) are part of it, or wait for measurements.
+2. [ ] **Store-and-forward: what it is** (§1 goal 3, §10, §13). Messages held by relay nodes until the recipient appears, within size and time limits. Questions for an ADR and a §12 patch:
+   - **Who holds.** Which nodes store for others (transport nodes, or ones configured to), and how a sender's node chooses one.
+   - **How the recipient appears.** Its announce, a path request, or the recipient asking; and how a relay knows the message reached it.
+   - **The API.** Whether `send` holds automatically when there's no path, or the application asks; and what the receipt says while the message waits (`Pending` for hours?).
+   - **Limits** (§13): storage per destination and in total, expiry, and per-sender caps, so a relay can't be filled by one sender.
+   - **Privacy.** Stored messages stay encrypted to the recipient, as single packets already are; what a relay learns from holding them.
+3. [ ] **Ami mode and its negotiation** (§4, §11). Group delivery and store-and-forward may each need something the reference doesn't carry. §11 says extensions are versioned and negotiated per peer, and a peer without them still interoperates. The decision register defers native mode "when Kizuna needs something compatibility mode can't carry". Decide whether items 1 and 2 need it, and if so how a peer learns another speaks Ami mode (announce app data, a link-level exchange, or a separate destination).
+4. [ ] **The browser gateway: an ADR** (§7, §14). Browsers can't open raw sockets, so they reach Ami through a WebSocket gateway. Questions:
+   - Does the browser run Ami's core in WASM (`ami-ffi`'s WASM bindings, §3) with a WebSocket interface, or is it a thin client of a gateway node that holds the identity?
+   - Where the gateway runs (`amid` on zone boxes, Kizuna §15), what it accepts, and the access codes D12 asks for before any internet-exposed deployment.
+   - TLS, origin checks and per-connection limits (§13).
+5. [ ] **Serial and packet radio (KISS): scope** (§7). Which gear: KISS TNCs over serial, and on what bands. Amateur bands forbid encryption, so this meets the amateur policy (D53, D68) head on: what Ami may carry there, if anything beyond announces and plain messages.
+6. [ ] **Dependency approvals,** each pinned to a major version with a reason, in the PR that first needs it: a WebSocket library, the WASM toolchain and its bindings (`wasm-bindgen` or UniFFI's WASM support), and anything items 1–5 choose. `check-arch` places each (D69).
+7. [ ] **The field test plan** (§16), with Kizuna: where, how many nodes and which links (RNodes, Pis, phones; HaLow if it's at hand, D75), the region and frequencies, and what counts as "delivery to a node that was out of range": how long out of range, and over which links it comes back.
+8. [ ] **Radio regulations, before anything transmits** (D53, D68, D69, §7 *verify*): the amateur policy, §7's EU 868.0–868.6 MHz value, and a US narrow channel. The human's, since agents never transmit (agent guide, rule 7).
+
+## Work (agent unless marked; one concern per PR)
+
+9. [ ] **Group membership and `send_group`** (items 1, 3). The membership type and its verification, `send_group` over it, `GroupReceipt` as decided, the API vectors (API-2) for it in `spec/vectors/`, and an invariant for what a group send guarantees. Simulator tests: a committee of 4 to 21 over Wi-Fi and LoRa link models, against one `send` per member.
+10. [ ] **Store-and-forward on relays** (items 2, 3). Holding, expiry and the §13 caps, delivery when the recipient appears, and the receipt. Simulator tests: a partition that heals after the sender gave up waiting, a relay full of one sender's messages, a recipient that never returns. Fuzz targets for any new packet or stored-record parser (§15).
+11. [ ] **Collisions and idle gaps in `ami-sim`** (deferred "before LoRa capacity planning relies on the simulator"). Group delivery's choice between fan-out and one transmission, and transmit slots, is LoRa capacity planning.
+12. [ ] **A KISS interface** (item 5). In `ami-iface`, beside the RNode driver: KISS framing over serial, bounded queues and counters, the region limits and airtime budget (RADIO-1), the amateur-band rules, and a fuzz target for the framing.
+13. [ ] **The browser gateway** (items 4, 6). The WebSocket interface on the gateway side, and the browser side the ADR chooses, with the API vectors run through it where the platform allows.
+14. [ ] **Kizuna re-pins** (Kizuna D-19). Once `send_group` lands, Kizuna moves committee traffic to it, so one LoRa transmission can replace N−1. Ami's part: a changelog of §12 changes and the pin to move to.
+
+## Hardware (human runs it; agent writes the tooling)
+
+15. [ ] **The radio on, and real-radio measurements** (D69, §15). At least three RNodes and two Raspberry Pis. Confirm ADR 0005's facts on a real device, turn the transmit gate on, and publish throughput and latency per LoRa setting, because Kizuna's design depends on them. Keeping airtime across restarts (D64, D67) is measured here.
+16. [ ] **RNode over Bluetooth from a phone** (§7, D69). Needs Phase 2's Android Bluetooth.
+17. [ ] **Wi-Fi HaLow and long-range Wi-Fi** (D75, Phase 2 item 12). Bitrate and round trip on a real link, delivery-proof times, each priority class's throughput under load, and whether UDP broadcast crosses the bridge; fixes follow, such as the bitrate the announce budget assumes (D21).
+18. [ ] **The two relay behaviours ADR 0004 still lists to observe** (D69), if relay behaviour matters by then.
+19. [ ] **The field test** (item 7). Kizuna zone traffic over Ami, including delivery to a node that was out of range, with the results published.
+
+## Carried, not gating Phase 3
+
+- **Phase 2's gate,** until Bluetooth LE between two phones runs (Phase 2 item 11).
+- **Before a public release:** the licence review (Phase 1 item 2), and Ami's own licence (spec §17).
+- **Before any internet-exposed deployment:** interface access codes (D12). The gateway (item 13) may be the first.
+- **Producing stamps** before the reference pin moves to `rns` 1.6.2, which drops traffic without them (ADR 0004; a §13 change).
+- **Deferred, unchanged:** transfers over links (D32), persistent path tables (D13), announcement spam control beyond rate limits (spec §17, after field data), ratchets unless interop needs them.
+
+## Decided
+
+- **The public API changes only by protected change.** Items 1 and 2 each need a §12 patch, shared with Kizuna; nothing in Phase 3 changes §12 without one.
+- **The radio stays off until item 8 is answered** (D69, agent guide rule 7).
