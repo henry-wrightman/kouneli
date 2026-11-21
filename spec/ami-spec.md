@@ -59,7 +59,7 @@ Status: draft for Phase 0. Values marked *provisional* must be confirmed by meas
 | `ami-wire` | Packet encoding, strict parsing, packet hashes, and announce signing and verification for each mode | types, crypto | 2,500 |
 | `ami-route` | Announces, path tables, bandwidth budgets | types, wire | 4,500 |
 | `ami-link` | Encrypted sessions, delivery | types, crypto, wire | 6,500 |
-| `ami-iface` | Interface drivers: TCP, UDP, RNode serial or Bluetooth | types, wire | 6,500 |
+| `ami-iface` | Interface drivers: TCP, UDP, RNode serial or Bluetooth, KISS TNCs | types, wire | 8,000 |
 | `ami-transfer` | Chunked transfer: splitting, reassembly and its limits | types, crypto | 2,000 |
 | `ami-core` | Public API, wiring, backend trait | all of the above | 1,500 |
 | `ami-node` | The Reticulum-compatible backend: a node engine with no I/O that wires routing, links, transfers and identity | types, crypto, wire, route, link, transfer, core | 9,000 |
@@ -113,7 +113,7 @@ Parsing rules:
 | LoRa via RNode firmware | 1 | Over USB serial or Bluetooth from a phone |
 | Bluetooth LE (phone to phone) | 2 | Short range, no radio hardware needed |
 | Wi-Fi HaLow or long-range Wi-Fi | 2 | Validator backhaul for Kizuna zones |
-| Serial and packet radio (KISS) | 3 | Existing radio gear |
+| Serial and packet radio (KISS) | 3 | Existing radio gear, over serial or a software TNC's TCP port; licence-free bands first, amateur with identification (ADR 0015) |
 | Browser gateway (WebSocket) | 3 | Browsers can't open raw sockets; a browser runs an Ami node and connects to a gateway node (ADR 0014) |
 | Satellite | Later | Only through a gateway node |
 
@@ -138,6 +138,8 @@ Ami MUST enforce these per interface, configured by region (values from research
 Typical LoRa rates at 125 kHz run from about 5.5 kbps (SF7) to about 0.3 kbps (SF12). Meshtastic's LongFast preset is about 1.07 kbps. Applications MUST be designed for a few kilobits per second at best on LoRa.
 
 Encryption is allowed on ISM bands. Amateur bands generally forbid it, so Ami MUST NOT enable encrypted traffic on an interface configured for amateur use.
+
+An interface configured for amateur use MUST have the operator's callsign, and MUST identify its station with it before its first transmission, at an interval the operator sets, and when it stops after transmitting (*verify against current regulations*). Until radio interfaces can, `amid` refuses amateur use; the radio is off meanwhile (ADR 0015, D69).
 
 ## 8. Routing
 
