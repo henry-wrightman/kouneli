@@ -97,10 +97,11 @@ impl<B: Backend> Ami<B> {
         &self.backend
     }
 
-    /// Shuts the node down: sends are refused, and streams yield what they
-    /// hold, then end.
+    /// Shuts the node down: sends are refused, messages held for later
+    /// sends end unconfirmed, and streams yield what they hold, then end.
     pub fn close(&self) {
         self.closed.store(true, Ordering::Release);
+        self.backend.close();
         self.inboxes.close();
     }
 

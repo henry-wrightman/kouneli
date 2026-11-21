@@ -90,6 +90,8 @@ struct Wire {
     link: Link,
     /// Frames the link holds at most; frames wait in the engine beyond it.
     capacity: usize,
+    /// Whether frames get through: a node out of range loses them.
+    reaches: bool,
 }
 
 /// The largest frame `config` carries: its limit, and a LoRa radio's.
@@ -209,6 +211,7 @@ impl SimNet {
             to_interface: on_b,
             link: there,
             capacity,
+            reaches: true,
         });
         self.wires.push(Wire {
             from: b.index,
@@ -217,8 +220,27 @@ impl SimNet {
             to_interface: on_a,
             link: back,
             capacity,
+            reaches: true,
         });
         Ok(())
+    }
+
+    /// Takes `to` out of `from`'s range, or brings it back: frames from
+    /// `from` to `to` are lost in flight while out of range, as over a
+    /// radio, and both interfaces stay open. One way only; call it twice
+    /// for both. Returns false if the nodes aren't connected.
+    pub fn set_in_range(&mut self, from: &SimNode, to: &SimNode, in_range: bool) -> bool {
+        if !self.owns(from) || !self.owns(to) {
+            return false;
+        }
+        let mut found = false;
+        for wire in &mut self.wires {
+            if wire.from == from.index && wire.to == to.index {
+                wire.reaches = in_range;
+                found = true;
+            }
+        }
+        found
     }
 
     /// Simulated time since the network was made.

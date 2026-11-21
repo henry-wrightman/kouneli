@@ -1,0 +1,110 @@
+format = 1
+spec = ["§12", "§13"]
+invariants = ["API-2", "STORE-2"]
+description = "Sends with a hold: delivered once while the recipient is reachable, checked as a send is, and bounded for each destination."
+
+[[case]]
+name = "a_held_send_to_a_reachable_node_arrives_once"
+description = "With the recipient reachable and subscribed, a held send arrives once, as a plain send would."
+nodes = ["a", "b"]
+
+[[case.step]]
+op = "subscribe"
+node = "b"
+aspect = "vectors.hold"
+
+[[case.step]]
+op = "send"
+from = "a"
+to = "b"
+aspect = "vectors.hold"
+class = "payment"
+payload = { len = 8, byte = 0x48 }
+hold_ms = 60000
+expect = "ok"
+
+[[case.step]]
+op = "settle"
+
+[[case.step]]
+op = "expect_inbound"
+node = "b"
+aspect = "vectors.hold"
+payloads = [{ len = 8, byte = 0x48 }]
+dropped = 0
+
+[[case]]
+name = "a_held_payload_is_checked_as_a_send_is"
+description = "A held payload of max_payload is accepted and arrives whole; one byte over is refused and nothing arrives."
+nodes = ["a", "b"]
+
+[[case.step]]
+op = "subscribe"
+node = "b"
+aspect = "vectors.hold"
+
+[[case.step]]
+op = "send"
+from = "a"
+to = "b"
+aspect = "vectors.hold"
+class = "payment"
+payload = { len = "max+1", byte = 0x49 }
+hold_ms = 60000
+expect = { error = "payload_too_large" }
+
+[[case.step]]
+op = "send"
+from = "a"
+to = "b"
+aspect = "vectors.hold"
+class = "payment"
+payload = { len = "max", byte = 0x4A }
+hold_ms = 60000
+expect = "ok"
+
+[[case.step]]
+op = "settle"
+
+[[case.step]]
+op = "expect_inbound"
+node = "b"
+aspect = "vectors.hold"
+payloads = [{ len = "max", byte = 0x4A }]
+dropped = 0
+
+[[case]]
+name = "a_destination_holds_32_messages_at_most"
+description = "b hasn't subscribed, so it proves nothing and every held send stays held: the 33rd for b is refused as hold_full, and one for another destination is still held."
+nodes = ["a", "b", "c"]
+
+[[case.step]]
+op = "send"
+from = "a"
+to = "b"
+aspect = "vectors.hold"
+class = "bulk"
+payload = { len = 1, byte = 0x4B }
+hold_ms = 86400000
+times = 32
+expect = "ok"
+
+[[case.step]]
+op = "send"
+from = "a"
+to = "b"
+aspect = "vectors.hold"
+class = "bulk"
+payload = { len = 1, byte = 0x4B }
+hold_ms = 86400000
+expect = { error = "hold_full" }
+
+[[case.step]]
+op = "send"
+from = "a"
+to = "c"
+aspect = "vectors.hold"
+class = "bulk"
+payload = { len = 1, byte = 0x4C }
+hold_ms = 86400000
+expect = "ok"

@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use ami_core::{
     Aspect, Destination, GroupError, GroupId, Inbound, InboundConfig, Network, Priority, SendError,
+    SendOptions,
 };
 use ami_iface::TcpConfig;
 use ami_runner::NodeOptions;
@@ -120,11 +121,18 @@ impl Harness for NodeHarness {
         to: &Destination,
         class: Priority,
         payload: Vec<u8>,
+        hold: Duration,
     ) -> Result<(), SendError> {
         let network = self.node(from).network();
-        let sent = self
-            .runtime
-            .block_on(network.send(to, class, Bytes::from(payload)));
+        let payload = Bytes::from(payload);
+        // A plain send goes through `send`, so both calls are covered.
+        let sent = if hold.is_zero() {
+            self.runtime.block_on(network.send(to, class, payload))
+        } else {
+            let options = SendOptions::new().hold(hold);
+            self.runtime
+                .block_on(network.send_with(to, class, payload, &options))
+        };
         sent.map(|_| ())
     }
 

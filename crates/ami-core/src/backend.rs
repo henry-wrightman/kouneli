@@ -58,6 +58,11 @@ pub trait Backend: Send + Sync {
         Err(SendError::Unsupported)
     }
 
+    /// The node is closing: messages held for later sends end, their
+    /// receipts unconfirmed (spec §12). Nothing to do for a backend that
+    /// doesn't hold.
+    fn close(&self) {}
+
     /// Recent round-trip time and loss to `peer`, if a link is open (D14).
     fn link_quality(&self, peer: &IdentityHash) -> Option<LinkQuality>;
 }

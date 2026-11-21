@@ -68,10 +68,27 @@ class Nodes(names: List<String>, capacity: Int?) : AutoCloseable {
     fun maxPayload(from: String, to: ByteArray): Int =
         networks.getValue(from).maxPayload(to).toInt()
 
-    /** Sends, returning `null` or the error kind in the vectors' snake case. */
-    fun send(from: String, to: ByteArray, priority: AmiPriority, payload: ByteArray): String? =
+    /**
+     * Sends, held for [holdMs] (zero is a plain send), returning `null` or the error kind in the
+     * vectors' snake case.
+     */
+    fun send(
+        from: String,
+        to: ByteArray,
+        priority: AmiPriority,
+        payload: ByteArray,
+        holdMs: Long,
+    ): String? =
         try {
-            runBlocking { networks.getValue(from).send(to, priority, payload) }.close()
+            val network = networks.getValue(from)
+            // A plain send goes through `send`, so both calls are covered.
+            runBlocking {
+                if (holdMs == 0L) {
+                    network.send(to, priority, payload)
+                } else {
+                    network.sendWith(to, priority, payload, holdMs.toULong())
+                }
+            }.close()
             null
         } catch (error: AmiSendException) {
             kind(error)

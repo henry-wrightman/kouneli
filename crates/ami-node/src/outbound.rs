@@ -194,6 +194,14 @@ impl Outbound {
         }
     }
 
+    /// Drops the frames waiting in `class`'s queue that `matches`, such as
+    /// a held message's attempt once it is settled (ADR 0012).
+    pub(crate) fn withdraw(&mut self, class: Priority, matches: impl Fn(&[u8]) -> bool) {
+        if let Some(queue) = self.classes.get_mut(usize::from(class.rank())) {
+            queue.retain(|(_, bytes)| !matches(bytes));
+        }
+    }
+
     pub(crate) fn len(&self) -> usize {
         self.announces
             .len()

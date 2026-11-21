@@ -3,13 +3,16 @@
 
 pub mod groups;
 pub mod nodes;
+mod parse;
 pub mod sim;
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::time::Duration;
 
 use ami_core::{Aspect, Destination, GroupError, GroupId, Priority, SendError};
-use toml::{Table, Value};
+
+pub use parse::cases;
+use parse::{class, only, payload, string};
 
 /// A payload as a vector states it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,6 +68,8 @@ pub enum Step {
         aspect: Aspect,
         class: Priority,
         payload: Payload,
+        hold: Duration,
+        times: usize,
         expect: Result<(), String>,
     },
     Settle,
@@ -118,13 +123,14 @@ pub trait Harness {
     fn destination(&mut self, node: &str, aspect: &Aspect) -> Destination;
     /// `from`'s `max_payload` for `to`.
     fn max_payload(&self, from: &str, to: &Destination) -> usize;
-    /// Sends from `from`.
+    /// Sends from `from`, held for `hold`: zero is a plain send.
     fn send(
         &mut self,
         from: &str,
         to: &Destination,
         class: Priority,
         payload: Vec<u8>,
+        hold: Duration,
     ) -> Result<(), SendError>;
     /// Waits until every message sent has been delivered or dropped.
     fn settle(&mut self);
@@ -195,6 +201,8 @@ fn send(step: &Step, harness: &mut impl Harness, sent: &mut Sent, at: &str) {
         aspect,
         class,
         payload,
+        hold,
+        times,
         expect,
     } = step
     else {
@@ -203,10 +211,12 @@ fn send(step: &Step, harness: &mut impl Harness, sent: &mut Sent, at: &str) {
     let destination = harness.destination(to, aspect);
     let bytes = payload.bytes(harness.max_payload(from, &destination));
     sent.insert((to.clone(), aspect.to_string(), payload.byte), bytes.len());
-    let result = harness
-        .send(from, &destination, *class, bytes)
-        .map_err(|error| kind(&error));
-    assert_eq!(&result, expect, "{at}");
+    for time in 0..*times {
+        let result = harness
+            .send(from, &destination, *class, bytes.clone(), *hold)
+            .map_err(|error| kind(&error));
+        assert_eq!(&result, expect, "{at}, send {time}");
+    }
 }
 
 /// A send error in the vectors' snake case (`spec/vectors/README.md`).
@@ -223,159 +233,6 @@ fn kind(error: &SendError) -> String {
         _ => "unsupported",
     }
     .to_owned()
-}
-
-/// Every case in every vector file, files in name order.
-pub fn cases() -> Vec<Case> {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../spec/vectors/api");
-    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "toml"))
-        .collect();
-    files.sort();
-    assert!(!files.is_empty(), "no vectors in {}", dir.display());
-    files
-        .iter()
-        .flat_map(|file| parse_file(&std::fs::read_to_string(file).unwrap()))
-        .collect()
-}
-
-/// Fails on any key the README doesn't define, so a misspelt one can't make
-/// a case skip what it meant to test.
-fn only(value: &Value, allowed: &[&str]) {
-    for key in value.as_table().unwrap().keys() {
-        assert!(allowed.contains(&key.as_str()), "unknown key {key:?}");
-    }
-}
-
-fn parse_file(text: &str) -> Vec<Case> {
-    let table: Table = text.parse().unwrap();
-    only(
-        &Value::Table(table.clone()),
-        &["format", "spec", "invariants", "description", "case"],
-    );
-    assert_eq!(table["format"].as_integer(), Some(1), "vector format");
-    table["case"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(parse_case)
-        .collect()
-}
-
-fn parse_case(value: &Value) -> Case {
-    only(
-        value,
-        &["name", "description", "nodes", "inbound_capacity", "step"],
-    );
-    let case = Case {
-        name: string(&value["name"]),
-        nodes: value["nodes"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(string)
-            .collect(),
-        inbound_capacity: value
-            .get("inbound_capacity")
-            .map(|v| usize::try_from(v.as_integer().unwrap()).unwrap()),
-        steps: value
-            .get("step")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .map(parse_step)
-            .collect(),
-    };
-    assert!(!case.steps.is_empty(), "{} has no steps", case.name);
-    let capacity = case.inbound_capacity.unwrap_or(0);
-    assert!(
-        capacity <= ami_core::InboundConfig::default().default_capacity(),
-        "{} asks for more than a stream holds",
-        case.name
-    );
-    case
-}
-
-fn parse_step(step: &Value) -> Step {
-    let op = string(&step["op"]);
-    if let Some(group_step) = groups::parse(&op, step) {
-        return group_step;
-    }
-    only(step, keys(&op));
-    let field = |name: &str| string(&step[name]);
-    let aspect = || Aspect::new(&field("aspect")).unwrap();
-    match field("op").as_str() {
-        "subscribe" => Step::Subscribe {
-            node: field("node"),
-            aspect: aspect(),
-        },
-        "send" => Step::Send {
-            from: field("from"),
-            to: field("to"),
-            aspect: aspect(),
-            class: class(&field("class")),
-            payload: payload(&step["payload"]),
-            expect: match &step["expect"] {
-                Value::String(ok) if ok == "ok" => Ok(()),
-                other => Err(string(&other["error"])),
-            },
-        },
-        "settle" => Step::Settle,
-        "expect_inbound" => Step::ExpectInbound {
-            node: field("node"),
-            aspect: aspect(),
-            payloads: step["payloads"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(payload)
-                .collect(),
-            dropped: u64::try_from(step["dropped"].as_integer().unwrap()).unwrap(),
-        },
-        "expect_link_quality" => Step::ExpectLinkQuality {
-            node: field("node"),
-            peer: field("peer"),
-            present: step["present"].as_bool().unwrap(),
-        },
-        other => panic!("unknown op {other}"),
-    }
-}
-
-/// The keys each op other than the group ops may have.
-fn keys(op: &str) -> &'static [&'static str] {
-    match op {
-        "subscribe" => &["op", "node", "aspect"],
-        "send" => &["op", "from", "to", "aspect", "class", "payload", "expect"],
-        "settle" => &["op"],
-        "expect_inbound" => &["op", "node", "aspect", "payloads", "dropped"],
-        _ => &["op", "node", "peer", "present"],
-    }
-}
-
-fn payload(value: &Value) -> Payload {
-    only(value, &["len", "byte"]);
-    let len = match &value["len"] {
-        Value::Integer(n) => Len::Exact(usize::try_from(*n).unwrap()),
-        Value::String(s) if s == "max" => Len::Max,
-        Value::String(s) if s == "max+1" => Len::MaxPlusOne,
-        other => panic!("bad len {other:?}"),
-    };
-    Payload {
-        len,
-        byte: u8::try_from(value["byte"].as_integer().unwrap()).unwrap(),
-    }
-}
-
-fn class(name: &str) -> Priority {
-    let names = ["control", "consensus", "payment", "sync", "bulk"];
-    let rank = names.iter().position(|n| *n == name).unwrap();
-    Priority::ALL[rank]
-}
-
-fn string(value: &Value) -> String {
-    value.as_str().unwrap().to_owned()
 }
 
 /// The output of a future that is ready at once, as a node's sends are.

@@ -1,6 +1,7 @@
 //! Sends with options (spec §12, ADR 0012): without a hold, `send_with` is
 //! `send`; with one, the payload is checked and the backend holds it, or a
-//! backend that can't hold refuses it as unsupported.
+//! backend that can't hold refuses it as unsupported. Closing the node ends
+//! what the backend holds.
 
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
@@ -22,6 +23,7 @@ use common::block_on;
 enum Asked {
     Send(usize),
     Hold(usize, Duration),
+    Close,
 }
 
 /// A backend that records its sends and holds.
@@ -64,6 +66,10 @@ impl Backend for Recorder {
             .unwrap()
             .push(Asked::Hold(payload.len(), options.held_for()));
         Ok(SendReceipt::accepted())
+    }
+
+    fn close(&self) {
+        self.asked.lock().unwrap().push(Asked::Close);
     }
 
     fn link_quality(&self, _peer: &IdentityHash) -> Option<LinkQuality> {
@@ -154,12 +160,13 @@ fn a_held_payload_over_max_payload_never_reaches_the_backend() {
 }
 
 #[test]
-fn a_closed_node_refuses_a_held_send() {
+fn closing_ends_what_the_backend_holds_and_refuses_more() {
     let ami = node();
     ami.close();
+    assert_eq!(*ami.backend().asked.lock().unwrap(), [Asked::Close]);
     let hold = SendOptions::new().hold(Duration::from_secs(60));
     assert_eq!(send_with(&ami, 1, &hold).err(), Some(SendError::Closed));
-    assert!(ami.backend().asked.lock().unwrap().is_empty());
+    assert_eq!(ami.backend().asked.lock().unwrap().len(), 1);
 }
 
 #[test]

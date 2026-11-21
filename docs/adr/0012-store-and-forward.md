@@ -68,7 +68,8 @@ So what needs holding is the traffic between phones and zone boxes, chosen per m
      - Attempts are spaced at least one proof wait apart, doubling each time to at most an hour, and are at most 16 in all.
      - An attempt the queue refuses (`QueueFull`, `NotPermitted`) isn't counted, and is tried at the next trigger.
      - One trigger releases at most 4 of a destination's held messages, oldest first.
-   - **Links.** An attempt goes over the recipient's link if one is open, and never opens one, so holding adds nothing to `control`.
+   - **Links.** An attempt goes over the recipient's link if one is open, and never opens one, so holding adds nothing to `control`. An attempt handed to a link is the link's until acknowledged or closed, even if the message settles first.
+  - **Replays.** An announce releases messages only if it was made after any heard from the recipient while held for, so a replayed announce, even one the router keeps after its duplicate cache has moved on, releases nothing. *(Added when stage 1 was built, after its review.)*
    - **Receipts.**
      - The hold keeps one receipt per message, and every attempt's packet hash maps to it, so a late proof for an earlier attempt still counts while the message is held.
      - The receipt stays `Pending` while held. It becomes `Delivered` on the recipient's proof or the link's acknowledgement (§12). It becomes `Unconfirmed` when the hold ends, the attempts run out, or the node closes: at `close()`, not only when the driver stops.
@@ -98,7 +99,7 @@ So what needs holding is the traffic between phones and zone boxes, chosen per m
 - **Kizuna, when it re-pins** (with group delivery, D76): its three `Network` implementations add `send_with`. `kz-sim` models holding with its partitions, and `kz-net` chooses per message type which to hold, and for how long.
 - **The bindings:** `AmiNetwork` gains `sendWith`, with the hold as `hold_ms: u64` as the bindings' other times are. `AmiSendError` gains `HoldFull`, since the catch-all would read as `Unsupported`.
 - **New invariants, proposed:**
-  - **STORE-1:** a held message's receipt becomes `Delivered` only on the recipient's proof or its link's acknowledgement, and `Unconfirmed` once its hold ends; it is never sent after either.
+  - **STORE-1:** a held message's receipt becomes `Delivered` only on the recipient's proof or its link's acknowledgement, and `Unconfirmed` once its hold ends; no attempt is made after either, and a single packet still queued for it is dropped. *(Narrowed when stage 1 was built: an attempt already handed to a link is the link's, which may still retransmit or deliver it until acknowledged or closed.)*
   - **STORE-2:** a node never holds more messages than its bounds, per destination or in all.
 
   The human adds them to `spec/invariants.toml` with stage 1's tests.

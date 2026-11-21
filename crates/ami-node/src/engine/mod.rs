@@ -5,6 +5,7 @@
 
 mod announce;
 mod forward;
+mod held;
 mod path;
 mod plain;
 mod proofs;
@@ -27,8 +28,8 @@ use crate::outbound::Outbound;
 use crate::path_requests::PathRequests;
 use crate::path_waits::PathWaits;
 use crate::relay_links::RelayLinks;
-use ami_delivery::Receipts;
 use ami_delivery::SeenPackets;
+use ami_delivery::{Holds, Receipts};
 
 pub use forward::FORWARDED_MAX;
 
@@ -73,6 +74,7 @@ pub struct Engine {
     path_requests: PathRequests,
     path_waits: PathWaits,
     receipts: Receipts,
+    holds: Holds,
     prove_deliveries: bool,
     /// When a driver last asked for frames (D39).
     flushed_at: Millis,
@@ -113,6 +115,7 @@ impl Engine {
             path_requests: PathRequests::new(),
             path_waits: PathWaits::default(),
             receipts: Receipts::default(),
+            holds: Holds::default(),
             prove_deliveries: true,
             flushed_at: Millis(0),
         })
@@ -239,6 +242,7 @@ impl Engine {
         self.relay_links.expire(now);
         let produced = self.links.poll(micros(now));
         self.apply(produced);
+        self.tick_holds(now);
         if now < self.next_announce {
             return;
         }
@@ -275,7 +279,9 @@ impl Engine {
             .map_or(u64::MAX, |due| due.0);
         // A receipt whose proof wait runs out is settled on the next tick.
         let receipts = self.receipts.next_expiry().map_or(u64::MAX, |at| at.0);
-        Millis(announce.min(links).min(relays).min(receipts))
+        // So is a hold that ends, and a held destination's path to ask for.
+        let held = self.holds.next_wake().map_or(u64::MAX, |at| at.0);
+        Millis(announce.min(links).min(relays).min(receipts).min(held))
     }
 
     /// The next frame to send: the node's announces, then relayed announces
