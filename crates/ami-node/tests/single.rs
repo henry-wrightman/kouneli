@@ -237,6 +237,19 @@ fn the_interval_and_the_backend_are_what_they_say() {
 }
 
 #[test]
+fn only_the_nodes_registered_destinations_are_its_own() {
+    let (mut a, _) = engine(1);
+    let (mut b, _) = engine(2);
+    let own = a.register(&aspect(), NOW);
+    let other = b.register(&aspect(), NOW);
+    assert!(a.is_local(&own));
+    assert!(!a.is_local(&other));
+    let backend = NodeBackend::new(a, || NOW);
+    assert!(backend.is_local(&own));
+    assert!(!backend.is_local(&other));
+}
+
+#[test]
 fn frames_for_an_interface_not_ready_wait_while_others_go() {
     let (mut a, _) = engine(1);
     let other = InterfaceId::new(2);
