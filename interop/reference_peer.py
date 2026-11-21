@@ -28,6 +28,11 @@ default as in the reference:
     --transport       a transport node, which relays for others
     --stamping        the instance's `enable_stamping` setting
     --enforce-stamps  the instance's `enforce_stamps` setting
+
+With stamping on, the announces it emits carry stamps of value
+STAMP_VALUE, not the reference's default of 25: a stamp is proof of work,
+on one core, so 25 takes about a minute on average and often several,
+which no test should wait for. Ami takes a stamp of any value.
 """
 
 import json
@@ -107,6 +112,11 @@ def interface_config(port):
     )
 
 
+# The stamp value for emitted announces, in the config's `[stamps]` section.
+# About 2**8 rounds, so a stamped announce leaves at once.
+STAMP_VALUE = 8
+
+
 def write_config(config_dir, port, transport):
     os.makedirs(config_dir, exist_ok=True)
     with open(os.path.join(config_dir, "config"), "w", encoding="utf-8") as config:
@@ -118,6 +128,9 @@ def write_config(config_dir, port, transport):
             "\n"
             "[logging]\n"
             "  loglevel = 7\n"
+            "\n"
+            "[stamps]\n"
+            f"  destination_value = {STAMP_VALUE}\n"
             "\n"
             "[interfaces]\n"
             "  [[Ami]]\n" + interface_config(port)

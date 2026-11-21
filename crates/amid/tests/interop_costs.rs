@@ -38,8 +38,9 @@ fn costly(flags: &[&str]) -> (Amid, Reference) {
 }
 
 /// Sends `text` from `amid` to the reference until `amid` has its path. A
-/// stamp takes work, more on a loaded machine, so a stamped announce may
-/// come late: this waits up to a minute.
+/// stamp takes work, so a stamped announce may come late: this waits up to
+/// a minute. The driver keeps its stamps cheap; at the reference's default
+/// value a stamp takes about a minute on average, and often longer.
 fn send_until_known(amid: &Amid, reference: &Reference, text: &str) {
     let until = std::time::Instant::now()
         .checked_add(Duration::from_secs(60))
