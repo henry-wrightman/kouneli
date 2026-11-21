@@ -46,8 +46,8 @@ const RULES: [Rule; 12] = [
     Rule {
         krate: "nix",
         any: &["ami-iface"],
-        limited: &[],
-        why: "serial ports only in the RNode driver (D57)",
+        limited: &[("ami-runner", &["fs"])],
+        why: "serial ports in the RNode driver (D57); the keys file's lock in ami-runner (D10)",
     },
     crypto("aes"),
     crypto("cbc"),

@@ -146,3 +146,60 @@ fn keys_load_from_a_read_only_directory() {
     fs::set_permissions(&dir.0, fs::Permissions::from_mode(0o700)).unwrap();
     assert_eq!(loaded.unwrap().public(), created.public());
 }
+
+#[test]
+fn creators_racing_on_one_directory_all_get_the_same_keys() {
+    let dir = Dir::new();
+    let path = dir.0.clone();
+    let threads: Vec<_> = (0..8)
+        .map(|_| {
+            let path = path.clone();
+            std::thread::spawn(move || load_or_create(&path).unwrap().public())
+        })
+        .collect();
+    let publics: Vec<_> = threads.into_iter().map(|t| t.join().unwrap()).collect();
+    assert!(publics.iter().all(|public| *public == publics[0]));
+    assert_eq!(load_or_create(&dir.0).unwrap().public(), publics[0]);
+}
+
+#[test]
+fn a_lock_file_left_by_a_crash_does_not_stop_creation() {
+    let dir = Dir::new();
+    fs::write(dir.0.join("keys.lock"), b"").unwrap();
+    let created = load_or_create(&dir.0).unwrap();
+    assert_eq!(load_or_create(&dir.0).unwrap().public(), created.public());
+}
+
+#[test]
+fn a_creator_waits_while_another_holds_the_lock() {
+    use nix::fcntl::{Flock, FlockArg};
+    let dir = Dir::new();
+    let lock = fs::File::create(dir.0.join("keys.lock")).unwrap();
+    let held = Flock::lock(lock, FlockArg::LockExclusive).unwrap();
+    let path = dir.0.clone();
+    let creator = std::thread::spawn(move || load_or_create(&path).map(|keys| keys.public()));
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(!creator.is_finished(), "created keys without the lock");
+    assert!(!dir.keys().exists());
+    drop(held);
+    let created = creator.join().unwrap().unwrap();
+    assert_eq!(load_or_create(&dir.0).unwrap().public(), created);
+}
+
+#[test]
+fn a_fifo_or_symlink_in_place_of_the_lock_is_refused_without_waiting() {
+    let dir = Dir::new();
+    let made = std::process::Command::new("mkfifo")
+        .arg(dir.0.join("keys.lock"))
+        .status()
+        .unwrap();
+    assert!(made.success());
+    assert!(load_or_create(&dir.0).is_err());
+    assert!(!dir.keys().exists());
+
+    let dir = Dir::new();
+    let elsewhere = dir.0.join("elsewhere");
+    symlink(&elsewhere, dir.0.join("keys.lock")).unwrap();
+    assert!(load_or_create(&dir.0).is_err());
+    assert!(!elsewhere.exists(), "followed the link");
+}

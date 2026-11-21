@@ -122,7 +122,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 
 - **Choice:**
   - Keys are stored as a file in a data directory that the node is given: `amid`'s own, or the one an application passes when it links `ami-core` in-process (D11).
-  - The file is created in one step with mode 0600, so the umask never leaves it readable even for a moment. Creation fails if the file already exists.
+  - The file is created in one step with mode 0600, so the umask never leaves it readable even for a moment. Creation never replaces existing keys: creators take a lock and look for the file again under it.
   - On load, the node refuses to start if any of these hold:
     - the file is a symlink
     - the file isn't owned by the current user
@@ -510,7 +510,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 
     A configuration file needs `toml` and `serde`, which are approved for `xtask` only. Flags are enough for relays and testing until there is a reason to ask for them. Region settings arrive with RNode.
   - **Keys file (D10).** `keys` holds the 64 secret bytes: the X25519 key, then the Ed25519 key. The daemon, or an application that links `amid` in-process, passes the data directory.
-    - **Creating.** New keys go to `keys.new`, created with `create_new` and mode 0600 in one step, then synced. That file is hard-linked into place, which fails if `keys` appeared meanwhile; then the other process's keys are loaded. Finally the directory is synced. A crash never leaves a short `keys` file, and a leftover `keys.new` is replaced.
+    - **Creating.** The creator first takes an exclusive lock on `keys.lock` (mode 0600), opened without following a link or waiting on a FIFO, and refused unless it's a regular file. The system releases the lock if the process dies. Under the lock it looks for `keys` again, and loads the other process's keys if they appeared meanwhile; any error but "not found" stops creation. Otherwise new keys go to `keys.new`, created with `create_new` and mode 0600 in one step, then synced and renamed into place. Finally the directory is synced, and `keys.lock` is removed while still held; one left by a crash or an error is reused. A crash never leaves a short `keys` file, and a leftover `keys.new` is replaced. *(2026-11-20, Phase 2 item 11: was a hard link into place, which Android refuses in an app's data directory.)*
     - **Loading refuses:**
       - a data directory that another user owns, or that anyone else can write;
       - a symlink, or anything that isn't a regular file, checked before opening so a FIFO can't block the start;
