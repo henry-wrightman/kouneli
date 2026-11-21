@@ -73,7 +73,7 @@ On an emulator (Android 36, arm64, 2026-11-20), the Phase 1 suite against the pi
 | `interop_transport.rs` | 3 of 3 | two nodes on the device, a reference transport node on the host |
 | `interop_udp.rs` | 5 of 5 | `adb emu redir` one way, 10.0.2.2 the other |
 
-The stamped-announce test isn't an Android failure. The same run fails locally against `amid` when the host is loaded, and passed on the emulator when run alone (49–55 s against a 60 s limit). Why Ami takes so long to have the path is an open issue.
+The stamped-announce test isn't an Android failure. The same run fails locally against `amid` when the host is loaded, and passed on the emulator when run alone (49–55 s against a 60 s limit). A second full run on the emulator, with the final keys code, passed all 24. Why Ami sometimes takes so long to have the path is an open issue.
 
 ## Not verified
 
