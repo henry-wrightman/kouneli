@@ -26,6 +26,8 @@ Goal (spec §16): group delivery, store-and-forward, a browser gateway, serial a
 
    *Decided (D77, ADR 0012), taking effect with the human's §10, §12 and §13 patch: `send_with` and `SendOptions::hold`, held by the sender's node and sent again when the recipient appears, until its proof or the hold ends; custody at store nodes only if two ends that are never up together need it.*
 3. [ ] **Ami mode and its negotiation** (§4, §11). Group delivery and store-and-forward may each need something the reference doesn't carry. §11 says extensions are versioned and negotiated per peer, and a peer without them still interoperates. The decision register defers native mode "when Kizuna needs something compatibility mode can't carry". Decide whether items 1 and 2 need it, and if so how a peer learns another speaks Ami mode (announce app data, a link-level exchange, or a separate destination).
+
+   *Proposed (ADR 0013, with a §8 and §11 patch for the human): Ami mode is messages between Ami nodes in ordinary packets, to each node's `ami.node` destination, announced every 6 hours and freshly on a path request; peers learn of it from 7 bytes at the start of the app data of every announce. No native mode.*
 4. [ ] **The browser gateway: an ADR** (§7, §14). Browsers can't open raw sockets, so they reach Ami through a WebSocket gateway. Questions:
    - Does the browser run Ami's core in WASM (`ami-ffi`'s WASM bindings, §3) with a WebSocket interface, or is it a thin client of a gateway node that holds the identity?
    - Where the gateway runs (`amid` on zone boxes, Kizuna §15), what it accepts, and the access codes D12 asks for before any internet-exposed deployment.
