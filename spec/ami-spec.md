@@ -64,7 +64,7 @@ Status: draft for Phase 0. Values marked *provisional* must be confirmed by meas
 | `ami-core` | Public API, wiring, backend trait | all of the above | 1,500 |
 | `ami-node` | The Reticulum-compatible backend: a node engine with no I/O that wires routing, links, transfers and identity | types, crypto, wire, route, link, transfer, core | 9,000 |
 | `ami-sim` | Deterministic link simulator and simulator backend, dev-only | all | 4,500 |
-| `ami-ffi` | UniFFI (Kotlin, Swift) and WASM bindings | core, iface, runner | 1,000 |
+| `ami-ffi` | UniFFI bindings (Kotlin, Swift); the browser's come with their own crate (ADR 0014) | core, iface, runner | 1,000 |
 | `ami-runner` | Runs a node on Tokio over real interfaces: the driver, connections, the keys and emission-time files, the handle applications link in-process, and a node on a thread of its own for the bindings | core, iface, node | 5,000 |
 | `amid` | Daemon and command-line interface: flags and the control socket | core, iface, node, runner | 5,000 |
 
@@ -114,8 +114,15 @@ Parsing rules:
 | Bluetooth LE (phone to phone) | 2 | Short range, no radio hardware needed |
 | Wi-Fi HaLow or long-range Wi-Fi | 2 | Validator backhaul for Kizuna zones |
 | Serial and packet radio (KISS) | 3 | Existing radio gear |
-| Browser gateway (WebSocket) | 3 | Browsers can't open raw sockets |
+| Browser gateway (WebSocket) | 3 | Browsers can't open raw sockets; a browser runs an Ami node and connects to a gateway node (ADR 0014) |
 | Satellite | Later | Only through a gateway node |
+
+### The browser gateway
+
+- Each WebSocket binary message carries one packet, at most the MTU. A text, fragmented or larger message closes the connection.
+- The gateway's listener is off by default and binds only where configured. Ami doesn't terminate TLS; a web server in front of it does. The handshake's origin must be one the operator lists, or a loopback origin when none is listed; that protects visitors' browsers and authenticates no one.
+- A gateway caps its connections, below the node's interface limit, and gives them one shared budget for signature checks and new paths, besides each interface's own limits. It pings every 30 s and closes a connection silent for 600 s.
+- A node with a gateway listener relays; switching transport off closes the listener. It relays browsers' announces onto its IP interfaces, not its radio interfaces, and answers path requests for browsers.
 
 ### Radio limits
 
@@ -301,7 +308,7 @@ Rules:
 | --- | --- | --- |
 | Linux daemon (`amid`) | 1 | Every role, including relays and Kizuna validator boxes |
 | Android | 2 | Client, plus relay while charging |
-| Browser (WASM + gateway) | 3 | Client through a WebSocket gateway |
+| Browser (WASM + gateway) | 3 | Client through a WebSocket gateway: an end node, whose keys last for the page or are kept in the origin's storage, as the application chooses |
 | iOS | 4 | Client while the app is open |
 
 ## 15. Verification
