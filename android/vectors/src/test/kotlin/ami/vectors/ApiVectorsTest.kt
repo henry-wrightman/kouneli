@@ -91,8 +91,8 @@ private fun sendGroup(step: Step.SendGroup, nodes: Nodes, groups: Groups, sent: 
     val group = groups.ids.getValue(step.group).toByteArray()
     val (results, error) = nodes.sendGroup(step.from, group, step.priority, bytes)
     val tried = results.map { (to, ok) ->
-        assertTrue(ok, "$at: a member's send failed")
-        val member = byDestination.getValue(to)
+        val member = byDestination[to] ?: error("$at: the receipt names a non-member")
+        assertTrue(ok, "$at: the send to member $member failed")
         sent[Triple(member, aspect, step.payload.byte)] = bytes.size
         member
     }

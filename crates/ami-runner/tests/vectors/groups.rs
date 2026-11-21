@@ -16,6 +16,16 @@ pub struct Groups {
     lists: BTreeMap<String, (Aspect, Vec<String>)>,
 }
 
+impl Groups {
+    /// The id `group` was first defined with.
+    fn id(&self, group: &str, at: &str) -> GroupId {
+        *self
+            .ids
+            .get(group)
+            .unwrap_or_else(|| panic!("{at}: group {group:?} was never defined"))
+    }
+}
+
 /// The step for a group op, or `None` for another op.
 pub fn parse(op: &str, step: &Value) -> Option<Step> {
     let field = |name: &str| string(&step[name]);
@@ -92,7 +102,7 @@ pub fn run(
                     .insert(group.clone(), (aspect.clone(), members.clone()));
             }
         }
-        Step::ForgetGroup { node, group } => harness.forget_group(node, &groups.ids[group]),
+        Step::ForgetGroup { node, group } => harness.forget_group(node, &groups.id(group, at)),
         Step::SendGroup { .. } => send(step, harness, groups, sent, at),
         _ => {}
     }
@@ -110,7 +120,10 @@ fn send(step: &Step, harness: &mut impl Harness, groups: &Groups, sent: &mut Sen
     else {
         return;
     };
-    let (aspect, members) = &groups.lists[group];
+    let (aspect, members) = groups
+        .lists
+        .get(group)
+        .unwrap_or_else(|| panic!("{at}: group {group:?} was never defined"));
     let by_destination: BTreeMap<_, _> = members
         .iter()
         .map(|member| (harness.destination(member, aspect), member.clone()))
@@ -121,12 +134,15 @@ fn send(step: &Step, harness: &mut impl Harness, groups: &Groups, sent: &mut Sen
         harness.max_payload(from, &to)
     });
     let bytes = payload.bytes(smallest.min().unwrap_or(0));
-    let result = harness.send_group(from, &groups.ids[group], *class, bytes.clone());
+    let result = harness.send_group(from, &groups.id(group, at), *class, bytes.clone());
     let mut got: Vec<String> = Vec::new();
     if let Ok(results) = &result {
         for (to, ok) in results {
-            assert!(ok, "{at}: a member's send failed");
-            let member = by_destination[to].clone();
+            let member = by_destination
+                .get(to)
+                .unwrap_or_else(|| panic!("{at}: the receipt names a non-member {to}"))
+                .clone();
+            assert!(ok, "{at}: the send to member {member} failed");
             sent.insert(
                 (member.clone(), aspect.to_string(), payload.byte),
                 bytes.len(),

@@ -104,7 +104,7 @@ class Nodes(names: List<String>, capacity: Int?) : AutoCloseable {
         try {
             networks.getValue(node).defineGroup(members) to null
         } catch (error: AmiException) {
-            null to groupKind(error)
+            null to groupKind(error, members.isEmpty())
         }
 
     fun forgetGroup(node: String, group: ByteArray) = networks.getValue(node).forgetGroup(group)
@@ -117,13 +117,12 @@ class Nodes(names: List<String>, capacity: Int?) : AutoCloseable {
         payload: ByteArray,
     ): Pair<List<Pair<List<Byte>, Boolean>>, String?> =
         try {
-            val receipt = runBlocking { networks.getValue(from).sendGroup(group, priority, payload) }
-            val tried = receipt.members().map { member ->
-                member.receipt?.close()
-                member.destination.toList() to (member.error == null)
+            runBlocking { networks.getValue(from).sendGroup(group, priority, payload) }.use { receipt ->
+                receipt.members().map { member ->
+                    member.receipt?.close()
+                    member.destination.toList() to (member.error == null)
+                } to null
             }
-            receipt.close()
-            tried to null
         } catch (error: AmiSendException) {
             emptyList<Pair<List<Byte>, Boolean>>() to kind(error)
         }
@@ -162,10 +161,10 @@ private fun kind(error: AmiSendException): String = when (error) {
 
 /**
  * A group error in the vectors' snake case. The runner passes only 16-byte destinations, so
- * `InvalidInput` here means no members.
+ * `InvalidInput` for no members is `empty`; for any other list it is a fault.
  */
-private fun groupKind(error: AmiException): String = when (error) {
-    is AmiException.InvalidInput -> "empty"
+private fun groupKind(error: AmiException, empty: Boolean): String = when (error) {
+    is AmiException.InvalidInput -> if (empty) "empty" else "invalid_input: ${error.message}"
     is AmiException.TooManyMembers -> "too_many_members"
     is AmiException.TooManyGroups -> "too_many_groups"
     is AmiException.Closed -> "closed"
