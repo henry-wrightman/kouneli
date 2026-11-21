@@ -9,7 +9,7 @@ publish.workspace = true
 
 [features]
 # Opens RNodes on serial ports (D57, D67). Only `amid` turns it on, so
-# builds that don't drive radios don't link `nix` (ADR 0003).
+# builds that don't drive radios don't link `nix`'s terminal support.
 serial = ["ami-iface/serial"]
 
 [dependencies]
@@ -17,6 +17,9 @@ ami-core.workspace = true
 ami-iface.workspace = true
 ami-node.workspace = true
 bytes.workspace = true
+# Only `fs`, for the lock that guards creating the keys file (D10): std's
+# `File::lock` isn't built for Android.
+nix = { version = "0.30", default-features = false, features = ["fs"] }
 tokio = { workspace = true, features = ["rt", "time", "sync", "net", "io-util"] }
 
 [dev-dependencies]

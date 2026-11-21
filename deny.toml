@@ -173,8 +173,9 @@ allow = [
     { crate = "semver@1", reason = "build time only: required by rustc_version" },
     # Raw serial ports for the RNode driver, behind ami-iface's `serial`
     # feature (decision register D57). Approved by the human on 2026-11-17 by
-    # applying this list, in place of serialport.
-    { crate = "nix@0.30", reason = "ami-iface serial feature: termios raw mode and timed reads for RNode ports" },
+    # applying this list, in place of serialport. ami-runner's lock on the
+    # keys file (D10) approved by the human on 2026-11-20: `fs` only.
+    { crate = "nix@0.30", reason = "ami-iface serial feature: termios raw mode and timed reads for RNode ports; ami-runner: flock for the keys file, which std doesn't offer on Android" },
     { crate = "bitflags@2", reason = "required by nix: flag types" },
     { crate = "cfg_aliases@0.2", reason = "build time only: nix's build script" },
     # UniFFI for ami-ffi's Kotlin and Swift bindings (ADR 0006, Phase 2 item 4),

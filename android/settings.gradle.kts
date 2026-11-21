@@ -26,3 +26,7 @@ include(":vectors")
 // The Android library: the bindings, the Bluetooth LE transport (ADR 0007)
 // and the data directory helper (ADR 0009).
 include(":ami")
+
+// A debug-only app the interop suite drives through adb (ADR 0010). Never
+// published.
+include(":rig")

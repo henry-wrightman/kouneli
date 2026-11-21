@@ -166,6 +166,18 @@ impl NodeThread {
         self.node.traffic()
     }
 
+    /// Links open or opening.
+    #[must_use]
+    pub fn links(&self) -> usize {
+        self.node.inspect(|engine| engine.links())
+    }
+
+    /// Sent messages whose delivery proofs have arrived.
+    #[must_use]
+    pub fn deliveries_proven(&self) -> u64 {
+        self.node.inspect(|engine| engine.deliveries_proven())
+    }
+
     /// Whether the node has no frame waiting to be sent and no link waiting
     /// on an acknowledgement or a retry.
     #[must_use]

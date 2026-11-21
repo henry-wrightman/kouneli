@@ -7,12 +7,16 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
 
 use ami_node::{IdentityKeys, SECRET_KEY_LEN, Zeroizing};
+use nix::fcntl::{Flock, FlockArg, OFlag};
 
 /// The keys file's name in the data directory.
 pub const KEYS_FILE: &str = "keys";
 
-/// Where a new keys file is written before it is linked into place.
+/// Where a new keys file is written before it is renamed into place.
 const PENDING_FILE: &str = "keys.new";
+
+/// Held locked while keys are created, so only one process creates them.
+const LOCK_FILE: &str = "keys.lock";
 
 /// Permission bits for anyone but the owner: group and others.
 const OTHERS: u32 = 0o077;
@@ -68,7 +72,7 @@ pub fn load_or_create(dir: &Path) -> Result<IdentityKeys, KeysError> {
         Ok(meta) => load(&path, &meta, user),
         // Whatever stopped the lookup, such as no file yet or no permission,
         // either lets creation go ahead or stops it with its own error. An
-        // existing file is never replaced: the link into place fails.
+        // existing file is never replaced: creation looks again under its lock.
         Err(_) => create(dir, user),
     }
 }
@@ -114,10 +118,46 @@ fn read_up_to(file: &mut File, buf: &mut [u8]) -> io::Result<usize> {
     Ok(filled)
 }
 
-/// Writes new keys to a pending file, then links it into place, so a crash
-/// never leaves a short keys file. Another process that got there first
-/// wins, and its keys are loaded.
+/// Writes new keys to a pending file, then renames it into place, so a crash
+/// never leaves a short keys file. Creators take the lock first and check
+/// again for keys under it, so a rename never replaces another process's
+/// keys: those are loaded instead. No hard link, which Android refuses in an
+/// app's data directory.
 fn create(dir: &Path, user: u32) -> Result<IdentityKeys, KeysError> {
+    // Not following a link, and not waiting on a FIFO, either of which the
+    // user could have left there; then only a regular file will do.
+    let lock = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .custom_flags((OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK).bits())
+        .open(dir.join(LOCK_FILE))?;
+    if !lock.metadata()?.is_file() {
+        return Err(KeysError::NotAFile);
+    }
+    // Released when `_held` drops, or by the system if the process dies.
+    // Through `nix`: std's `File::lock` isn't built for Android.
+    let _held = Flock::lock(lock, FlockArg::LockExclusive)
+        .map_err(|(_, errno)| KeysError::from(io::Error::from(errno)))?;
+    let keys = create_locked(dir, user)?;
+    // Removed while still held, and only once the keys are in place: a
+    // process waiting on it looks again once it holds it, and finds them.
+    // One left by a crash or an error is reused.
+    let _ = fs::remove_file(dir.join(LOCK_FILE));
+    Ok(keys)
+}
+
+/// [`create`]'s work once it holds the lock.
+fn create_locked(dir: &Path, user: u32) -> Result<IdentityKeys, KeysError> {
+    let path = dir.join(KEYS_FILE);
+    match fs::symlink_metadata(&path) {
+        Ok(meta) => return load(&path, &meta, user),
+        // Only keys that are surely absent are created: the rename would
+        // replace any that are there.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
     let keys = IdentityKeys::generate().map_err(|_| KeysError::Io(io::ErrorKind::Other))?;
     let pending = dir.join(PENDING_FILE);
     // A leftover from a crash. If it can't be removed, creating it fails.
@@ -129,17 +169,9 @@ fn create(dir: &Path, user: u32) -> Result<IdentityKeys, KeysError> {
         .open(&pending)?;
     file.write_all(keys.to_secret_bytes().as_ref())?;
     file.sync_all()?;
-    let linked = fs::hard_link(&pending, dir.join(KEYS_FILE));
-    fs::remove_file(&pending)?;
+    fs::rename(&pending, &path)?;
     File::open(dir)?.sync_all()?;
-    match linked {
-        Ok(()) => Ok(keys),
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-            let path = dir.join(KEYS_FILE);
-            load(&path, &fs::symlink_metadata(&path)?, user)
-        }
-        Err(error) => Err(error.into()),
-    }
+    Ok(keys)
 }
 
 /// The current user, with no `libc`: the owner of `/proc/self` where there
@@ -184,7 +216,7 @@ mod tests {
         fs::create_dir(&dir).unwrap();
         fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
         let first = load_or_create(&dir).unwrap();
-        // As if another process linked its keys in just before this one.
+        // As if another process created its keys just before this one.
         let raced = create(&dir, current_user().unwrap());
         let _ = fs::remove_dir_all(&dir);
         assert_eq!(raced.unwrap().public(), first.public());

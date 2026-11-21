@@ -1,12 +1,18 @@
 //! Shared helpers for the interop tests (decision register D49): `amid` and
 //! the pinned reference, each as a separate process on 127.0.0.1, killed and
-//! cleaned up when dropped.
+//! cleaned up when dropped. With `AMI_INTEROP_ANDROID` set to an adb serial,
+//! the Ami side is a node in the rig app on that device instead (ADR 0010).
+
+mod amid;
+pub mod android;
+
+pub use amid::Amid;
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Output, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, sync_channel};
 use std::time::{Duration, Instant};
@@ -128,140 +134,6 @@ pub fn free_udp_ports() -> (u16, u16) {
         first.local_addr().unwrap().port(),
         second.local_addr().unwrap().port(),
     )
-}
-
-/// An `amid` daemon on 127.0.0.1, listening for TCP (`port`) or with one
-/// UDP interface (`port` 0), with [`ASPECT`] registered.
-pub struct Amid {
-    // Fields drop in order: the process stops before its directory goes.
-    _process: Running,
-    /// Kept so the daemon never writes into a closed pipe.
-    _said: Receiver<String>,
-    pub data: Dir,
-    pub destination: String,
-    pub port: u16,
-}
-
-impl Amid {
-    pub fn start() -> Self {
-        Self::start_with(&[])
-    }
-
-    /// `amid` with `extra` flags after the usual ones.
-    pub fn start_with(extra: &[&str]) -> Self {
-        let amid = Self::spawn(&["--listen", "127.0.0.1:0"], extra);
-        assert_ne!(amid.port, 0, "amid isn't listening");
-        amid
-    }
-
-    /// `amid` connecting to a TCP server on 127.0.0.1:`port`.
-    pub fn connecting(port: u16) -> Self {
-        Self::spawn(&["--connect", &format!("127.0.0.1:{port}")], &[])
-    }
-
-    /// `amid` with one UDP interface on 127.0.0.1:`own`, sending to
-    /// 127.0.0.1:`peer` (D28), and `extra` flags.
-    pub fn start_udp(own: u16, peer: u16, extra: &[&str]) -> Self {
-        let udp = format!("127.0.0.1:{own},127.0.0.1:{peer}");
-        Self::spawn(&["--udp", &udp], extra)
-    }
-
-    fn spawn(interface: &[&str], extra: &[&str]) -> Self {
-        Self::spawn_in(Dir::new("amid"), interface, extra)
-    }
-
-    /// Stops this `amid` and starts it again with the same keys, listening
-    /// on the same port, so a peer that reconnects finds it there.
-    pub fn restart(self) -> Self {
-        let Self {
-            _process: process,
-            data,
-            port,
-            ..
-        } = self;
-        drop(process);
-        let listen = format!("127.0.0.1:{port}");
-        Self::spawn_in(data, &["--listen", &listen], &[])
-    }
-
-    fn spawn_in(data: Dir, interface: &[&str], extra: &[&str]) -> Self {
-        let mut process = Running(
-            Command::new(AMID)
-                .args(["run", "--aspect", ASPECT, "--data"])
-                .arg(&data.0)
-                .args(interface)
-                .args(extra)
-                .stderr(Stdio::piped())
-                .spawn()
-                .unwrap(),
-        );
-        let said = lines(process.0.stderr.take().unwrap());
-        let mut destination = String::new();
-        let mut port = 0;
-        let ready = wait_within(&said, STARTUP, |line| {
-            if let Some(rest) = line.strip_prefix("amid: kizuna.zone is Destination(") {
-                destination = rest.trim_end_matches(')').to_owned();
-            }
-            if let Some(address) = line.strip_prefix("amid: listening on 127.0.0.1:") {
-                port = address.parse().unwrap();
-            }
-            line.starts_with("amid: running as")
-        });
-        assert!(ready.is_some(), "amid didn't start");
-        Self {
-            _process: process,
-            _said: said,
-            data,
-            destination,
-            port,
-        }
-    }
-
-    pub fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(AMID);
-        command
-            .arg(args[0])
-            .arg("--data")
-            .arg(&self.data.0)
-            .args(&args[1..]);
-        command
-    }
-
-    pub fn send(&self, to: &str, text: &str) -> Output {
-        self.command(&["send", "--to", to, "--class", "bulk", text])
-            .output()
-            .unwrap()
-    }
-
-    /// Sends until a path is known, as an application would after `NoPath`.
-    pub fn send_when_known(&self, to: &str, text: &str) -> bool {
-        let until = deadline();
-        while Instant::now() < until {
-            if self.send(to, text).status.success() {
-                return true;
-            }
-            std::thread::sleep(Duration::from_millis(250));
-        }
-        false
-    }
-
-    /// What `amid status` prints.
-    pub fn status(&self) -> String {
-        let out = self.command(&["status"]).output().unwrap();
-        String::from_utf8(out.stdout).unwrap()
-    }
-
-    pub fn subscribe(&self) -> (Running, Receiver<String>) {
-        let mut process = Running(
-            self.command(&["subscribe", "--aspect", ASPECT])
-                .stdout(Stdio::piped())
-                .spawn()
-                .unwrap(),
-        );
-        let said = lines(process.0.stdout.take().unwrap());
-        assert!(wait_for(&said, |line| line.starts_with("subscribed")).is_some());
-        (process, said)
-    }
 }
 
 /// The reference, as a TCP client of `amid`, a TCP server or on a UDP

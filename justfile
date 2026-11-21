@@ -159,6 +159,42 @@ android-library:
     JAVA_HOME="$java_home" ./gradlew --console=plain :ami:testDebugUnitTest :ami:lintRelease :ami:assembleRelease \
         -Pami.bindings="$out/bindings" -Pami.jniLibs="$jni"
 
+# The interop rig app (android/rig, ADR 0010), with the native libraries,
+# installed on each adb serial given, with its Bluetooth permissions granted.
+# Builds the libraries first (`just android`), so needs the NDK, as well as a
+# JDK and the Android SDK.
+android-rig +serials:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    java_home="${JAVA_HOME:-$(/usr/libexec/java_home 2>/dev/null || true)}"
+    [ -n "$java_home" ] || { echo "android-rig: set JAVA_HOME to a JDK 17 or later" >&2; exit 1; }
+    [ -n "${ANDROID_HOME:-}" ] || { echo "android-rig: set ANDROID_HOME to the Android SDK" >&2; exit 1; }
+    just android
+    built="$PWD/target/android"
+    (cd android && JAVA_HOME="$java_home" ./gradlew --console=plain :rig:assembleDebug \
+        -Pami.bindings="$built/kotlin" -Pami.jniLibs="$built/jniLibs")
+    for serial in {{ serials }}; do
+        adb -s "$serial" install -r android/rig/build/outputs/apk/debug/rig-debug.apk
+        for permission in BLUETOOTH_SCAN BLUETOOTH_CONNECT BLUETOOTH_ADVERTISE ACCESS_FINE_LOCATION; do
+            adb -s "$serial" shell pm grant ami.rig "android.permission.$permission" 2>/dev/null || true
+        done
+    done
+
+# The Phase 1 interop suite with Ami on an Android device (ADR 0010): the
+# rig app on `serial`, the pinned reference on this machine's 127.0.0.1. UDP
+# needs an emulator. Tests run one at a time, against one rig.
+interop-android serial python="python3.12": (android-rig serial)
+    #!/bin/sh
+    set -eu
+    python="$(sh interop/setup.sh {{python}})"
+    AMI_INTEROP_PYTHON="$python" AMI_INTEROP_ANDROID={{ quote(serial) }} tools/testing/heavy.sh \
+        cargo test -p amid --test 'interop*' --locked -- --ignored --test-threads 1
+
+# Ami to Ami over Bluetooth LE between two phones (D71, ADR 0010), with the
+# rig app on both. Needs Bluetooth on and the phones near each other.
+interop-ble a b: (android-rig a b)
+    AMI_INTEROP_BLE="{{ a }} {{ b }}" cargo test -p amid --test ble_phones --locked -- --ignored
+
 # Clippy on `ami-ffi` and everything under it for each Android target, so
 # code that only Android compiles is linted too (ADR 0006). Needs only the
 # targets' standard libraries, which rustup adds once; no NDK or device.
