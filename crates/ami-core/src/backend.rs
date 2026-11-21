@@ -1,6 +1,8 @@
 //! The internal backend trait (spec §4, decision register D29). No backend
 //! type appears in the public API: [`crate::Ami`] wraps one.
 
+use core::time::Duration;
+
 use ami_types::{Aspect, Destination, IdentityHash, LinkQuality, Priority, SendError, SendReceipt};
 use bytes::Bytes;
 
@@ -33,6 +35,26 @@ pub trait Backend: Send + Sync {
         class: Priority,
         payload: Bytes,
     ) -> Result<SendReceipt, SendError>;
+
+    /// Queues `payload`, already checked against [`Backend::max_payload`],
+    /// and holds it for up to `hold`, sending it again when `to` appears,
+    /// until delivered or the hold ends (spec §12, ADR 0012). A backend that
+    /// can't hold says so.
+    ///
+    /// # Errors
+    ///
+    /// The section 12 reasons it can't be held, or
+    /// [`SendError::Unsupported`] if this backend doesn't hold.
+    fn send_held(
+        &self,
+        to: &Destination,
+        class: Priority,
+        payload: Bytes,
+        hold: Duration,
+    ) -> Result<SendReceipt, SendError> {
+        let _ = (to, class, payload, hold);
+        Err(SendError::Unsupported)
+    }
 
     /// Recent round-trip time and loss to `peer`, if a link is open (D14).
     fn link_quality(&self, peer: &IdentityHash) -> Option<LinkQuality>;

@@ -194,6 +194,26 @@ fn a_group_send_crosses_the_bindings_with_each_members_result() {
 }
 
 #[test]
+fn send_with_crosses_the_bindings_and_a_hold_waits_for_the_engine() {
+    let (dir_a, dir_b) = (Dir::new(0o700), Dir::new(0o700));
+    let (a, b) = (start(&dir_a), start(&dir_b));
+    let to_b = b.register("kizuna.zone").unwrap();
+    a.dial(&block_on(b.listen("127.0.0.1:0")).unwrap()).unwrap();
+    send_when_reachable(&a, &to_b, b"first");
+    let network = a.network();
+    let plain = network.send_with(to_b.clone(), AmiPriority::Payment, b"x".to_vec(), 0);
+    assert!(block_on(plain).is_ok(), "no hold is a plain send");
+    // Holding arrives with the engine's half of Phase 3 item 10.
+    let held = network.send_with(to_b, AmiPriority::Payment, b"x".to_vec(), 60_000);
+    assert_eq!(block_on(held).err(), Some(AmiSendError::Unsupported));
+    let short = network.send_with(vec![1; 3], AmiPriority::Payment, vec![], 0);
+    assert_eq!(
+        block_on(short).err(),
+        Some(AmiSendError::InvalidDestination)
+    );
+}
+
+#[test]
 fn defining_groups_checks_their_members_and_the_bounds() {
     let dir = Dir::new(0o700);
     let node = start(&dir);

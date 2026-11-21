@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use ami_types::{
     Aspect, Destination, GroupError, GroupId, GroupReceipt, IdentityHash, LinkQuality, Priority,
-    SendError, SendReceipt,
+    SendError, SendOptions, SendReceipt,
 };
 use bytes::Bytes;
 
@@ -28,6 +28,18 @@ pub trait Network: Send + Sync {
         to: &Destination,
         class: Priority,
         payload: Bytes,
+    ) -> impl Future<Output = Result<SendReceipt, SendError>> + Send;
+
+    /// Sends `payload` to `to` in `class` with `options`: with a hold, the
+    /// node keeps it and sends it again when `to` appears, until delivered
+    /// or the hold ends (spec §12, ADR 0012). With none, it is
+    /// [`Network::send`].
+    fn send_with(
+        &self,
+        to: &Destination,
+        class: Priority,
+        payload: Bytes,
+        options: &SendOptions,
     ) -> impl Future<Output = Result<SendReceipt, SendError>> + Send;
 
     /// Holds the group with `members` and returns its id, the same on every
@@ -158,6 +170,27 @@ impl<B: Backend> Network for Ami<B> {
         payload: Bytes,
     ) -> Result<SendReceipt, SendError> {
         self.checked_send(to, class, payload)
+    }
+
+    async fn send_with(
+        &self,
+        to: &Destination,
+        class: Priority,
+        payload: Bytes,
+        options: &SendOptions,
+    ) -> Result<SendReceipt, SendError> {
+        let hold = options.held_for();
+        if hold.is_zero() {
+            return self.checked_send(to, class, payload);
+        }
+        if self.closed.load(Ordering::Acquire) {
+            return Err(SendError::Closed);
+        }
+        let max = self.backend.max_payload(to);
+        if payload.len() > max {
+            return Err(SendError::PayloadTooLarge { max });
+        }
+        self.backend.send_held(to, class, payload, hold)
     }
 
     fn define_group(&self, members: &[Destination]) -> Result<GroupId, GroupError> {

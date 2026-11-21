@@ -4,7 +4,9 @@
 
 use std::sync::Arc;
 
-use ami_core::{Inbound, Network, SendReceipt};
+use std::time::Duration;
+
+use ami_core::{Inbound, Network, SendOptions, SendReceipt};
 use ami_runner::NetworkHandle;
 use bytes::Bytes;
 
@@ -54,6 +56,29 @@ impl AmiNetwork {
             .send(&to, priority.into(), Bytes::from(payload))
             .await?;
         Ok(Arc::new(AmiReceipt(receipt)))
+    }
+
+    /// Sends `payload` to `to` in class `priority`, held for up to
+    /// `hold_ms` milliseconds (at most seven days) and sent again when `to`
+    /// appears, until delivered or the hold ends (spec §12, ADR 0012). A
+    /// hold of zero is [`AmiNetwork::send`].
+    ///
+    /// # Errors
+    ///
+    /// As [`AmiNetwork::send`], plus [`AmiSendError::HoldFull`].
+    pub async fn send_with(
+        &self,
+        to: Vec<u8>,
+        priority: AmiPriority,
+        payload: Vec<u8>,
+        hold_ms: u64,
+    ) -> Result<Arc<AmiReceipt>, AmiSendError> {
+        let to = types::destination(&to).ok_or(AmiSendError::InvalidDestination)?;
+        let options = SendOptions::new().hold(Duration::from_millis(hold_ms));
+        let sending = self
+            .0
+            .send_with(&to, priority.into(), Bytes::from(payload), &options);
+        Ok(Arc::new(AmiReceipt(sending.await?)))
     }
 
     /// Holds the group with `members`, 16 bytes each, and returns its id,
