@@ -258,9 +258,12 @@ fn status_paths_and_stream_capacity_cross_the_bindings() {
     send_when_reachable(&b, &to_a, b"first");
     assert!(b.knows_path(to_a.clone()).unwrap());
     let network = b.network();
+    let mut proven = 0_u64;
     for byte in [2, 3] {
         let sending = network.send(to_a.clone(), AmiPriority::Bulk, vec![byte]);
-        block_on(block_on(sending).unwrap().delivered());
+        if block_on(block_on(sending).unwrap().delivered()) == AmiDelivery::Delivered {
+            proven += 1;
+        }
     }
     assert_eq!((at_a.queued(), at_a.dropped()), (2, 1), "a stream of two");
     let started = Instant::now();
@@ -269,6 +272,13 @@ fn status_paths_and_stream_capacity_cross_the_bindings() {
     }
     let (status_a, status_b) = (a.status(), b.status());
     assert_eq!((status_a.interfaces, status_b.interfaces), (1, 1));
+    assert!(status_b.links <= 1, "at most the link b's sends opened");
     assert!(status_a.idle && status_b.idle);
     assert!(status_b.frames_sent > 0 && status_a.frames_received > 0);
+    assert!(proven > 0, "a proves deliveries");
+    assert!(
+        status_b.deliveries_proven >= proven,
+        "{}",
+        status_b.deliveries_proven
+    );
 }

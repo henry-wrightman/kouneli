@@ -40,8 +40,12 @@ pub struct AmiOptions {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct AmiNodeStatus {
     pub interfaces: u32,
+    /// Links open or opening.
+    pub links: u32,
     pub frames_sent: u64,
     pub frames_received: u64,
+    /// Sent messages whose delivery proofs have arrived.
+    pub deliveries_proven: u64,
     /// Nothing waiting to be sent, and no link waiting on an acknowledgement.
     pub idle: bool,
 }
@@ -166,8 +170,10 @@ impl AmiNode {
         let (frames_sent, frames_received) = self.0.traffic();
         AmiNodeStatus {
             interfaces: u32::try_from(self.0.interfaces()).unwrap_or(u32::MAX),
+            links: u32::try_from(self.0.links()).unwrap_or(u32::MAX),
             frames_sent,
             frames_received,
+            deliveries_proven: self.0.deliveries_proven(),
             idle: self.0.is_idle(),
         }
     }
