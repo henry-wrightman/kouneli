@@ -104,6 +104,7 @@ allow = [
     "ami-link",
     "ami-iface",
     "ami-transfer",
+    "ami-delivery",
     "ami-core",
     "ami-node",
     "ami-sim",
