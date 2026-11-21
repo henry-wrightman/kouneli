@@ -162,7 +162,7 @@ Encryption is allowed on ISM bands. Amateur bands generally forbid it, so Ami MU
 | Single packet to a destination | Small messages, such as a Kizuna spend or receipt |
 | Link with acknowledgements | Reliable sessions between two nodes |
 | Chunked transfer | Data larger than one packet, split and reassembled with integrity checks |
-| Store-and-forward | Messages held by relay nodes until the recipient appears, with size and time limits |
+| Store-and-forward | Messages held until the recipient appears, with size and time limits: by the sender's node, and by store nodes if a later decision adds them (ADR 0012) |
 
 Delivery receipts are signed by the recipient, so senders and applications can prove delivery.
 
@@ -185,6 +185,8 @@ pub trait Network: Send + Sync {
     fn max_payload(&self, to: &Destination) -> usize;
     async fn send(&self, to: &Destination, class: Priority, payload: Bytes)
         -> Result<SendReceipt, SendError>;
+    async fn send_with(&self, to: &Destination, class: Priority, payload: Bytes, options: &SendOptions)
+        -> Result<SendReceipt, SendError>;
     fn define_group(&self, members: &[Destination]) -> Result<GroupId, GroupError>;
     fn forget_group(&self, group: &GroupId);
     async fn send_group(&self, group: &GroupId, class: Priority, payload: Bytes)
@@ -203,6 +205,16 @@ pub enum SendError {
     Closed,                         // the node is shutting down
     Unsupported,                    // this node doesn't offer the operation yet
     UnknownGroup,                   // no group with this id is defined here
+    HoldFull,                       // the node holds as many messages as it may; try later
+}
+
+#[derive(Clone, Debug, Default)]
+#[non_exhaustive]
+pub struct SendOptions { /* opaque */ }
+
+impl SendOptions {
+    pub fn new() -> Self;                            // as send
+    pub fn hold(self, hold: Duration) -> Self;       // hold until delivered, at most 7 days
 }
 
 #[non_exhaustive]
@@ -266,6 +278,10 @@ Rules:
 - `send_group` fails as a whole only when the node is closed, the group isn't defined here, or the payload is above the smallest `max_payload` among the members it sends to. Otherwise every member is tried, in an order that starts one place later on each send, and each member's result is in the `GroupReceipt`: one member's failure never stops the others. The node's own destinations are left out of the send and the receipt.
 - `GroupReceipt::delivered` with no members returns at once.
 - How a group send travels is internal and may change by interface (ADR 0011): one copy per member today, one transmission to members on a shared medium later. The API and the receipt stay the same.
+- `send` is `send_with` with `SendOptions::new()`.
+- A send with a hold keeps the message for up to that long, at most 7 days, and sends it again when its recipient appears, until the recipient's proof or its link's acknowledgement arrives, or the hold ends (ADR 0012). It never returns `NoPath`: with no path or no keys yet, the message waits for the recipient's announce. Each attempt is encrypted afresh, goes over an open link if there is one, never opens one, and attempts are spaced at least one proof wait apart, doubling, 16 at most. The receipt stays `Pending` while held, becomes `Delivered` on the proof or acknowledgement of any attempt, and `Unconfirmed` when the hold ends, the attempts run out or the node closes. A hold of zero is `send`.
+- A held message may arrive more than once, since a proof can be lost after its message arrived. Held messages aren't kept across restarts.
+- A node holds at most 32 messages for each destination and 512 in all; a send with a hold past either returns `HoldFull`.
 - The API is identical in the real backends and the simulator.
 - Conformance test vectors for this API live in `spec/vectors/` and are shared with Kizuna.
 
@@ -273,7 +289,7 @@ Rules:
 
 - Per-identity and per-interface rate limits on announcements, packets and storage in relays.
 - Proof-of-work or membership tokens for announcements may be added if spam appears in testing; not in v0.
-- Store-and-forward relays cap storage per destination and total, and drop expired messages.
+- Store-and-forward caps what is held per destination and in total, and drops messages whose hold has ended: on the sending node, and per sender too on store nodes if they are added (ADR 0012).
 - Large transfers are refused on interfaces flagged as low bandwidth unless the application marks them as necessary.
 
 ## 14. Platforms

@@ -6,7 +6,7 @@ Goal (spec §16): group delivery, store-and-forward, a browser gateway, serial a
 
 **Gate:** real-radio measurements published (§15); Kizuna zone traffic runs over Ami in a field test, including delivery to a node that was out of range. Every invariant names a passing test (`--require-tests` on).
 
-**Order:** the decisions first (items 1–8), because each new delivery mode, the gateway and the packet-radio interface need a spec change, a dependency or a regulatory answer that only the human can give. Then the work items, which can run in parallel once their decision lands. Hardware runs (items 15–18) wait for the hardware; the field test (item 19) comes last, since it needs most of the rest.
+**Order:** the decisions first (items 1–8), because each new delivery mode, the gateway and the packet-radio interface need a spec change, a dependency or a regulatory answer that only the human can give. Then the work items, which can run in parallel once their decision lands. Hardware runs (items 16–19) wait for the hardware; the field test (item 20) comes last, since it needs most of the rest.
 
 ## Decisions first (human, with an agent's proposal)
 
@@ -17,12 +17,14 @@ Goal (spec §16): group delivery, store-and-forward, a browser gateway, serial a
    - **LoRa.** Whether deterministic transmit slots per member (§11, Kagai et al. 2026) are part of it, or wait for measurements.
 
    *Decided (D76, ADR 0011), taking effect with the human's §11 and §12 patch: groups defined by their members' destinations, each member's result in the receipt; one copy per member first, one transmission to members on a shared medium before the field test, relays forwarding only if zones span hops.*
-2. [ ] **Store-and-forward: what it is** (§1 goal 3, §10, §13). Messages held by relay nodes until the recipient appears, within size and time limits. Questions for an ADR and a §12 patch:
+2. [x] **Store-and-forward: what it is** (§1 goal 3, §10, §13). Messages held by relay nodes until the recipient appears, within size and time limits. Questions for an ADR and a §12 patch:
    - **Who holds.** Which nodes store for others (transport nodes, or ones configured to), and how a sender's node chooses one.
    - **How the recipient appears.** Its announce, a path request, or the recipient asking; and how a relay knows the message reached it.
    - **The API.** Whether `send` holds automatically when there's no path, or the application asks; and what the receipt says while the message waits (`Pending` for hours?).
    - **Limits** (§13): storage per destination and in total, expiry, and per-sender caps, so a relay can't be filled by one sender.
    - **Privacy.** Stored messages stay encrypted to the recipient, as single packets already are; what a relay learns from holding them.
+
+   *Decided (D77, ADR 0012), taking effect with the human's §10, §12 and §13 patch: `send_with` and `SendOptions::hold`, held by the sender's node and sent again when the recipient appears, until its proof or the hold ends; custody at store nodes only if two ends that are never up together need it.*
 3. [ ] **Ami mode and its negotiation** (§4, §11). Group delivery and store-and-forward may each need something the reference doesn't carry. §11 says extensions are versioned and negotiated per peer, and a peer without them still interoperates. The decision register defers native mode "when Kizuna needs something compatibility mode can't carry". Decide whether items 1 and 2 need it, and if so how a peer learns another speaks Ami mode (announce app data, a link-level exchange, or a separate destination).
 4. [ ] **The browser gateway: an ADR** (§7, §14). Browsers can't open raw sockets, so they reach Ami through a WebSocket gateway. Questions:
    - Does the browser run Ami's core in WASM (`ami-ffi`'s WASM bindings, §3) with a WebSocket interface, or is it a thin client of a gateway node that holds the identity?
@@ -40,15 +42,16 @@ Goal (spec §16): group delivery, store-and-forward, a browser gateway, serial a
 11. [ ] **Collisions and idle gaps in `ami-sim`** (deferred "before LoRa capacity planning relies on the simulator"). Group delivery's choice between fan-out and one transmission, and transmit slots, is LoRa capacity planning.
 12. [ ] **A KISS interface** (item 5). In `ami-iface`, beside the RNode driver: KISS framing over serial, bounded queues and counters, the region limits and airtime budget (RADIO-1), the amateur-band rules, and a fuzz target for the framing.
 13. [ ] **The browser gateway** (items 4, 6). The WebSocket interface on the gateway side, and the browser side the ADR chooses, with the API vectors run through it where the platform allows.
-14. [ ] **Kizuna re-pins** (Kizuna D-19). Once `send_group` lands, Kizuna moves committee traffic to it, so one LoRa transmission can replace N−1. Ami's part: a changelog of §12 changes and the pin to move to.
+14. [ ] **Paths for nodes that move** (§8, D74, ADR 0012). A node's newer announce over more hops is kept but not used while its old path is live, so sends follow a dead path for up to the path's expiry, 7 days by default. Decide when a newer, longer path replaces a live one (the reference marks paths unresponsive when sends go unproven), keeping ROUTE-2, with an adversarial review. Phones moving between zone boxes meet this first.
+15. [ ] **Kizuna re-pins** (Kizuna D-19). Once `send_group` lands, Kizuna moves committee traffic to it, so one LoRa transmission can replace N−1. Ami's part: a changelog of §12 changes and the pin to move to.
 
 ## Hardware (human runs it; agent writes the tooling)
 
-15. [ ] **The radio on, and real-radio measurements** (D69, §15). At least three RNodes and two Raspberry Pis. Confirm ADR 0005's facts on a real device, turn the transmit gate on, and publish throughput and latency per LoRa setting, because Kizuna's design depends on them. Keeping airtime across restarts (D64, D67) is measured here.
-16. [ ] **RNode over Bluetooth from a phone** (§7, D69). Needs Phase 2's Android Bluetooth.
-17. [ ] **Wi-Fi HaLow and long-range Wi-Fi** (D75, Phase 2 item 12). Bitrate and round trip on a real link, delivery-proof times, each priority class's throughput under load, and whether UDP broadcast crosses the bridge; fixes follow, such as the bitrate the announce budget assumes (D21).
-18. [ ] **The two relay behaviours ADR 0004 still lists to observe** (D69), if relay behaviour matters by then.
-19. [ ] **The field test** (item 7). Kizuna zone traffic over Ami, including delivery to a node that was out of range, with the results published.
+16. [ ] **The radio on, and real-radio measurements** (D69, §15). At least three RNodes and two Raspberry Pis. Confirm ADR 0005's facts on a real device, turn the transmit gate on, and publish throughput and latency per LoRa setting, because Kizuna's design depends on them. Keeping airtime across restarts (D64, D67) is measured here.
+17. [ ] **RNode over Bluetooth from a phone** (§7, D69). Needs Phase 2's Android Bluetooth.
+18. [ ] **Wi-Fi HaLow and long-range Wi-Fi** (D75, Phase 2 item 12). Bitrate and round trip on a real link, delivery-proof times, each priority class's throughput under load, and whether UDP broadcast crosses the bridge; fixes follow, such as the bitrate the announce budget assumes (D21).
+19. [ ] **The two relay behaviours ADR 0004 still lists to observe** (D69), if relay behaviour matters by then.
+20. [ ] **The field test** (item 7). Kizuna zone traffic over Ami, including delivery to a node that was out of range, with the results published.
 
 ## Carried, not gating Phase 3
 
