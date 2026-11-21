@@ -52,6 +52,7 @@ Goal (spec §16): group delivery, store-and-forward, a browser gateway, serial a
 13. [ ] **The browser gateway** (items 4, 6). The WebSocket interface on the gateway side, and the browser side the ADR chooses, with the API vectors run through it where the platform allows.
 14. [ ] **Paths for nodes that move** (§8, D74, ADR 0012). A node's newer announce over more hops is kept but not used while its old path is live, so sends follow a dead path for up to the path's expiry, 7 days by default. Decide when a newer, longer path replaces a live one (the reference marks paths unresponsive when sends go unproven), keeping ROUTE-2, with an adversarial review. Phones moving between zone boxes meet this first.
 15. [ ] **Kizuna re-pins** (Kizuna D-19). Once `send_group` lands, Kizuna moves committee traffic to it, so one LoRa transmission can replace N−1. Ami's part: a changelog of §12 changes and the pin to move to.
+   *Ami's part done: `docs/api-changelog.md`, from Kizuna's pin `fcd8657` to `fc30185`, checked by building Kizuna against it. Left: Kizuna's own re-pin, in its repository.*
 
 ## Hardware (human runs it; agent writes the tooling)
 

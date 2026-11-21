@@ -32,6 +32,10 @@ sourceSets.main {
 
 tasks.test {
     useJUnitPlatform()
+    // The vectors' JSON and the native library come in as paths, which Gradle
+    // doesn't fingerprint, so a change to either alone would leave this task
+    // up to date and skip the tests. They take seconds: always run them.
+    outputs.upToDateWhen { false }
     doFirst {
         systemProperty("jna.library.path", required("ami.library"))
         systemProperty("ami.vectors", required("ami.vectors"))
