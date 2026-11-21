@@ -30,10 +30,20 @@ const fn crypto(krate: &'static str) -> Rule {
     }
 }
 
-const RULES: [Rule; 12] = [
+/// The browser node's bindings, only in `ami-wasm` (ADR 0014, D81).
+const fn browser(krate: &'static str) -> Rule {
+    Rule {
+        krate,
+        any: &["ami-wasm"],
+        limited: &[],
+        why: "browser bindings only in ami-wasm (ADR 0014, D81)",
+    }
+}
+
+const RULES: [Rule; 17] = [
     Rule {
         krate: "tokio",
-        any: &["ami-iface", "ami-runner", "amid"],
+        any: &["ami-iface", "ami-runner", "ami-ws", "amid"],
         limited: &[("ami-core", &["sync"])],
         why: "the runtime stays at the edges (D1, ADR 0003)",
     },
@@ -56,8 +66,13 @@ const RULES: [Rule; 12] = [
     crypto("getrandom"),
     crypto("hkdf"),
     crypto("hmac"),
+    crypto("sha1"),
     crypto("sha2"),
     crypto("x25519-dalek"),
+    browser("js-sys"),
+    browser("wasm-bindgen"),
+    browser("wasm-bindgen-futures"),
+    browser("web-sys"),
 ];
 
 pub fn check(meta: &Metadata, report: &mut Report) {
