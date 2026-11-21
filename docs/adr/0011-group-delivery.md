@@ -46,7 +46,7 @@ At the 1% duty cycle most EU 868 MHz sub-bands allow (§7), a node may transmit 
 | 7 | 6 | 26 s | 1 | 8 an hour |
 | 21 | 20 | 87 s | one every 2.4 h | 8 an hour |
 
-On LoRa at 1%, one copy per member can't carry a committee's traffic. Even one transmission a message allows only a handful an hour. A LoRa zone may need the 10% sub-band (869.4–869.65 MHz), US rules, a faster setting, or smaller messages, and that is the field test's question (Phase 3 items 7 and 15). Over TCP and UDP, where Kizuna runs today, one copy per member costs little (D6).
+On LoRa at 1%, one copy per member can't carry a committee's traffic. Even one transmission a message allows only a handful an hour. A LoRa zone may need the 10% sub-band (869.4–869.65 MHz), US rules, a faster setting, or smaller messages, and that is the field test's question (Phase 3 items 7 and 16). Over TCP and UDP, where Kizuna runs today, one copy per member costs little (D6).
 
 ## Options
 
@@ -118,5 +118,5 @@ Deterministic transmit slots (§11) are about when each member transmits, not ho
 ## Not verified
 
 - **The reference's group destinations.** Read from its source, not yet observed. The interop rig observes them before stage 2 relies on them.
-- **The airtime figures.** Estimated from the time-on-air formula and Ami's packet overhead, checked against one measured figure from Kagai et al., not from Ami on a radio. Phase 3 item 15 measures them.
+- **The airtime figures.** Estimated from the time-on-air formula and Ami's packet overhead, checked against one measured figure from Kagai et al., not from Ami on a radio. Phase 3 item 16 measures them.
 - **Whether Kizuna's LoRa zones fit within one hop,** which decides whether stage 3 is needed.
