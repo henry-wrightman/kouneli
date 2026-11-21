@@ -12,11 +12,19 @@ mod common;
 
 use ami_core::Inbound;
 use ami_link::{DeliveryProof, ProofPacket};
-use ami_node::{ANNOUNCE_INTERVAL, Engine};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use ami_core::Backend;
+use ami_node::{ANNOUNCE_INTERVAL, Engine, NodeBackend};
 use ami_route::Millis;
 use ami_types::limits::MTU;
-use ami_types::{Delivery, Destination, InterfaceId, Priority, SendError, SendReceipt};
+use ami_types::{
+    Delivery, Destination, InterfaceId, Priority, SendError, SendOptions, SendReceipt,
+};
 use ami_wire::{DestinationType, Packet, PacketType};
+use bytes::Bytes;
 use common::{LINK, NOW, aspect, engine, keys};
 
 const OTHER: InterfaceId = InterfaceId::new(2);
@@ -257,7 +265,10 @@ fn store_1_a_forged_proof_of_a_held_attempt_settles_nothing() {
     let mut forged = explicit.packet_bytes();
     forged[2 + 16 + 1 + 31] ^= 1;
     let score = a.interface_score(LINK, NOW).unwrap();
-    a.receive(LINK, &forged, NOW);
+    // Forged without a signature check, so a flood leaves the budget.
+    for _ in 0..50 {
+        a.receive(LINK, &forged, NOW);
+    }
     assert!(a.interface_score(LINK, NOW).unwrap() < score);
     assert_eq!(receipt.delivery(), Delivery::Pending);
     b.receive(LINK, &sent[0].1, NOW);
@@ -280,4 +291,66 @@ fn store_2_a_destination_holds_32_and_its_own_waits_unsent() {
     assert!(frames(&mut a, NOW).is_empty());
     a.tick(at(1_000));
     assert_eq!((receipt.delivery(), a.held()), (Delivery::Unconfirmed, 32));
+}
+
+#[test]
+fn a_kept_announce_leaves_a_link_on_the_old_route_open() {
+    let (mut a, mut b, to, _stream) = pair(true);
+    assert!(a.open_interface(OTHER, 10_000_000, false, NOW));
+    a.set_proof_wait(Millis(1));
+    let _receipt = hold(&mut a, &to, DAY, NOW);
+    frames(&mut a, NOW); // Lost.
+    a.send(&to, Priority::Bulk, b"open", NOW).unwrap();
+    for _ in 0..3 {
+        pump(&mut a, &mut b, NOW);
+        pump(&mut b, &mut a, NOW);
+    }
+    assert_eq!(a.links(), 1);
+    // b announces afresh as a new interface opens, heard over more hops.
+    assert!(b.open_interface(InterfaceId::new(3), 10_000_000, false, at(1_000)));
+    let mut moved = frames(&mut b, at(1_000))
+        .into_iter()
+        .find(|(_, bytes)| kind(bytes).0 == PacketType::Announce)
+        .unwrap()
+        .1;
+    moved[1] = 2;
+    a.receive(OTHER, &moved, at(1_000));
+    let sent = frames(&mut a, at(1_000));
+    assert_eq!(sent.len(), 1, "no close on the old route");
+    assert_eq!(sent[0].0, OTHER);
+    assert_eq!(
+        kind(&sent[0].1),
+        (PacketType::Data, DestinationType::Single)
+    );
+    assert_eq!(a.links(), 1);
+}
+
+#[test]
+fn the_backend_notifies_only_what_a_held_send_queued_and_close_ends_holds() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&calls);
+    let (a, _b, to, _stream) = pair(true);
+    let backend = NodeBackend::new(a, || NOW).with_notify(move || {
+        counter.fetch_add(1, Ordering::Relaxed);
+    });
+    let own = backend.register(&aspect());
+    let options = SendOptions::new().hold(Duration::from_secs(60));
+    let payload = || Bytes::from_static(b"m");
+    let waits = backend
+        .send_held(&own, Priority::Bulk, payload(), &options)
+        .unwrap();
+    assert_eq!(
+        calls.load(Ordering::Relaxed),
+        1,
+        "nothing queued for its own"
+    );
+    let receipt = backend
+        .send_held(&to, Priority::Bulk, payload(), &options)
+        .unwrap();
+    assert_eq!(calls.load(Ordering::Relaxed), 2);
+    backend.close();
+    assert_eq!(
+        (receipt.delivery(), waits.delivery()),
+        (Delivery::Unconfirmed, Delivery::Unconfirmed)
+    );
 }
