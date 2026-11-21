@@ -10,13 +10,13 @@ Goal (spec §16): group delivery, store-and-forward, a browser gateway, serial a
 
 ## Decisions first (human, with an agent's proposal)
 
-1. [ ] **Group delivery: what it is** (§11, §12, D6). §12 has `send_group(&GroupId, …)` and a `GroupReceipt`, but no way to say who is in a group, and §11 says only "a fixed, signed membership list … without flooding the whole mesh". Questions for an ADR and a §12 patch, shared with Kizuna (its D-19):
+1. [x] **Group delivery: what it is** (§11, §12, D6). §12 has `send_group(&GroupId, …)` and a `GroupReceipt`, but no way to say who is in a group, and §11 says only "a fixed, signed membership list … without flooding the whole mesh". Questions for an ADR and a §12 patch, shared with Kizuna (its D-19):
    - **Membership.** How an application defines a group: a signed list of member identities, its signer, how a node learns it, and how it changes (Kizuna committees change in its Phase 2). The `GroupId` is derived from what?
    - **Delivery.** Fan-out by the sender, one copy per member, on the same wire as `send`; or one transmission that every member on a shared medium hears (the reference's group destinations, with a shared key, or an Ami-mode packet), with relays forwarding only toward members.
    - **Receipts.** What `GroupReceipt` reports: members handed the message, members that proved it, or both.
    - **LoRa.** Whether deterministic transmit slots per member (§11, Kagai et al. 2026) are part of it, or wait for measurements.
 
-   *Proposed (ADR 0011, with a §12 patch for the human): groups defined by their members' destinations, each member's result in the receipt; one copy per member first, one transmission to members on a shared medium before the field test, relays forwarding only if zones span hops.*
+   *Decided (D76, ADR 0011), taking effect with the human's §11 and §12 patch: groups defined by their members' destinations, each member's result in the receipt; one copy per member first, one transmission to members on a shared medium before the field test, relays forwarding only if zones span hops.*
 2. [ ] **Store-and-forward: what it is** (§1 goal 3, §10, §13). Messages held by relay nodes until the recipient appears, within size and time limits. Questions for an ADR and a §12 patch:
    - **Who holds.** Which nodes store for others (transport nodes, or ones configured to), and how a sender's node chooses one.
    - **How the recipient appears.** Its announce, a path request, or the recipient asking; and how a relay knows the message reached it.

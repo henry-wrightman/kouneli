@@ -1,6 +1,6 @@
 # ADR 0011: Group delivery
 
-Status: proposed (2026-11-21), Phase 3 item 1. It needs a spec §11 and §12 patch, which is a protected change shared with Kizuna; a draft goes with this ADR.
+Status: accepted (2026-11-21, the human), Phase 3 item 1. It takes effect with the human's spec §11 and §12 patch, a protected change shared with Kizuna (D76).
 
 ## Context
 
@@ -65,7 +65,7 @@ On LoRa at 1%, one copy per member can't carry a committee's traffic. Even one t
 
 Deterministic transmit slots (§11) are about when each member transmits, not how a message reaches all of them. They fit with B and C alike, and need the simulator's collisions first (Phase 3 item 11).
 
-## Decision (proposed)
+## Decision
 
 1. **The API, once, for every stage.**
    - **Defining a group:** `define_group(&self, members: &[Destination]) -> Result<GroupId, GroupError>`.
