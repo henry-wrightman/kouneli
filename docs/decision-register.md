@@ -1285,6 +1285,18 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **What it doesn't do:** fix stale paths for ordinary sends when a node moves (Phase 3 item 14), or keep held messages across restarts.
 - **Revisit when:** the field test shows how soon returning phones are heard, or Kizuna needs phone to phone.
 
+### D78. Ami mode: messages between Ami nodes, found from announces (ADR 0013)
+
+- **Why:** Phase 3 item 3. The later stages of D76 and D77 need messages between Ami nodes: group keys and proofs, custody hand-offs. §11 said extensions are negotiated per peer, but not how.
+- **Choice (the human's, 2026-11-21):**
+  - **Ami mode is messages in ordinary packets,** sent to each node's `ami.node` destination, so reference relays carry them. No native wire format (§4).
+  - **Peers learn it from app data:** 7 bytes at the start of every announce's app data, `0x00`, `ami`, a version and 16 capability bits. The newest announce from an identity decides, so emission times increase per identity for nodes that offer it (§8).
+  - **`ami.node` is announced every 6 hours,** not when an interface opens, and freshly signed in answer to a path request. Reference transport nodes in their default mode don't pass on requests for destinations they don't know.
+  - **A message that changes state proves its sender.** Replay state and signature checks are bounded; messages never reach application streams.
+  - **Nothing ships until the first capability does;** each later stage claims its bit.
+- **What it doesn't do:** define any capability, or settle ratchets, which flag their presence outside the signature and so must keep a relay from hiding the field.
+- **Revisit when:** the first capability ships, or the pin moves to a reference that changes how it reads app data.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
@@ -1302,7 +1314,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 | Collisions at a receiver and use of idle gaps in `ami-sim` | Before LoRa capacity planning relies on the simulator | |
 | Producing stamps (the reference's proof of work) | Before the pin moves to `rns` 1.6.2, which drops traffic without them | Needs a spec §13 change; ADR 0004 |
 | Chunked transfers over links | Kizuna's state sync (its D-14) | See D32 |
-| Native mode and Ami extensions | When Kizuna needs something compatibility mode can't carry | Spec §4 |
+| Native mode | When Kizuna needs something compatibility mode can't carry | Spec §4; Ami's extensions travel in ordinary packets (D78) |
 | Announcement spam control beyond rate limits | After Phase 1 field data | Spec §17 default |
 
 ## Left to the human

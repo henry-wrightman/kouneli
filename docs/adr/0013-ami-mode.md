@@ -1,6 +1,6 @@
 # ADR 0013: Ami mode, and how peers learn of it
 
-Status: proposed (2026-11-21), Phase 3 item 3. It needs a spec §8 and §11 patch, which is a protected change; a draft goes with this ADR.
+Status: accepted (2026-11-21, the human), Phase 3 item 3. It takes effect with the human's spec §8 and §11 patch, a protected change (D78).
 
 ## Context
 
@@ -37,7 +37,7 @@ Both are messages between Ami nodes. Neither needs a new packet format.
 - **D. Negotiate on each link,** in an exchange when the link opens. It needs a link for every pair before anything is known, and a reference peer would see unknown data on its link.
 - **E. A native wire format** (§4). New packet types, which reference relays wouldn't carry. Nothing needs it.
 
-## Decision (proposed)
+## Decision
 
 1. **Ami mode is messages between Ami nodes, carried in ordinary packets** (option B). Reference relays carry them like any traffic. Native mode (§4) stays deferred; nothing in items 1 and 2 needs it.
 2. **Peers learn it from app data.**
