@@ -239,6 +239,28 @@ mod tests {
         receipt
     }
 
+    /// An explicit proof of `claimed`, with any signature.
+    fn explicit(claimed: [u8; 32]) -> ami_link::ProofPacket {
+        let mut bytes = claimed.to_vec();
+        bytes.extend_from_slice(&[0; 64]);
+        ami_link::ProofPacket::explicit(&ami_link::DeliveryProof::parse(&bytes).unwrap())
+    }
+
+    #[test]
+    fn an_explicit_proof_of_another_hash_at_an_awaited_address_is_forged() {
+        let mut receipts = Receipts::default();
+        let _receipt = awaited(&mut receipts, 7, Millis(0));
+        // The same first 16 bytes, so the same address, but another hash.
+        let mut other = [7; 32];
+        other[31] = 8;
+        assert!(receipts.claims_other(&explicit(other)));
+        assert!(!receipts.claims_other(&explicit([7; 32])));
+        assert!(
+            !receipts.claims_other(&explicit([9; 32])),
+            "nothing awaited there"
+        );
+    }
+
     #[test]
     fn expiring_forgets_a_packet_once_its_deadline_passes() {
         let mut receipts = Receipts::default();
