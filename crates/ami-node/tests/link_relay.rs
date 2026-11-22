@@ -6,6 +6,7 @@
 #![cfg(test)]
 
 use ami_link::LinkId;
+use ami_node::LINK_IDLE_US;
 use ami_route::Millis;
 use ami_types::{Destination, Priority};
 use ami_wire::{DestinationType, Packet, PacketType, Propagation};
@@ -181,7 +182,7 @@ fn packets_for_a_link_the_relay_never_saw_are_dropped() {
 }
 
 #[test]
-fn a_link_restarts_when_its_next_relay_changes() {
+fn a_link_is_left_when_its_next_relay_changes_and_restarts_once_idle() {
     let (mut line, _, to) = three();
     line[0].send(&to, Priority::Payment, b"x", LATER).unwrap();
     flood(&mut line, LATER);
@@ -198,15 +199,30 @@ fn a_link_restarts_when_its_next_relay_changes() {
     let later = Millis(LATER.0.checked_mul(2).unwrap());
     line[0].receive(ON, &announce.encode(ami_types::limits::MTU).unwrap(), later);
     line[0].send(&to, Priority::Payment, b"y", later).unwrap();
+    // The message goes the new way as a single packet, and the link is
+    // left (D86).
     let sent = take(&mut line[0], ON, later);
-    let request = request_in(&sent);
-    let request = parse(&request);
+    let sent: Vec<_> = sent.iter().map(|bytes| parse(bytes)).collect();
+    assert_eq!(sent.len(), 1);
     assert_eq!(
-        request.transport_id,
+        (sent[0].flags.packet_type, sent[0].transport_id),
+        (PacketType::Data, Some([9; 16]))
+    );
+    assert_eq!(line[0].links(), 1, "the old one left");
+    // Carrying nothing, it closes once idle, and the next send starts a
+    // link the new way.
+    let idle = Millis(later.0.checked_add(LINK_IDLE_US / 1_000).unwrap());
+    line[0].tick(idle);
+    let closing = take(&mut line[0], ON, idle);
+    assert_eq!(kinds(&closing), [(PacketType::Data, DestinationType::Link)]);
+    assert_eq!(line[0].links(), 0);
+    line[0].send(&to, Priority::Payment, b"z", idle).unwrap();
+    let request = request_in(&take(&mut line[0], ON, idle));
+    assert_eq!(
+        parse(&request).transport_id,
         Some([9; 16]),
         "a new link, the new way"
     );
-    assert_eq!(line[0].links(), 1, "the old one closed");
 }
 
 #[test]

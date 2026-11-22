@@ -314,7 +314,7 @@ fn a_kept_announce_releases_nothing_and_its_copy_elsewhere_still_does() {
 }
 
 #[test]
-fn a_moved_recipients_old_link_closes_and_the_attempt_goes_the_new_way() {
+fn a_moved_recipients_old_link_is_left_and_the_attempt_goes_the_new_way() {
     let (mut a, mut b, to, _stream) = pair(true);
     assert!(a.open_interface(OTHER, 10_000_000, false, NOW));
     a.set_proof_wait(Millis(1));
@@ -335,13 +335,12 @@ fn a_moved_recipients_old_link_closes_and_the_attempt_goes_the_new_way() {
         .1;
     moved[1] = 2;
     a.receive(OTHER, &moved, at(1_000));
-    // The path moved (D83): the old link closes; the attempt goes the new way.
+    // The path moved (D83): the attempt goes the new way; the link is left.
     let sent = frames(&mut a, at(1_000));
     let sent: Vec<_> = sent.iter().map(|(on, bytes)| (*on, kind(bytes))).collect();
-    let link = (PacketType::Data, DestinationType::Link);
-    let want = [(LINK, link), (OTHER, (link.0, DestinationType::Single))];
-    assert_eq!(sent, want);
-    assert_eq!(a.links(), 0);
+    let single = (PacketType::Data, DestinationType::Single);
+    assert_eq!(sent, [(OTHER, single)]);
+    assert_eq!(a.links(), 1, "left open, to close once idle (D86)");
 }
 
 #[test]

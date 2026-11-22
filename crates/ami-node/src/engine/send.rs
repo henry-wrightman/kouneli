@@ -116,9 +116,16 @@ impl Engine {
 
     /// Sends on the link this node started to `to`, if it is open, still on
     /// `to`'s path, and can take the message, and returns its receipt, which
-    /// the link's acknowledgement settles (D61). A link whose path has moved
-    /// to another interface or another next relay, or that can't take more,
+    /// the link's acknowledgement settles (D61). A link that can't take more
     /// is closed so a new one can start.
+    ///
+    /// A link whose path has moved to another interface or another next
+    /// relay is left as it is (D86): the message goes as a single packet on
+    /// the path, and no new link starts while this one is open. A path that
+    /// moved and came back, as one does when a longer copy of an announce
+    /// arrives before a shorter one, finds the link still up; a destination
+    /// that really moved leaves it carrying nothing, so it closes once idle
+    /// (D43).
     fn send_on_link(
         &mut self,
         to: &Destination,
@@ -127,10 +134,7 @@ impl Engine {
         payload: &[u8],
         now: Millis,
     ) -> Option<SendReceipt> {
-        let on = self.links.route_to(to)?;
-        if on != route {
-            let closing = self.links.close_to(to);
-            self.queue_control(closing);
+        if self.links.route_to(to)? != route {
             return None;
         }
         let id = self.links.established_to(to)?;
