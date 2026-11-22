@@ -2,6 +2,15 @@
 
 What changed in the public API (spec §12), in the vectors (`spec/vectors/`), and in the other Ami items an application such as Kizuna links in (`ami-runner`, `ami-iface`, `ami-wire`, `ami-types::limits`), between the commits an application pins. Newest first. An application pins Ami by commit; each section names the commit to move to.
 
+## Since `fc30185`
+
+Not yet a commit to pin: these are on `main` after `fc30185`.
+
+- **`ami-runner`:** `KeysError` and `EmissionError` implement `Display` and `std::error::Error`, so `?` converts them into `Box<dyn Error>`.
+- **`ami-node`:** so does `NodeError`, which `ami-runner`'s `Node::start` and `Node::start_with` return.
+- **`NodeThread::start`:** when the node can't be made, the `io::Error` wraps the `NodeError` itself instead of its `Debug` text, so its message is the `NodeError`'s.
+- **Kotlin:** `AmiError.DataDirectory`'s `reason` is now the error's message, such as "someone else can write to the data directory", instead of a `Debug` form such as "keys: DirectoryExposed". Code that matched on the old text needs changing.
+
 ## From `fcd8657` to `fc30185`
 
 `fcd8657` is the merge of PR 91 (Phase 2's checklist); `fc30185` is the merge of PR 124 (holding, Phase 3 item 10). Kizuna pins `fcd8657`.

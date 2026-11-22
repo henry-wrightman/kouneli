@@ -68,8 +68,8 @@ impl AmiNode {
     pub fn start(data_dir: &str, options: AmiOptions) -> Result<Arc<Self>, AmiError> {
         let dir = Path::new(data_dir);
         let directory = |reason: String| AmiError::DataDirectory { reason };
-        let keys = keys::load_or_create(dir).map_err(|e| directory(format!("keys: {e:?}")))?;
-        let store = EmissionStore::open(dir).map_err(|e| directory(format!("emission: {e:?}")))?;
+        let keys = keys::load_or_create(dir).map_err(|e| directory(e.to_string()))?;
+        let store = EmissionStore::open(dir).map_err(|e| directory(e.to_string()))?;
         let capacity = options.inbound_capacity;
         let options = NodeOptions::default()
             .transport(options.transport)

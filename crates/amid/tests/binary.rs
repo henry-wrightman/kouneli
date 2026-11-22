@@ -86,7 +86,7 @@ fn a_daemon_that_cant_start_says_why_and_exits_1() {
     assert_eq!(out.status.code(), Some(1));
     assert_eq!(
         String::from_utf8(out.stderr).unwrap(),
-        "amid: keys file: DirectoryExposed\n"
+        "amid: someone else can write to the data directory\n"
     );
 }
 

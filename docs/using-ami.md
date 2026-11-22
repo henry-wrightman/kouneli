@@ -38,7 +38,7 @@ Then call `Node::start_with(keys, inbound, options, store)` inside a Tokio runti
 Some caveats:
 
 - The keys and emission-time files are Unix-only for now. On Android, see Kotlin below.
-- The startup errors (`KeysError`, `EmissionError`, and `NodeError` from `ami-node`) implement `Debug` but not `std::error::Error`, so `?` doesn't convert them into `Box<dyn Error>`. The example maps them by their `Debug` form. `NodeThread::start` returns an `io::Error` instead.
+- The startup errors (`KeysError`, `EmissionError`, and `NodeError` from `ami-node`) implement `std::error::Error`, so `?` converts them into `Box<dyn Error>`, and each prints a message saying what's wrong. `NodeThread::start` returns an `io::Error` instead, of kind `InvalidInput` and wrapping the `NodeError`, which `get_ref` and `downcast_ref` recover.
 
 ## Connecting
 

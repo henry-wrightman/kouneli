@@ -49,7 +49,7 @@ impl NodeThread {
         let node = {
             let _entered = runtime.enter();
             Node::start_with(keys, inbound, options, store)
-                .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, format!("{e:?}")))?
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?
         };
         let node = Arc::new(node);
         let handle = runtime.handle().clone();

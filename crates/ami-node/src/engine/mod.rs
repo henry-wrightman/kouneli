@@ -4,6 +4,7 @@
 //! arrived, and takes frames to send.
 
 mod announce;
+mod error;
 mod forward;
 mod held;
 mod path;
@@ -31,6 +32,7 @@ use crate::relay_links::RelayLinks;
 use ami_delivery::SeenPackets;
 use ami_delivery::{Holds, Receipts};
 
+pub use error::NodeError;
 pub use forward::FORWARDED_MAX;
 
 /// How often the node announces each destination again (*provisional*).
@@ -39,14 +41,6 @@ pub const ANNOUNCE_INTERVAL: Millis = Millis(10 * 60 * 1000);
 /// The largest application payload in a single packet: the encrypted limit
 /// less the class byte (D29).
 pub const SINGLE_PAYLOAD_MAX: usize = ENCRYPTED_MDU - 1;
-
-/// Why an engine couldn't be made.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum NodeError {
-    /// The routing settings were out of range.
-    Config,
-}
 
 /// A node, with no I/O.
 #[derive(Debug)]
