@@ -1,6 +1,6 @@
 # ADR 0016: Group delivery's stage 2, one transmission to the members in range
 
-Status: proposed (2026-11-22). ADR 0011's decision 3 left stage 2 for its own ADR. This is it, for the human to accept, change or refuse. It takes effect with a spec §11 and §12 patch, a protected change shared with Kizuna. §12's signatures don't change; its rule text does.
+Status: accepted (2026-11-22, the human). ADR 0011's decision 3 left stage 2 for its own ADR. It takes effect with a spec §11 and §12 patch, a protected change shared with Kizuna (D87). §12's signatures don't change; its rule text does. The invariants come with the parts that test them, and the exact wire layouts with part 1.
 
 ## Context
 
