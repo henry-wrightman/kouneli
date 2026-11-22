@@ -4,7 +4,7 @@
 
 ```
 amid run --data DIR [--listen ADDR]... [--connect ADDR]... [--udp BIND,BROADCAST]... [--aspect NAME]...
-         [--transport] [--no-prove-deliveries]
+         [--transport] [--no-prove-deliveries] [--no-links]
          [--inbound-messages N] [--inbound-bytes N] [--aspect-messages NAME=N]...
          [--rnode PORT --region REGION --frequency HZ --bandwidth HZ
           --spreading-factor SF --coding-rate 5-8 --tx-power DBM]
@@ -22,6 +22,7 @@ amid run --data DIR [--listen ADDR]... [--connect ADDR]... [--udp BIND,BROADCAST
 
 The node signs a delivery proof for each single packet it hands to a stream, and sends it back to the sender (D47, D52). This is on by default (spec §12, D61); `--no-prove-deliveries` turns it off. Each proof costs the node a signature and about 83 bytes back, which matters on LoRa. `--prove-deliveries`, from when it was off by default, still parses and changes nothing.
 
+- **Links:** the first message to a destination also opens a link to it, and later messages use the link (D31). `--no-links` turns that off: every message is then a single packet, settled by the recipient's proof, so it suits only recipients that prove deliveries. On LoRa a link's handshake is costly; the simulator's committee tests (D85, provisional) found a group send to 21 members took nearly three times the transmissions and over twice the airtime with links. Links other nodes open to this one are still accepted.
 - **Proof form:** proofs are implicit, the signature alone, as the reference sends them.
 - **Reading proofs:** whether or not the flag is set, the node reads proofs of the single packets it sent, in either form. `status` counts them as `deliveries_proven`: single packets this node sent whose delivery proofs verified. It shows this line whether or not the node relays.
 - **Applications:** a send's `SendReceipt` reports `Delivered` when its proof arrives, or `Unconfirmed` if none comes within the proof wait (spec §12, D61).

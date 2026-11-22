@@ -74,15 +74,13 @@ impl Drop for Dir {
 }
 
 fn start(dir: &Dir) -> NodeThread {
+    start_with(dir, NodeOptions::default())
+}
+
+fn start_with(dir: &Dir, options: NodeOptions) -> NodeThread {
     let store = EmissionStore::open(&dir.0).unwrap();
     let keys = IdentityKeys::generate().unwrap();
-    NodeThread::start(
-        keys,
-        InboundConfig::default(),
-        NodeOptions::default(),
-        store,
-    )
-    .unwrap()
+    NodeThread::start(keys, InboundConfig::default(), options, store).unwrap()
 }
 
 fn aspect() -> Aspect {
@@ -202,4 +200,25 @@ fn a_node_shut_down_refuses_to_listen_and_its_streams_end() {
     assert!(block_on(node.open_udp(free_udp_port(), free_udp_port())).is_err());
     assert!(node.open_bluetooth().is_err());
     assert!(block_on(inbound.recv()).is_none());
+}
+
+#[test]
+fn links_are_on_by_default_and_a_node_can_turn_them_off() {
+    // Off, a node sends single packets only, as on LoRa where each
+    // handshake's airtime counts (D85).
+    assert!(NodeOptions::default().open_links);
+    for (open, links) in [(true, 1), (false, 0)] {
+        let (dir_a, dir_b) = (Dir::new(), Dir::new());
+        let a = start(&dir_a);
+        let b = start_with(&dir_b, NodeOptions::default().open_links(open));
+        let _at_a = a.network().subscribe(&aspect());
+        let to_a = a.register(&aspect());
+        let addr = block_on(a.listen(any_port(), TcpConfig::default())).unwrap();
+        b.dial(addr, TcpConfig::default());
+        assert_eq!(
+            send_when_reachable(&b, &to_a, b"hello"),
+            Delivery::Delivered
+        );
+        assert_eq!(b.links(), links, "links {open}");
+    }
 }

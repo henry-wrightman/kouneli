@@ -80,7 +80,8 @@ pub async fn start(config: &RunConfig) -> Result<Node, RunError> {
     let keys = load_or_create(&config.data).map_err(RunError::Keys)?;
     let options = NodeOptions::default()
         .transport(config.transport)
-        .prove_deliveries(!config.skip_proofs);
+        .prove_deliveries(!config.skip_proofs)
+        .open_links(!config.skip_links);
     let store = EmissionStore::open(&config.data).map_err(RunError::Emission)?;
     let node =
         Node::start_with(keys, config.inbound.clone(), options, store).map_err(RunError::Node)?;
@@ -89,6 +90,9 @@ pub async fn start(config: &RunConfig) -> Result<Node, RunError> {
     }
     if config.skip_proofs {
         log("not proving deliveries");
+    }
+    if config.skip_links {
+        log("not opening links");
     }
     crate::control::serve(&config.data, &node).map_err(RunError::Control)?;
     for aspect in &config.aspects {

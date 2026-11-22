@@ -33,7 +33,8 @@ Then call `Node::start_with(keys, inbound, options, store)` inside a Tokio runti
 
 - **`transport(false)`:** the node doesn't relay for others. Turn relaying on for a node that should carry others' traffic. You can switch it while the node runs with `Node::set_transport`, for instance only while a phone charges (D73).
 - **`prove_deliveries(true)`:** the node signs a delivery proof for each single packet it hands to a stream. The proof is what moves the sender's receipt to `Delivered`, and held sends depend on it. Turning it off saves a signature and about 83 bytes back per message, which matters on LoRa.
-- **`proof_wait(10 s)`:** how long a sender waits for a proof before the receipt is `Unconfirmed`. It counts from when the packet leaves the queue.
+- **`proof_wait(10 s)`:** how long a sender waits for a proof before the receipt is `Unconfirmed`. It counts from when the packet leaves the queue. On a busy LoRa channel proofs can come later than that (D85), so a longer wait avoids receipts that say `Unconfirmed` for messages that arrived.
+- **`open_links(true)`:** the first send to a destination also opens a link, and later sends use it, settled by its acknowledgements. Off, every message is a single packet, settled only by the recipient's proof, so turn it off only where recipients prove deliveries; `link_quality` then reports nothing. Consider turning it off on LoRa: in the simulator's committee tests (D85, provisional until real radios are measured), a group send to 21 members took nearly three times the transmissions and over twice the airtime with links.
 
 Some caveats:
 

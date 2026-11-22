@@ -44,6 +44,8 @@ pub struct RunConfig {
     /// Don't prove deliveries of single packets to the node, which nodes do
     /// by default (D47, D52, D61).
     pub skip_proofs: bool,
+    /// Don't open links: send every message as a single packet (D31, D85).
+    pub skip_links: bool,
     /// How much the node's inbound streams hold (spec §12, D8).
     pub inbound: InboundConfig,
     /// An RNode's serial port and radio settings (D68).
@@ -53,7 +55,7 @@ pub struct RunConfig {
 /// The usage text.
 pub const USAGE: &str = "usage: amid run --data DIR [--listen ADDR]... [--connect ADDR]...
                 [--udp BIND,BROADCAST]... [--aspect NAME]... [--transport]
-                [--no-prove-deliveries] [--inbound-messages N] [--inbound-bytes N]
+                [--no-prove-deliveries] [--no-links] [--inbound-messages N] [--inbound-bytes N]
                 [--aspect-messages NAME=N]...
                 [--rnode PORT --region REGION --frequency HZ --bandwidth HZ
                  --spreading-factor SF --coding-rate 5-8 --tx-power DBM]
@@ -110,6 +112,10 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunConfig, ArgsEr
         }
         if flag == "--no-prove-deliveries" {
             config.skip_proofs = true;
+            continue;
+        }
+        if flag == "--no-links" {
+            config.skip_links = true;
             continue;
         }
         let name = flag_name(&flag)?;
@@ -269,6 +275,22 @@ mod tests {
         ] {
             assert_eq!(parse(args(line)), Err(ArgsError::Unknown("yes".into())));
         }
+    }
+
+    #[test]
+    fn links_are_on_unless_turned_off_and_the_flag_takes_no_value() {
+        for (line, skip) in [
+            ("run --data d", false),
+            ("run --no-links --data d", true),
+            ("run --data d --no-links --transport", true),
+        ] {
+            let Ok(Command::Run(config)) = parse(args(line)) else {
+                panic!("{line} should parse");
+            };
+            assert_eq!(config.skip_links, skip, "{line}");
+        }
+        let line = "run --data d --no-links yes";
+        assert_eq!(parse(args(line)), Err(ArgsError::Unknown("yes".into())));
     }
 
     #[test]
