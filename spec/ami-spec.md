@@ -63,10 +63,10 @@ Status: draft for Phase 0. Values marked *provisional* must be confirmed by meas
 | `ami-transfer` | Chunked transfer: splitting, reassembly and its limits | types, crypto | 2,000 |
 | `ami-delivery` | What becomes of a sent message: single packets awaiting proofs, messages awaiting a link's acknowledgement, duplicate suppression, and messages held for a recipient (ADR 0012) | types, crypto, wire, route, link | 2,000 |
 | `ami-core` | Public API, wiring, backend trait, groups | all of the above | 2,500 |
-| `ami-node` | The Reticulum-compatible backend: a node engine with no I/O that wires routing, links, transfers and identity | types, crypto, wire, route, link, transfer, delivery, core | 9,000 |
-| `ami-sim` | Deterministic link simulator and simulator backend, dev-only | all | 4,500 |
+| `ami-node` | The Reticulum-compatible backend: a node engine with no I/O that wires routing, links, transfers and identity | types, crypto, wire, route, link, transfer, delivery, core | 10,000 |
+| `ami-sim` | Deterministic link simulator and simulator backend, dev-only | all | 6,000 |
 | `ami-ffi` | UniFFI bindings (Kotlin, Swift); the browser's come with their own crate (ADR 0014) | core, iface, runner | 1,500 |
-| `ami-runner` | Runs a node on Tokio over real interfaces: the driver, connections, the keys and emission-time files, the handle applications link in-process, and a node on a thread of its own for the bindings | core, iface, node | 5,000 |
+| `ami-runner` | Runs a node on Tokio over real interfaces: the driver, connections, the keys and emission-time files, the handle applications link in-process, and a node on a thread of its own for the bindings | core, iface, node | 6,000 |
 | `amid` | Daemon and command-line interface: flags and the control socket | core, iface, node, runner | 5,000 |
 
 ## 4. Compatibility and backends

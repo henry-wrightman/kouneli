@@ -1376,6 +1376,20 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - It is no weaker against forgery: hops are unsigned, so anyone could already claim fewer, and no one but the destination can make a later emission time.
 - **Revisit when:** field data shows paths flapping between routes or links reopening each announce interval, or the interop rig shows the reference refusing what Ami rebroadcasts.
 
+### D84. Line budgets for `ami-node`, `ami-sim` and `ami-runner` raised
+
+- **Why:** the three crates reached their spec §3 budgets, which count tests and examples as well as source. Most of each is tests:
+  - `ami-node`: 3,825 lines of source and 5,175 of tests, at 9,000 of 9,000;
+  - `ami-sim`: 2,102 and 2,396, at 4,498 of 4,500;
+  - `ami-runner`: 2,132 and 2,861, at 4,993 of 5,000.
+
+  Work already named needs room: in `ami-sim`, nodes on the shared LoRa channel (D82) and Phase 3 item 9's committee tests; in `ami-node`, keeping a link that still acknowledges when a path moves (D83's link churn).
+- **Choice (the human's, 2026-11-22):** `ami-node` 9,000 to 10,000, `ami-sim` 4,500 to 6,000, `ami-runner` 5,000 to 6,000.
+  - **`ami-node` is raised, not split.** Its source is modest; a split, like `ami-delivery`'s on 2026-11-21 (ADR 0012), would now mostly move tests. The outbound scheduler (`outbound`, `class_shares`, `budget`, about 810 lines of source) stays the seam if it is split later.
+  - **`ami-sim` gets the most:** it is dev-only and never ships.
+- **What it doesn't do:** change how budgets are counted. Counting source and tests separately, or source only, would need spec §3 and `xtask`'s size check to change together.
+- **Revisit when:** a crate's source, not its tests, approaches its budget, or budgets are counted apart from tests.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
