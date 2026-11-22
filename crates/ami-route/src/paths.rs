@@ -167,9 +167,11 @@ pub(crate) fn decide(
     if emission_time(&random_hash) <= emission_time(&current.random_hash) {
         return AnnounceOutcome::Stale;
     }
-    if !worse && (!live || better || hops <= current.hops) {
-        AnnounceOutcome::Replaced
-    } else {
+    // A later announce takes the path whatever its hops, so a destination
+    // that moved is followed; copies over fewer hops then shorten it (D83).
+    if worse {
         AnnounceOutcome::Kept
+    } else {
+        AnnounceOutcome::Replaced
     }
 }

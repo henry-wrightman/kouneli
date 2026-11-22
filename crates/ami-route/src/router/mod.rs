@@ -24,8 +24,8 @@ use crate::{ConfigError, Millis, Path, RouterConfig};
 pub enum AnnounceOutcome {
     /// The first path to this destination.
     New,
-    /// A better, newer or replacement path: fewer hops, a fresh announce at
-    /// equal hops, or the old path had expired.
+    /// A later announce than the current path's, whatever its hops, so a
+    /// destination that moved is followed (D83).
     Replaced,
     /// A copy of the current announce over a better route: fewer hops, or
     /// an interface that allows encryption where the current one doesn't
@@ -35,7 +35,7 @@ pub enum AnnounceOutcome {
     /// A copy of an announce already processed, or of the current path's
     /// announce. Nothing changed: a replay never refreshes or revives a path.
     Duplicate,
-    /// A valid announce over a longer path than the current one, which stays.
+    /// A later announce on a lower-ranked interface than the live path's (D74).
     Kept,
     /// A valid announce made no later than the current path's (spec §8,
     /// invariant ROUTE-2): the path stays, whatever the hops, even if it has
@@ -90,8 +90,8 @@ impl Router {
     /// refreshes a path's expiry or brings back an expired or removed path;
     /// a replayed copy over fewer hops only moves the route. A new announce
     /// made no later than the current path's never replaces it (spec §8).
-    /// A later one replaces the path when it has no more hops, or when the
-    /// current path has expired.
+    /// A later one replaces the path whatever its hops, unless it arrived on
+    /// an interface ranked below the live path's (D74, D83).
     pub fn on_announce(
         &mut self,
         announce: &VerifiedAnnounce<'_>,
@@ -121,7 +121,10 @@ impl Router {
         }
         self.identities
             .insert(destination, announce.identity(), now);
-        self.seen.insert((destination, random_hash));
+        // A kept announce changed nothing; its copy elsewhere still may (D83).
+        if outcome != AnnounceOutcome::Kept {
+            self.seen.insert((destination, random_hash));
+        }
         let Some(path) = self.next_path(outcome, current, announce, interface, now) else {
             return outcome;
         };

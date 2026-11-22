@@ -203,7 +203,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **Choice:**
   - A replay never refreshes a path's expiry or brings back an expired or removed path. A replay is an announce already in the duplicate cache, or the one the current path came from.
   - A replayed copy over fewer hops moves the route but keeps the expiry.
-  - A new announce replaces the path when it has no more hops, or when the current path has expired.
+  - A new announce replaces the path when it has no more hops, or when the current path has expired. *D83 changes this: a later announce replaces the path whatever its hops.*
   - Paths may have up to 128 hops (spec §8), counted as received.
 - **Why:** hops and the transport ID aren't signed, and which of two announces is older can't be told until the interop rig observes the random hash. These rules keep a recorded announce from holding a path open forever.
 - **Admission (spec §8, §13):** these limits bound the risks below. All values are *provisional*.
@@ -1352,6 +1352,29 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Deterministic:** loss and backoff are drawn from the channel's seed, so a seed and its inputs give the same schedule.
 - **What it doesn't do:** carry nodes. `SimNet`'s nodes still talk over point-to-point links, because a 500-byte packet needs two LoRa frames and nothing splits it yet (D37). Item 9's committee tests over LoRa need that next. It also doesn't model capture, asymmetric links, or partial overlap that a receiver survives.
 - **Revisit when:** item 16 shows what the RNode does before transmitting, or measurements show capture matters at the distances the field test uses.
+
+### D83. A later announce replaces a live path, whatever its hops
+
+- **Why:** Phase 3 item 14. Under D20 a destination's newer announce over more hops was `Kept` while its old path lived: not used, not rebroadcast, and marked seen. So when a node moved:
+  - sends followed its dead path for up to the path's expiry, 7 days by default;
+  - every relay holding the old path stopped the new announce, so nodes beyond them never heard it;
+  - a shorter copy of that newer announce arriving after it counted as a duplicate, so even a node that hadn't moved could keep a path from an older announce until it expired.
+- **Alternatives:**
+  - **Mark a path unresponsive when a send over it goes unproven, and only then let a longer one replace it,** as the reference does. Only a node that sends and waits for proofs notices, so relays would still hold the old path and stop the new announce, unless they too tracked proofs.
+  - **Newest wins,** chosen by the human on 2026-11-22.
+- **Choice:**
+  - **A later announce replaces the path whatever its hops,** and is rebroadcast by transport nodes as any replacing announce is. Copies of it over fewer hops then shorten the path (D21), so the path settles on the shortest route the newest announce took.
+  - **ROUTE-2 holds:** an announce made no later than the current path's never replaces it.
+  - **D74 holds:** an interface that refuses encryption never takes a live path from one that allows it. `Kept` now means only that, and a kept announce isn't recorded as seen, so its copy on an interface that allows encryption can still take the path. It releases no held messages either: a held message is sent along the path, never on an interface that refuses encryption.
+  - **Replays as before (D20):** a copy of an announce already seen never refreshes or revives a path.
+  - **Admission as before:** a replacement is charged to its identity's rate (§13).
+- **What it costs:**
+  - After each new announce, the path may sit on a longer route until a shorter copy arrives, or until the next announce if none does.
+  - A transport node rebroadcasts each newer announce it takes, where before it dropped those over more hops. The announce budget still caps the airtime.
+  - **Links churn on two routes.** For a destination reached over a long fast route and a short slow one, the long copy of each new announce tends to arrive first, so the path moves there and back within seconds. A send in that window closes the node's link to it and starts one on the long route, and the next send after the path shortens closes that one too: a handshake per announce interval, on LoRa if that is the short route. Before, the path stayed where it was but was never refreshed.
+  - **Relays pass on the first copy only,** as before (D21). A relay that hears the long copy first passes on its higher hop count, so nodes beyond it may pick a route that is truly longer until the next announce. A first copy marked as a path response, or already at the hop limit, isn't relayed at all, and the copies after it are shortenings or duplicates, so that relay passes on nothing for that announce. The path-response mark isn't signed, so anyone racing a copy can do that.
+  - It is no weaker against forgery: hops are unsigned, so anyone could already claim fewer, and no one but the destination can make a later emission time.
+- **Revisit when:** field data shows paths flapping between routes or links reopening each announce interval, or the interop rig shows the reference refusing what Ami rebroadcasts.
 
 ## Deferred past the MVP
 

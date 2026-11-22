@@ -64,7 +64,7 @@ impl Engine {
         payload: &[u8],
         now: Millis,
     ) -> Result<SendReceipt, SendError> {
-        match self.route_send(to, class, payload, None, now)? {
+        match self.route_send(to, class, payload, now)? {
             Sent::Link(receipt) => Ok(receipt),
             Sent::Single(hash, identity, route) => {
                 let (receipt, resolver) = SendReceipt::tracked();
@@ -77,16 +77,13 @@ impl Engine {
         }
     }
 
-    /// Sends `payload` along `via`, or else `to`'s path: on the link this
-    /// node opened to `to` if it is on that route, or as a single packet.
-    /// Opens no link. A link on another route than `via` is left alone: the
-    /// path the router keeps hasn't moved.
+    /// Sends `payload` along `to`'s path: on the link this node opened to
+    /// `to` if it is on that route, or as a single packet. Opens no link.
     pub(super) fn route_send(
         &mut self,
         to: &Destination,
         class: Priority,
         payload: &[u8],
-        via: Option<Route>,
         now: Millis,
     ) -> Result<Sent, SendError> {
         if payload.len() > SINGLE_PAYLOAD_MAX {
@@ -94,13 +91,8 @@ impl Engine {
                 max: SINGLE_PAYLOAD_MAX,
             });
         }
-        let route = match via {
-            Some(route) => route,
-            None => {
-                let path = self.router.path(to, now).ok_or(SendError::NoPath)?;
-                (path.interface(), path.next_hop())
-            }
-        };
+        let path = self.router.path(to, now).ok_or(SendError::NoPath)?;
+        let route = (path.interface(), path.next_hop());
         let (interface, next_hop) = route;
         // Routing keeps paths through a closed interface until they expire.
         if !self.interfaces.contains(&interface) {
@@ -114,8 +106,7 @@ impl Engine {
         if !self.outbound.has_room(class, interface) {
             return Err(SendError::QueueFull { class });
         }
-        let on_route = via.is_none() || self.links.route_to(to) == Some(route);
-        if on_route && let Some(receipt) = self.send_on_link(to, route, class, payload, now) {
+        if let Some(receipt) = self.send_on_link(to, route, class, payload, now) {
             return Ok(Sent::Link(receipt));
         }
         let identity = self.router.identity(to).ok_or(SendError::NoPath)?;

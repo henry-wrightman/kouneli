@@ -69,6 +69,21 @@ fn a_plain_interface_never_takes_a_live_path_from_one_that_allows_encryption() {
 }
 
 #[test]
+fn a_kept_announce_can_still_take_the_path_on_an_interface_that_allows_encryption() {
+    // The moved destination's announce is heard first where encryption is
+    // refused, then where it isn't (D83).
+    let keys = IdentityKeys::generate().unwrap();
+    let mut router = router();
+    hear(&mut router, &announce(&keys, 1, 1), OPEN, Millis(0));
+    let later = announce(&keys, 2, 4);
+    let kept = hear(&mut router, &later, PLAIN, Millis(0));
+    assert_eq!(kept, AnnounceOutcome::Kept);
+    let taken = hear(&mut router, &later, OPEN, Millis(0));
+    assert_eq!(taken, AnnounceOutcome::Replaced);
+    assert_eq!(route(&router, &later, Millis(0)), (OPEN, 4));
+}
+
+#[test]
 fn a_copy_of_the_announce_moves_the_path_off_a_plain_interface() {
     let keys = IdentityKeys::generate().unwrap();
     let mut router = router();

@@ -18,6 +18,7 @@ use ami_wire::{
 const ME: [u8; 16] = [9; 16];
 const A: InterfaceId = InterfaceId::new(1);
 const B: InterfaceId = InterfaceId::new(2);
+const PLAIN: InterfaceId = InterfaceId::new(3);
 const C: InterfaceId = InterfaceId::new(3);
 const FAST: u64 = 1_000_000;
 /// Long enough for a fast interface's empty budget to cover any burst.
@@ -118,12 +119,16 @@ fn only_fresh_admitted_announces_are_relayed() {
     );
     let keys = IdentityKeys::generate().unwrap();
     router.on_announce(&verified(&announce_bytes(&keys, 1, 3)), A, Millis(0));
+    // Kept where encryption is refused: neither relayed nor charged (D83).
+    assert!(router.set_encryption_allowed(PLAIN, false));
+    let kept = router.on_announce(&verified(&announce_bytes(&keys, 5, 1)), PLAIN, Millis(1));
+    assert_eq!(kept, AnnounceOutcome::Kept);
     let cases = [
         (announce_bytes(&keys, 1, 3), AnnounceOutcome::Duplicate),
         (announce_bytes(&keys, 1, 2), AnnounceOutcome::Shortened),
-        (announce_bytes(&keys, 2, 9), AnnounceOutcome::Kept),
-        (announce_bytes(&keys, 3, 2), AnnounceOutcome::Replaced),
-        (announce_bytes(&keys, 4, 1), AnnounceOutcome::RateLimited),
+        // Newer, so it replaces the path whatever its hops (D83).
+        (announce_bytes(&keys, 2, 9), AnnounceOutcome::Replaced),
+        (announce_bytes(&keys, 3, 2), AnnounceOutcome::RateLimited),
     ];
     for (bytes, expected) in &cases {
         assert_eq!(
@@ -134,7 +139,7 @@ fn only_fresh_admitted_announces_are_relayed() {
     // The Replaced announce took the destination's queued place.
     assert_eq!(router.queued_announces(B), 1);
     let relayed = router.next_announce(B, LATER).unwrap();
-    assert_eq!(verified(&relayed).random_hash(), [3; 10]);
+    assert_eq!(verified(&relayed).random_hash(), [2; 10]);
 }
 
 #[test]
