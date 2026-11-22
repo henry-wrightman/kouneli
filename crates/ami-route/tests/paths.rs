@@ -170,28 +170,37 @@ fn a_new_announce_over_fewer_hops_replaces_the_path() {
 }
 
 #[test]
-fn a_longer_path_waits_until_the_shorter_one_expires() {
+fn a_newer_announce_over_more_hops_replaces_a_live_path() {
+    // A destination that moved is heard over more hops (D83).
     let keys = IdentityKeys::generate().unwrap();
     let mut router = router();
     let expiry = RouterConfig::default().path_expiry.0;
-    let near = announce_bytes(&keys, 1, 2, Some(1));
-    let far = announce_bytes(&keys, 2, 5, Some(2));
+    let near = announce_bytes(&keys, 2, 2, Some(1));
+    let far = announce_bytes(&keys, 3, 5, Some(2));
+    let destination = verified(&near).destination();
     router.on_announce(&verified(&near), IFACE, Millis(0));
     assert_eq!(
         router.on_announce(&verified(&far), IFACE, Millis(1)),
-        AnnounceOutcome::Kept
-    );
-    // Once the short path has expired, a replay of the far copy still can't
-    // take over, but a fresh far announce does.
-    assert_eq!(
-        router.on_announce(&verified(&far), IFACE, Millis(expiry)),
-        AnnounceOutcome::Duplicate
-    );
-    let fresh_far = announce_bytes(&keys, 3, 5, Some(2));
-    assert_eq!(
-        router.on_announce(&verified(&fresh_far), IFACE, Millis(expiry)),
         AnnounceOutcome::Replaced
     );
+    let path = *router.path(&destination, Millis(1)).unwrap();
+    assert_eq!((path.hops(), path.expires()), (5, Millis(1 + expiry)));
+    // A copy of the newer announce over fewer hops, arriving after it,
+    // shortens the path; one made earlier still can't take it (ROUTE-2).
+    let shorter = announce_bytes(&keys, 3, 3, Some(3));
+    assert_eq!(
+        router.on_announce(&verified(&shorter), IFACE, Millis(2)),
+        AnnounceOutcome::Shortened
+    );
+    let older = announce_bytes(&keys, 1, 0, None);
+    let older_far = announce_with(&keys, [1, 0, 0, 0, 0, 0, 0, 0, 0, 1], 9, Some(4));
+    let expired_far = announce_with(&keys, [1, 0, 0, 0, 0, 0, 0, 0, 0, 2], 9, Some(4));
+    for (bytes, at) in [(&older, 3), (&older_far, 3), (&expired_far, 2 + expiry)] {
+        // Fewer hops or more, live or expired but not yet removed.
+        let outcome = router.on_announce(&verified(bytes), IFACE, Millis(at));
+        assert_eq!(outcome, AnnounceOutcome::Stale);
+    }
+    assert_eq!(router.path(&destination, Millis(3)).unwrap().hops(), 3);
 }
 
 #[test]

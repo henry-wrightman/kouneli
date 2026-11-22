@@ -13,7 +13,7 @@ use ami_types::{Destination, Priority, SendError, SendReceipt};
 use ami_wire::{Packet, packet_hash};
 
 use super::Engine;
-use super::send::{Route, Sent};
+use super::send::Sent;
 
 impl Engine {
     /// Holds `payload` for `to`, in `class`, for `hold` from `now`, and
@@ -35,46 +35,38 @@ impl Engine {
         let held = self.holds.hold(*to, class, payload, hold, now);
         self.withdraw_settled();
         let (id, receipt) = held?;
-        if self.attempt_held(id, None, now) == Err(SendError::NoPath) {
+        if self.attempt_held(id, now) == Err(SendError::NoPath) {
             self.request_path(to, now);
         }
         Ok(receipt)
     }
 
-    /// `to`'s announce made at `emission` arrived on `via` with `outcome`.
-    /// One newer than its path and than any heard while held for is the
-    /// recipient appearing, and releases what is held for it: along its
-    /// path, or along the announce's own route if the router kept the old
-    /// path, as a recipient that moved is heard over more hops. A replay of
-    /// one heard already releases nothing, whatever its route.
+    /// `to`'s announce made at `emission` arrived with `outcome`. One that
+    /// set the path, newer than any heard while held for, is the recipient
+    /// appearing, and releases what is held for it along that path. One the
+    /// router kept, on an interface that refuses encryption (D74, D83),
+    /// releases nothing and doesn't count, so its copy on another interface
+    /// still can. A replay of one heard already releases nothing.
     pub(super) fn release_held(
         &mut self,
         to: &Destination,
         (outcome, emission): (AnnounceOutcome, u64),
-        via: Route,
         now: Millis,
     ) {
-        let via = match outcome {
-            AnnounceOutcome::New | AnnounceOutcome::Replaced => None,
-            AnnounceOutcome::Kept => Some(via),
-            _ => return,
-        };
+        if !matches!(outcome, AnnounceOutcome::New | AnnounceOutcome::Replaced) {
+            return;
+        }
         if !self.holds.appeared(to, emission) {
             return;
         }
         for id in self.holds.due(to, now) {
-            let _ = self.attempt_held(id, via, now);
+            let _ = self.attempt_held(id, now);
         }
     }
 
-    /// Makes an attempt at `id` along `via`, or its path. An attempt the
-    /// node can't send isn't counted.
-    fn attempt_held(
-        &mut self,
-        id: HeldId,
-        via: Option<Route>,
-        now: Millis,
-    ) -> Result<(), SendError> {
+    /// Makes an attempt at `id` along its path. An attempt the node can't
+    /// send isn't counted.
+    fn attempt_held(&mut self, id: HeldId, now: Millis) -> Result<(), SendError> {
         let Some((class, payload)) = self
             .holds
             .message(id)
@@ -82,7 +74,7 @@ impl Engine {
         else {
             return Ok(());
         };
-        match self.route_send(&id.destination(), class, &payload, via, now)? {
+        match self.route_send(&id.destination(), class, &payload, now)? {
             Sent::Link(receipt) => self.holds.attempted_link(id, receipt, now),
             Sent::Single(hash, signer, _) => self.holds.attempted_single(id, hash, &signer, now),
         }

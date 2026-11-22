@@ -149,7 +149,9 @@ fn a_replay_never_revives_an_expired_path() {
 
 #[test]
 fn a_kept_announce_leaves_the_path_unchanged() {
+    // Kept only on an interface that refuses encryption (D74, D83).
     let mut router = Router::new(RouterConfig::default()).unwrap();
+    assert!(router.set_encryption_allowed(InterfaceId::new(9), false));
     let keys = IdentityKeys::generate().unwrap();
     let near = announce_bytes(&keys, 1, 2);
     let far = announce_bytes(&keys, 2, 6);

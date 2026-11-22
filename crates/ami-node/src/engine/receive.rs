@@ -59,8 +59,7 @@ impl Engine {
                 let outcome = self.router.on_announce(&announce, interface, now);
                 let to = announce.destination();
                 self.answer_waiting(&to, now);
-                let via = (interface, announce.transport_id());
-                self.release_held(&to, (outcome, announce.emission_time()), via, now);
+                self.release_held(&to, (outcome, announce.emission_time()), now);
             }
             Err(_) => self.router.report_bad_announce(interface, now),
         }

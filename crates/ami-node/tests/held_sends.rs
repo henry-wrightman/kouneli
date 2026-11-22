@@ -180,10 +180,10 @@ fn a_newer_announce_over_more_hops_takes_the_attempt_its_own_way() {
     let proof = frames(&mut b, later);
     a.receive(OTHER, &proof[0].1, later);
     assert_eq!(receipt.delivery(), Delivery::Delivered);
-    // The router kept the old path for other sends.
+    // The path moved with it, so other sends go that way too (D83).
     a.set_open_links(false);
     a.send(&to, Priority::Bulk, b"x", later).unwrap();
-    assert_eq!(frames(&mut a, later)[0].0, LINK);
+    assert_eq!(frames(&mut a, later)[0].0, OTHER);
 }
 
 #[test]
@@ -214,7 +214,7 @@ fn store_1_closing_ends_what_is_held_and_refuses_more() {
 }
 
 #[test]
-fn an_older_announce_kept_after_a_newer_one_releases_nothing() {
+fn an_older_announce_after_a_newer_one_releases_nothing() {
     let (mut a, mut b, to, _stream) = pair(true);
     assert!(a.open_interface(OTHER, 10_000_000, false, NOW));
     a.set_proof_wait(Millis(1));
@@ -225,7 +225,7 @@ fn an_older_announce_kept_after_a_newer_one_releases_nothing() {
     newer[1] = 2;
     a.receive(OTHER, &newer, twenty);
     assert_eq!(frames(&mut a, twenty).len(), 1, "the newer one releases");
-    // The older one, replayed over more hops, is kept too, but was made
+    // The older one, replayed over more hops, is stale: it was made
     // before one already heard.
     older[1] = 3;
     a.receive(OTHER, &older, at(3 * ANNOUNCE_INTERVAL.0));
@@ -295,7 +295,26 @@ fn store_2_a_destination_holds_32_and_its_own_waits_unsent() {
 }
 
 #[test]
-fn a_kept_announce_leaves_a_link_on_the_old_route_open() {
+fn a_kept_announce_releases_nothing_and_its_copy_elsewhere_still_does() {
+    let (mut a, mut b, to, _stream) = pair(true);
+    assert!(a.open_interface(OTHER, 10_000_000, false, NOW));
+    assert!(a.open_interface(InterfaceId::new(4), 10_000_000, false, NOW));
+    assert!(a.set_encryption_allowed(InterfaceId::new(4), false));
+    let _receipt = hold(&mut a, &to, DAY, NOW);
+    frames(&mut a, NOW); // Lost.
+    let later = at(ANNOUNCE_INTERVAL.0);
+    let newer = announce(&mut b, later);
+    a.receive(InterfaceId::new(4), &newer, later);
+    assert!(
+        frames(&mut a, later).is_empty(),
+        "kept: the path stays (D74)"
+    );
+    a.receive(OTHER, &newer, later);
+    assert_eq!(frames(&mut a, later)[0].0, OTHER);
+}
+
+#[test]
+fn a_moved_recipients_old_link_closes_and_the_attempt_goes_the_new_way() {
     let (mut a, mut b, to, _stream) = pair(true);
     assert!(a.open_interface(OTHER, 10_000_000, false, NOW));
     a.set_proof_wait(Millis(1));
@@ -316,14 +335,13 @@ fn a_kept_announce_leaves_a_link_on_the_old_route_open() {
         .1;
     moved[1] = 2;
     a.receive(OTHER, &moved, at(1_000));
+    // The path moved (D83): the old link closes; the attempt goes the new way.
     let sent = frames(&mut a, at(1_000));
-    assert_eq!(sent.len(), 1, "no close on the old route");
-    assert_eq!(sent[0].0, OTHER);
-    assert_eq!(
-        kind(&sent[0].1),
-        (PacketType::Data, DestinationType::Single)
-    );
-    assert_eq!(a.links(), 1);
+    let sent: Vec<_> = sent.iter().map(|(on, bytes)| (*on, kind(bytes))).collect();
+    let link = (PacketType::Data, DestinationType::Link);
+    let want = [(LINK, link), (OTHER, (link.0, DestinationType::Single))];
+    assert_eq!(sent, want);
+    assert_eq!(a.links(), 0);
 }
 
 #[test]
