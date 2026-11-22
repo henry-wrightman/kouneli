@@ -4,6 +4,7 @@
 //! ones when its clock is behind or unset. It sits in the data directory,
 //! which the keys file's checks have already found safe.
 
+use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -55,6 +56,28 @@ impl From<io::Error> for EmissionError {
         Self::Io(error.kind())
     }
 }
+
+impl fmt::Display for EmissionError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(kind) => {
+                write!(
+                    f,
+                    "the emission-time file couldn't be checked or read: {kind}"
+                )
+            }
+            Self::Symlink => f.write_str("the emission-time file is a symlink"),
+            Self::NotAFile => f.write_str(
+                "the emission-time file isn't a regular file, or changed while it was opened",
+            ),
+            Self::NotOwned => f.write_str("the emission-time file belongs to another user"),
+            Self::Exposed => f.write_str("someone else can write the emission-time file"),
+            Self::Malformed => f.write_str("the emission-time file doesn't hold a valid time"),
+        }
+    }
+}
+
+impl std::error::Error for EmissionError {}
 
 /// The emission-time file in one data directory.
 #[derive(Debug)]

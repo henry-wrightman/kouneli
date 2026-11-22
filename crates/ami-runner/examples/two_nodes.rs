@@ -14,7 +14,6 @@
 //! delivery proof.
 
 use std::error::Error;
-use std::fmt::Debug;
 use std::fs::{self, DirBuilder};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
@@ -82,22 +81,15 @@ async fn run() -> Result<()> {
 
 /// Starts a node whose identity and announce times live in `dir`.
 fn start(dir: &Path) -> Result<Node> {
-    let identity = keys::load_or_create(dir).map_err(debug)?;
-    let store = EmissionStore::open(dir).map_err(debug)?;
+    let identity = keys::load_or_create(dir)?;
+    let store = EmissionStore::open(dir)?;
     let node = Node::start_with(
         identity,
         InboundConfig::default(),
         NodeOptions::default(),
         store,
-    )
-    .map_err(debug)?;
+    )?;
     Ok(node)
-}
-
-/// The startup errors implement `Debug` but not `Error`, so they are
-/// reported by their `Debug` form.
-fn debug(error: impl Debug) -> Box<dyn Error> {
-    format!("{error:?}").into()
 }
 
 /// A plain send, which needs a path now.

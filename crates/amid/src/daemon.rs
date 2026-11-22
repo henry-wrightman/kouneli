@@ -41,9 +41,9 @@ pub enum RunError {
 impl fmt::Display for RunError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Keys(error) => write!(f, "keys file: {error:?}"),
-            Self::Emission(error) => write!(f, "emission-time file: {error:?}"),
-            Self::Node(error) => write!(f, "node: {error:?}"),
+            Self::Keys(error) => write!(f, "{error}"),
+            Self::Emission(error) => write!(f, "{error}"),
+            Self::Node(error) => write!(f, "{error}"),
             Self::Interface(addr, error) => write!(f, "{addr}: {error}"),
             Self::Stopped(addr) => write!(f, "{addr}: the node stopped"),
             Self::Control(error) => write!(f, "control socket: {error}"),
@@ -221,13 +221,16 @@ mod tests {
         let cases = [
             (
                 RunError::Keys(KeysError::DirectoryExposed),
-                "keys file: DirectoryExposed",
+                "someone else can write to the data directory",
             ),
             (
                 RunError::Emission(EmissionError::Malformed),
-                "emission-time file: Malformed",
+                "the emission-time file doesn't hold a valid time",
             ),
-            (RunError::Node(ami_node::NodeError::Config), "node: Config"),
+            (
+                RunError::Node(ami_node::NodeError::Config),
+                "the routing settings are out of range",
+            ),
             (
                 RunError::Interface(addr, std::io::ErrorKind::AddrInUse.into()),
                 "127.0.0.1:1: address in use",

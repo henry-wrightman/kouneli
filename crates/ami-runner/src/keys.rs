@@ -1,6 +1,7 @@
 //! The keys file (spec §5, decision register D10, D34): the node's identity,
 //! kept on the device and readable only by its user.
 
+use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -50,6 +51,30 @@ impl From<io::Error> for KeysError {
         Self::Io(error.kind())
     }
 }
+
+impl fmt::Display for KeysError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(kind) => {
+                write!(f, "the data directory or the keys file couldn't be used: {kind}")
+            }
+            Self::Symlink => f.write_str("the keys file is a symlink"),
+            Self::NotAFile => f.write_str(
+                "the keys file or its lock file isn't a regular file, or changed while it was opened",
+            ),
+            Self::NotOwned => {
+                f.write_str("the keys file or the data directory belongs to another user")
+            }
+            Self::Exposed => {
+                f.write_str("the keys file's mode gives other users access; it must be 0600")
+            }
+            Self::DirectoryExposed => f.write_str("someone else can write to the data directory"),
+            Self::Malformed => write!(f, "the keys file isn't {SECRET_KEY_LEN} bytes"),
+        }
+    }
+}
+
+impl std::error::Error for KeysError {}
 
 /// The identity in `dir`'s keys file, created there on first use.
 ///
