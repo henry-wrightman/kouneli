@@ -2,14 +2,36 @@
 
 What changed in the public API (spec §12), in the vectors (`spec/vectors/`), and in the other Ami items an application such as Kizuna links in (`ami-runner`, `ami-iface`, `ami-wire`, `ami-types::limits`), between the commits an application pins. Newest first. An application pins Ami by commit; each section names the commit to move to.
 
-## Since `fc30185`
+## From `fc30185` to `011926f`
 
-Not yet a commit to pin: these are on `main` after `fc30185`.
+`011926f` is the merge of PR 132 (links left open when a path moves, D86). An application pinned to `fcd8657`, as Kizuna is, applies this section and the one below it.
 
-- **`ami-runner`:** `KeysError` and `EmissionError` implement `Display` and `std::error::Error`, so `?` converts them into `Box<dyn Error>`.
-- **`ami-node`:** so does `NodeError`, which `ami-runner`'s `Node::start` and `Node::start_with` return.
-- **`NodeThread::start`:** when the node can't be made, the `io::Error` wraps the `NodeError` itself instead of its `Debug` text, so its message is the `NodeError`'s.
+### What breaks the build
+
+- **Nothing in Rust.** No public signature changed in `ami-types`, `ami-core` or `ami-wire`, and the vectors are unchanged.
 - **Kotlin:** `AmiError.DataDirectory`'s `reason` is now the error's message, such as "someone else can write to the data directory", instead of a `Debug` form such as "keys: DirectoryExposed". Code that matched on the old text needs changing.
+
+### What behaves differently
+
+- **A later announce replaces a path, whatever its hops** (D83). A destination that moved is followed at its next announce, and relays pass that announce on, where before its old path held for up to 7 days. Copies of the announce over fewer hops then shorten the path. A route is still never taken by an announce made no later than the current one's (ROUTE-2), nor by an interface that refuses encryption while one that allows it carries the path (D74).
+- **A link whose path moves is left open** (D86). The message goes as a single packet on the new path, with its own delivery proof, and no new link starts while the old one is open. A path that comes back finds the link still up; a link on a route the path left closes once idle, after 6 minutes, and the next send starts one on the new path. A message already waiting on the link keeps its retries there.
+- **`link_quality` reports a link only while it is on its destination's path** (D86). Right after a destination moves it returns `None`, where before it returned the old route's round trip until the next send closed that link.
+
+### What's new
+
+- **Startup errors are ordinary errors.**
+  - `KeysError` and `EmissionError` (`ami-runner`) and `NodeError` (`ami-node`) implement `Display` and `std::error::Error`, so `?` converts them into `Box<dyn Error>`, and each prints what's wrong.
+  - `NodeThread::start`'s `io::Error` wraps the `NodeError` itself, so `get_ref` and `downcast_ref` recover it.
+- **`ami-iface::rnode::packet_airtime`:** a packet's time on air as an RNode sends it, in parts of at most one LoRa packet. The RNode driver uses it, and so does the simulator.
+- **A guide for applications:** `docs/using-ami.md`, with `crates/ami-runner/examples/two_nodes.rs`, which `cargo test` runs.
+
+### For LoRa
+
+The simulator's committee tests (D85; *simulated, provisional* until real radios are measured) suggest settings for an application sending to many nodes over LoRa:
+
+- **A longer proof wait** (`NodeOptions::proof_wait`). Under load, proofs arrived after the default 10 s, so receipts came back `Unconfirmed` for messages that had arrived.
+- **Links off, once an application can choose it.** A group send to 21 members at SF7 took about 57 transmissions and 10 s of airtime with links, against 20 and 4.5 s without. Only the engine has the switch so far; `NodeOptions` doesn't offer it yet.
+- **Send again to members not proven.** Twenty replies at once collide; at 21 members, one round reached most but not all.
 
 ## From `fcd8657` to `fc30185`
 
