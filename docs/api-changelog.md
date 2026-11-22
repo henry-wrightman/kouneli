@@ -2,6 +2,29 @@
 
 What changed in the public API (spec §12), in the vectors (`spec/vectors/`), and in the other Ami items an application such as Kizuna links in (`ami-runner`, `ami-iface`, `ami-wire`, `ami-types::limits`), between the commits an application pins. Newest first. An application pins Ami by commit; each section names the commit to move to.
 
+## From `011926f` to `fe86421`
+
+`fe86421` is the merge of PR 134. An application pinned to `fcd8657`, as Kizuna is, applies this section and the two below it.
+
+### What breaks the build
+
+- **Nothing.** `NodeOptions` is `#[non_exhaustive]`, so its new field breaks no one, and the Kotlin record's new field has a default. Nothing else an application links changed.
+
+### What's new
+
+- **Applications can turn links off** (D85):
+  - `NodeOptions::open_links(false)` in `ami-runner`;
+  - `AmiOptions.openLinks` in Kotlin, which defaults to `true`, so `AmiOptions()` is unchanged;
+  - `amid run --no-links`.
+
+  On by default, as before. Off, every message is a single packet, settled only by the recipient's delivery proof.
+
+### Before turning links off
+
+- **Recipients must prove deliveries.** With links off, a message's receipt is settled only by the recipient's proof. A recipient running `prove_deliveries(false)` never sends one, so every receipt for it ends `Unconfirmed`, and a held send to it is retried up to 16 times. Kizuna's `kz-net` sets `prove_deliveries(false)` today. So either turn proofs on at every node, or rely on Kizuna's own confirmations rather than Ami's receipts, and don't hold sends.
+- **`link_quality` reports nothing** with links off, since the node opens no links to report on.
+- **A longer proof wait** (`NodeOptions::proof_wait`) still applies on LoRa: under load, proofs came after the default 10 s in the simulator's tests.
+
 ## From `fc30185` to `011926f`
 
 `011926f` is the merge of PR 132 (links left open when a path moves, D86). An application pinned to `fcd8657`, as Kizuna is, applies this section and the one below it.
@@ -30,7 +53,7 @@ What changed in the public API (spec §12), in the vectors (`spec/vectors/`), an
 The simulator's committee tests (D85; *simulated, provisional* until real radios are measured) suggest settings for an application sending to many nodes over LoRa:
 
 - **A longer proof wait** (`NodeOptions::proof_wait`). Under load, proofs arrived after the default 10 s, so receipts came back `Unconfirmed` for messages that had arrived.
-- **Links off, once an application can choose it.** A group send to 21 members at SF7 took about 57 transmissions and 10 s of airtime with links, against 20 and 4.5 s without. Only the engine has the switch so far; `NodeOptions` doesn't offer it yet.
+- **Links off.** A group send to 21 members at SF7 took about 57 transmissions and 10 s of airtime with links, against 20 and 4.5 s without. *Applications can choose it since `fe86421`; see the section above.*
 - **Send again to members not proven.** Twenty replies at once collide; at 21 members, one round reached most but not all.
 
 ## From `fcd8657` to `fc30185`
