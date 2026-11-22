@@ -44,8 +44,8 @@ impl Air {
         let starts = self
             .stations
             .iter()
-            .filter(|s| !s.transmitting && !s.queue.is_empty())
-            .map(|s| s.ready_at.max(self.now))
+            .filter_map(super::Station::due)
+            .map(|due| due.max(self.now))
             .min();
         match (ends, starts) {
             (Some(a), Some(b)) => Some(a.min(b)),
@@ -118,7 +118,7 @@ impl Air {
             let ready = self
                 .stations
                 .get(index)
-                .is_some_and(|s| !s.transmitting && !s.queue.is_empty() && s.ready_at <= at);
+                .is_some_and(|s| s.due().is_some_and(|due| due <= at));
             if !ready {
                 continue;
             }
@@ -161,15 +161,13 @@ impl Air {
     /// Takes the radio's next frame and puts it on the air, unless its time
     /// overflows or the duty-cycle limit refuses it.
     fn try_start(&mut self, id: RadioId, at: SimInstant) {
-        let lora = self.config.lora;
         let Some(station) = self.stations.get_mut(id.0) else {
             return;
         };
-        let Some(frame) = station.queue.pop_front() else {
+        let Some(super::Waiting { frame, airtime, .. }) = station.queue.pop_front() else {
             return;
         };
-        let airtime = lora.time_on_air(frame.len()).ok();
-        let Some((airtime, end)) = airtime.and_then(|t| Some((t, at.checked_add(t)?))) else {
+        let Some(end) = at.checked_add(airtime) else {
             let overflow = &mut station.stats.time_overflow;
             *overflow = overflow.saturating_add(1);
             return;

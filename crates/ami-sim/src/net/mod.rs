@@ -13,7 +13,10 @@ use ami_node::{
 };
 use ami_types::InterfaceId;
 
+mod lora;
 mod run;
+
+pub use lora::{AirId, MAX_AIRS};
 
 use ami_types::limits::MTU;
 
@@ -111,6 +114,7 @@ pub struct SimNet {
     nodes: Vec<SimNode>,
     interfaces: Vec<u32>,
     wires: Vec<Wire>,
+    airs: Vec<lora::Shared>,
 }
 
 impl SimNet {
@@ -125,6 +129,7 @@ impl SimNet {
             nodes: Vec::new(),
             interfaces: Vec::new(),
             wires: Vec::new(),
+            airs: Vec::new(),
         }
     }
 
@@ -195,8 +200,8 @@ impl SimNet {
         }
         let there = Link::new(config, self.rng.fork()).map_err(ConnectError::Config)?;
         let back = Link::new(config, self.rng.fork()).map_err(ConnectError::Config)?;
-        let on_a = self.open(a)?;
-        let on_b = match self.open(b) {
+        let on_a = self.open(a, BITRATE_BPS, false)?;
+        let on_b = match self.open(b, BITRATE_BPS, false) {
             Ok(interface) => interface,
             Err(error) => {
                 a.network.backend().engine().close_interface(on_a);
@@ -285,7 +290,8 @@ impl SimNet {
     /// only for a full link, which has frames in flight, so in-flight covers
     /// waiting too. Relays wait on budgets as well, so they are counted.
     fn is_quiet(&self) -> bool {
-        let in_flight = self.wires.iter().any(|wire| wire.link.in_flight() > 0);
+        let in_flight = self.wires.iter().any(|wire| wire.link.in_flight() > 0)
+            || self.airs.iter().any(|shared| !shared.air.is_idle());
         let busy = self.nodes.iter().any(|node| {
             let engine = node.network.backend().engine();
             engine.links_busy() || engine.relays_waiting() > 0
@@ -318,8 +324,13 @@ impl SimNet {
             .is_some_and(|ours| Arc::ptr_eq(&ours.network, &node.network))
     }
 
-    /// Opens a fresh interface on `node`.
-    fn open(&mut self, node: &SimNode) -> Result<InterfaceId, ConnectError> {
+    /// Opens a fresh interface on `node`, `shared` for a broadcast medium.
+    fn open(
+        &mut self,
+        node: &SimNode,
+        bitrate: u64,
+        shared: bool,
+    ) -> Result<InterfaceId, ConnectError> {
         let count = self
             .interfaces
             .get_mut(node.index)
@@ -327,11 +338,8 @@ impl SimNet {
         *count = count.saturating_add(1);
         let interface = InterfaceId::new(*count);
         let now = self.engine_now();
-        let opened =
-            node.network
-                .backend()
-                .engine()
-                .open_interface(interface, BITRATE_BPS, false, now);
+        let mut engine = node.network.backend().engine();
+        let opened = engine.open_interface(interface, bitrate, shared, now);
         if opened {
             Ok(interface)
         } else {
