@@ -39,6 +39,6 @@ pub use clock::{ClockError, SimClock, SimInstant};
 pub use config::{ConfigError, MAX_DUTY_HISTORY, MAX_LINK_CAPACITY};
 pub use duty::{DutyCycleError, DutyCycleLimit, DutyCycleLimiter};
 pub use link::{Delivery, Link, LinkConfig, LinkStats, SendError, SendOutcome};
-pub use net::{ConnectError, SimBackend, SimNet, SimNode};
+pub use net::{AirId, ConnectError, MAX_AIRS, SimBackend, SimNet, SimNode};
 pub use radio::{Radio, RadioConfig, RadioStats};
 pub use rng::{Ppm, SimRng};

@@ -180,23 +180,33 @@ impl TransmitGate {
     ///
     /// [`Refusal::TooLong`] above the MTU.
     pub fn airtime(&self, len: usize) -> Result<Duration, Refusal> {
-        if len > MTU {
-            return Err(Refusal::TooLong { len });
-        }
-        let part = MAX_LORA_PAYLOAD.saturating_sub(PART_HEADER_ALLOWANCE);
-        let mut left = len;
-        let mut total = Duration::ZERO;
-        loop {
-            let carried = left.min(part);
-            let on_air = self
-                .lora
-                .time_on_air(carried.saturating_add(PART_HEADER_ALLOWANCE))
-                .map_err(|_| Refusal::TooLong { len })?;
-            total = total.saturating_add(on_air);
-            left = left.saturating_sub(carried);
-            if left == 0 {
-                return Ok(total);
-            }
+        packet_airtime(&self.lora, len)
+    }
+}
+
+/// Time on air with `lora` for a packet of `len` bytes, sent as an RNode
+/// sends it: in parts of at most one LoRa packet each, with room for the
+/// device's header in every part. The simulator uses it too (D85).
+///
+/// # Errors
+///
+/// [`Refusal::TooLong`] above the MTU.
+pub fn packet_airtime(lora: &LoraParams, len: usize) -> Result<Duration, Refusal> {
+    if len > MTU {
+        return Err(Refusal::TooLong { len });
+    }
+    let part = MAX_LORA_PAYLOAD.saturating_sub(PART_HEADER_ALLOWANCE);
+    let mut left = len;
+    let mut total = Duration::ZERO;
+    loop {
+        let carried = left.min(part);
+        let on_air = lora
+            .time_on_air(carried.saturating_add(PART_HEADER_ALLOWANCE))
+            .map_err(|_| Refusal::TooLong { len })?;
+        total = total.saturating_add(on_air);
+        left = left.saturating_sub(carried);
+        if left == 0 {
+            return Ok(total);
         }
     }
 }

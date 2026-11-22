@@ -601,7 +601,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Real nodes, simulated wires.** `ami-sim`'s `SimNet` runs `ami-node` engines behind the real §12 `Ami`, over `ami-sim` links. The simulator therefore tests the same code `amid` runs; only time and the medium are simulated (D29).
   - **One clock.** Every node reads the simulation's clock, which moves only when the simulation advances it.
   - **Connections.** A connection between two nodes is a point-to-point interface on each, carried by two `ami-sim` links, one per direction. Each link has its own loss, delay, jitter and queue, so each direction is its own medium: full duplex, with no half-duplex radio. Connecting a pair twice gives them parallel interfaces. A connection that fails halfway closes the interface it opened.
-  - **Packets must fit.** A link must carry a whole packet (500 bytes, the MTU), so `connect` refuses one that can't. A LoRa link carries 255 bytes; RNode splits a packet across two frames. That waits for RNode and for interfaces telling the engine their frame size, so LoRa links aren't simulated with nodes yet.
+  - **Packets must fit.** A link must carry a whole packet (500 bytes, the MTU), so `connect` refuses one that can't. A LoRa link carries 255 bytes; RNode splits a packet across two frames. That waits for RNode and for interfaces telling the engine their frame size, so LoRa links aren't simulated with nodes yet. *Nodes join a shared LoRa channel instead (D85).*
   - **Back-pressure.** A frame leaves a node only when its link has room, as from `amid`'s driver (D33). The rest wait in the engine's class queues, so priority and the queue limits work as they would on a real interface.
   - **Running.**
     - `settle` runs until no frame is waiting or in flight and no node has a link opening or a message waiting for its acknowledgement (`Engine::links_busy`). It follows deliveries and every node's timers, so retries happen when they fall due. It reports false if that took more than ten simulated minutes. Once settled, every send has been delivered, or dropped where a link gave up.
@@ -1350,7 +1350,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Bounded:** at most 64 radios (`MAX_RADIOS`), one frame on the air per radio, and each radio's transmit queue and inbox have the capacities it was given. Refusals, drops and losses are counted per radio. A frame the duty-cycle limit refuses is dropped when it would have started, and the radio's next frame tries at once, so a burst over budget empties straight away.
   - **Backlogs go back to back.** A radio with several frames queued sends them with no gap between, so a listening neighbour keeps waiting until the backlog is gone, backoff or not.
   - **Deterministic:** loss and backoff are drawn from the channel's seed, so a seed and its inputs give the same schedule.
-- **What it doesn't do:** carry nodes. `SimNet`'s nodes still talk over point-to-point links, because a 500-byte packet needs two LoRa frames and nothing splits it yet (D37). Item 9's committee tests over LoRa need that next. It also doesn't model capture, asymmetric links, or partial overlap that a receiver survives.
+- **What it doesn't do:** carry nodes. `SimNet`'s nodes still talk over point-to-point links, because a 500-byte packet needs two LoRa frames and nothing splits it yet (D37). Item 9's committee tests over LoRa need that next. *D85 adds nodes.* It also doesn't model capture, asymmetric links, or partial overlap that a receiver survives.
 - **Revisit when:** item 16 shows what the RNode does before transmitting, or measurements show capture matters at the distances the field test uses.
 
 ### D83. A later announce replaces a live path, whatever its hops
@@ -1390,6 +1390,23 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **What it doesn't do:** change how budgets are counted. Counting source and tests separately, or source only, would need spec §3 and `xtask`'s size check to change together.
 - **Revisit when:** a crate's source, not its tests, approaches its budget, or budgets are counted apart from tests.
 
+### D85. Simulated nodes on a shared LoRa channel, and what a committee send costs there
+
+- **Why:** Phase 3 item 9's committee tests over LoRa, and the stage-1 cost that ADR 0011's stage 2 is to cut. D82 gave the simulator a shared channel; nodes still talked only over point-to-point links.
+- **Choice:**
+  - **Nodes join a channel.** `SimNet::add_air` makes one (at most 16), and `join_air` gives a node a radio there and a shared-medium interface at the channel's nominal bit rate. Ranges between nodes can be set before they join, since a node announces the moment it joins.
+  - **Packets go out whole, at an RNode's airtime.** A packet of up to the MTU is one transmission whose airtime is that of the parts an RNode sends it in, each at most a LoRa packet with room for the device's header: `ami-iface`'s `packet_airtime`, which the RNode driver uses too, so the rule has one implementation. Overlap anywhere loses the whole packet, as losing any part would.
+  - **A turnaround per radio.** A frame can't start until a set time after it was queued: `AirRadioConfig::rnode` uses the driver's allowance for the device, 50 ms (*provisional*). Without one, a node answers the instant a frame ends, as its sender's next frame starts, and the two collide every time: the simulator's instant carrier sense can't hear a frame that starts at the same instant.
+    - It breaks that tie only when the sender's next frame was queued before the answer was. The engine hands a radio every frame it has room for, so with a queue as long as the backlog, as `rnode(64, 64)` has, it was. With a short queue the sender's next frame is queued as its last one ends, the same instant the answer is, and the two still start together.
+    - The driver allows the device's delay before every packet; the simulator lets queued frames go back to back. A seeded jitter on the turnaround would close both gaps, and waits for item 16 to show what the device does.
+- **What the committee tests showed** (SF7, 125 kHz, 4/5, listening first with up to 64 slots of 25 ms; *simulated, provisional* until item 16 measures real radios). The figures are from single runs with seeds 42 and 43, not asserted except where said. They vary a little between runs of one seed: the engines draw link IDs from the operating system (D37), which can change the order of link retries.
+  - **Links cost the most.** With links on, the default, a group send to 21 members took the sender about 57 transmissions and 10 s of airtime, since each first send also opens a link and link requests go first: nearly three times the transmissions and over twice the airtime. With links off it took 20 transmissions and 4.5 s; to 7 members, 7 transmissions and 1.6 s, all proven, with no collisions. A test asserts one transmission per member with links off, the same as a send to each member in turn.
+  - **The 10 s proof wait is too short there.** With links on, 18 or 19 of 20 members got the message but only 1 to 4 receipts were `Delivered`; with a 120 s proof wait, 17 were. The proofs came late, behind the channel's backlog, rather than being lost.
+  - **Twenty answers collide.** Members wait out the sender's back-to-back frames, then answer together; a backoff window of 1.6 s is narrow for 20 proofs of about 250 ms each, so many collide. That is what transmit slots (§11) are for.
+  - **So one round isn't enough at 21.** The tests require the group send to reach at least three in four members in its first round, then send again to members not yet proven, up to three rounds in all, as an application would.
+- **What it doesn't do:** carry the packets as separate parts, model the device's real turnaround or splitting (both *Hardware*, ADR 0005), or change the engine's proof wait or link policy on LoRa. Those are for stage 2's ADR and Kizuna's settings, after item 16's measurements.
+- **Revisit when:** item 16 measures an RNode's turnaround, splitting and channel access, or stage 2's ADR is written.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
@@ -1404,7 +1421,6 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 | Interface access codes | Before any internet-exposed deployment | See D12 |
 | Ratchets, if the pinned reference has them | After the MVP, unless interop needs them | Confirmed in ADR 0004 |
 | Persistent path tables | When restart convergence hurts | See D13 |
-| Simulated nodes on a shared LoRa channel | Phase 3 item 9's committee tests over LoRa | `Air` has collisions and idle gaps (D82); nodes need a packet split across two LoRa frames first |
 | Producing stamps (the reference's proof of work) | Before the pin moves to `rns` 1.6.2, which drops traffic without them | Needs a spec §13 change; ADR 0004 |
 | Chunked transfers over links | Kizuna's state sync (its D-14) | See D32 |
 | Native mode | When Kizuna needs something compatibility mode can't carry | Spec §4; Ami's extensions travel in ordinary packets (D78) |

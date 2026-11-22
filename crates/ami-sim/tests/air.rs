@@ -7,80 +7,13 @@
 #![cfg(test)]
 
 use ami_sim::{
-    Access, Air, AirConfig, AirError, AirRadioConfig, AirStats, Bandwidth, CodingRate,
-    DutyCycleLimit, LoraParams, MAX_RADIOS, Ppm, RadioId, SendError, SimInstant, SimRng,
-    SpreadingFactor,
+    Access, AirError, AirRadioConfig, DutyCycleLimit, MAX_RADIOS, Ppm, SendError, SimInstant,
 };
 use core::time::Duration;
 
-const FRAME: usize = 20;
+mod air_common;
 
-fn at_ms(ms: u64) -> SimInstant {
-    SimInstant::from_start(Duration::from_millis(ms))
-}
-
-fn lora() -> LoraParams {
-    let sf = SpreadingFactor::new(7).unwrap();
-    LoraParams::new(sf, Bandwidth::Khz125, CodingRate::Cr4_5)
-}
-
-/// How long one test frame is on the air.
-fn airtime() -> Duration {
-    lora().time_on_air(FRAME).unwrap()
-}
-
-fn after(frames: u32) -> SimInstant {
-    SimInstant::from_start(airtime().checked_mul(frames).unwrap())
-}
-
-const LISTEN: Access = Access::ListenFirst {
-    slot: Duration::from_millis(20),
-    max_backoff_slots: 0,
-};
-
-fn air(access: Access, seed: u64) -> Air {
-    Air::new(
-        AirConfig {
-            lora: lora(),
-            access,
-        },
-        SimRng::new(seed),
-    )
-}
-
-fn radios(air: &mut Air, n: usize) -> Vec<RadioId> {
-    let config = AirRadioConfig::new(8, 8);
-    (0..n).map(|_| air.add_radio(config).unwrap()).collect()
-}
-
-/// Puts every pair of `ids` in range of each other, with no loss.
-fn mesh(air: &mut Air, ids: &[RadioId]) {
-    for a in ids {
-        for b in ids {
-            if a != b {
-                assert!(air.set_range(*a, *b, Some(Ppm::ZERO)));
-            }
-        }
-    }
-}
-
-fn send(air: &mut Air, from: RadioId, ms: u64, tag: u8) {
-    air.send(from, at_ms(ms), vec![tag; FRAME]).unwrap();
-}
-
-/// Every frame `rx` has heard by `now`, as (sender, first byte, when).
-fn heard(air: &mut Air, rx: RadioId, now: SimInstant) -> Vec<(RadioId, u8, SimInstant)> {
-    air.advance(now).unwrap();
-    let mut out = Vec::new();
-    while let Some(h) = air.poll(rx, now).unwrap() {
-        out.push((h.from, h.frame[0], h.at));
-    }
-    out
-}
-
-fn stats(air: &Air, id: RadioId) -> AirStats {
-    air.stats(id).unwrap()
-}
+use air_common::{FRAME, LISTEN, after, air, airtime, at_ms, heard, mesh, radios, send, stats};
 
 #[test]
 fn one_transmission_reaches_every_radio_in_range() {
