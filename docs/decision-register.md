@@ -1423,6 +1423,26 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **A link started in the window.** If the node has no link and its first send falls in the seconds when a longer copy has moved the path, the link starts on the longer route. Sends on the usual route then go as single packets, with a larger header and a signed proof each, until that link has been idle for 6 minutes. Before D86 that cost one handshake.
 - **Revisit when:** links carry traffic single packets can't, such as chunked transfers (D32), or field data shows destinations moving often enough that the idle wait matters.
 
+### D87. Group delivery's stage 2: one transmission to the members in range (ADR 0016)
+
+- **Why:** ADR 0011's decision 3. On LoRa, one copy per member costs the sender as much airtime per member as one transmission costs in all: at SF10 with 20 members, 88.6 s against 4.3 s in the simulator (D85, ADR 0016).
+- **Choice (the human's, 2026-11-22):** ADR 0016's decisions 1 to 9.
+  - **A key per sender,** given over `ami.node` and accepted by each member in a signed message.
+  - **Trust anchored in each member's own `define_group`,** so no list leaves the node.
+  - **One group packet** carrying a counter, the expected members and the reply slot length inside its token.
+  - **Proofs in slots,** whose length the sender sets, with the sender silent until the deadline.
+  - **Fallback copies** for members that miss it, and a proof budget of a quarter of a member's airtime.
+  - **Duplicates allowed.**
+  - It ships Ami mode (ADR 0013, D78) as its first capability, `groups`.
+- **Takes effect with:**
+  - the human's spec patch: §11's group bullet and a §12 rule (the script `apply-group-stage2-spec.py`, drafted with this entry);
+  - the invariants GROUP-2 to GROUP-5, and GROUP-1's new wording, with the tests of parts 1 and 2;
+  - the wire layouts, with part 1.
+- **Built in two parts:**
+  1. `ami.node`, the capability field, and key messages with their acceptance;
+  2. group packets, proofs in slots and fallback copies, measured over LoRa in the simulator with nodes.
+- **Revisit when:** item 16 shows whether members hear a packet end within the slot guard of each other; if not, replies spread at random (ADR 0016's alternative) replace slots.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
