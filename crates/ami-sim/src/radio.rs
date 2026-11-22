@@ -15,6 +15,8 @@
 //!   it. This can understate throughput and overstate latency.
 //! - Frames from different senders that overlap at one receiver do not
 //!   collide; each is heard.
+//!
+//! [`Air`](crate::Air) models a shared channel without either.
 
 use crate::clock::{ClockError, SimInstant};
 use crate::config::{ConfigError, MAX_LINK_CAPACITY};

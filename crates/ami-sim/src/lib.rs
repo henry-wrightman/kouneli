@@ -12,9 +12,12 @@
 //! ([`DutyCycleLimiter`]) shared by every peer it talks to. A [`Channel`] is
 //! one direction between two radios, with Bernoulli loss and a fixed delay
 //! plus uniform jitter. A [`Link`] bundles a channel with a transmitter of its
-//! own for simple point-to-point cases. Every queue has a stated capacity and
+//! own for simple point-to-point cases. An [`Air`] is a shared LoRa channel,
+//! where one transmission reaches every radio in range and frames that
+//! overlap at a receiver collide. Every queue has a stated capacity and
 //! reports what it drops (spec §2), and simulated time never goes backwards.
 
+mod air;
 mod channel;
 mod clock;
 mod config;
@@ -24,6 +27,9 @@ mod net;
 mod radio;
 mod rng;
 
+pub use air::{
+    Access, Air, AirConfig, AirError, AirRadioConfig, AirStats, Heard, MAX_RADIOS, RadioId,
+};
 pub use ami_iface::radio::{
     Bandwidth, CodingRate, HeaderMode, LoraError, LoraParams, LowDataRateOptimize,
     MAX_LORA_PAYLOAD, SpreadingFactor,

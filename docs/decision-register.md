@@ -609,7 +609,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
     - Each step hands out frames, delivers what is due, runs node timers that are due, then advances the clock to the next event.
   - **Seeds.** Node identities and every loss and jitter draw come from the simulation's seed, so a seed and its inputs give the same schedule. Nonces, link IDs and announce random hashes still come from the operating system (`ami-crypto` draws all randomness, D2). That changes bytes on the wire. In one case it could change order: two links on one interface whose timers fall due in the same millisecond are polled in link-ID order. The same-seed test compares arrivals, payloads and every link's statistics.
   - **Time.** Nodes see the simulation's clock in whole milliseconds, so a handshake over zero-delay links measures a round trip of zero.
-- **Not yet:** shared media such as several radios on one LoRa channel, and collisions (deferred in the table below). Transport nodes forward single packets since D39.
+- **Not yet:** shared media such as several radios on one LoRa channel, and collisions (added for radios by `Air`, D82; nodes on it are deferred in the table below). Transport nodes forward single packets since D39.
 - **Revisit when:** LoRa capacity planning needs shared-channel collisions.
 
 ### D38. The vector runner
@@ -1336,6 +1336,23 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **What it doesn't do:** add the crates or wire the features; each lands with the work that needs it.
 - **Revisit when:** a WebSocket library appears that the deny policy takes, or `wasm-bindgen` moves to a new major version.
 
+### D82. A shared LoRa channel in the simulator, with collisions
+
+- **Why:** Phase 3 item 11. ADR 0011's stage 2 (one transmission to a group's neighbours) is to be measured against stage 1 (a copy per member), and transmit slots need collisions to mean anything. `ami-sim`'s `Channel` joins exactly two radios, so a frame to eight neighbours took eight transmissions, and overlapping frames were all heard (D37's "not yet").
+- **Choice:**
+  - **`Air`, a shared channel.** Every radio on it uses the same modem settings. One transmission reaches every radio in range of the sender. `Channel`, `Link` and `SimNet` are unchanged.
+  - **Collisions.** Two frames that overlap at a receiver are both lost, with no capture effect, so collisions are overstated rather than hidden. A radio that is transmitting misses whatever reaches it meanwhile, and stops hearing what it was receiving when it starts.
+  - **Causal, so idle gaps are used.** A radio starts when its frame is next and its access rule allows, judged from what is on the air at that moment. It never waits for a frame still queued at another radio, as a `Radio` on a `Channel` does.
+  - **The access rule is a setting,** because what the RNode firmware does before transmitting is unconfirmed (item 16):
+    - `Aloha` starts at once;
+    - `ListenFirst { slot, max_backoff_slots }` starts only if it senses nothing on the air. Otherwise it waits until what it senses ends, plus 0 to `max_backoff_slots` slots drawn from the seed, and listens again. Sensing is instant but can't hear a frame starting at the same instant, so radios that become ready together still collide. A radio doesn't back off when the channel is already clear.
+  - **Range** is set per pair and holds both ways, with a loss probability standing for fading. A faded frame still occupies its receiver and still collides. No propagation delay.
+  - **Bounded:** at most 64 radios (`MAX_RADIOS`), one frame on the air per radio, and each radio's transmit queue and inbox have the capacities it was given. Refusals, drops and losses are counted per radio. A frame the duty-cycle limit refuses is dropped when it would have started, and the radio's next frame tries at once, so a burst over budget empties straight away.
+  - **Backlogs go back to back.** A radio with several frames queued sends them with no gap between, so a listening neighbour keeps waiting until the backlog is gone, backoff or not.
+  - **Deterministic:** loss and backoff are drawn from the channel's seed, so a seed and its inputs give the same schedule.
+- **What it doesn't do:** carry nodes. `SimNet`'s nodes still talk over point-to-point links, because a 500-byte packet needs two LoRa frames and nothing splits it yet (D37). Item 9's committee tests over LoRa need that next. It also doesn't model capture, asymmetric links, or partial overlap that a receiver survives.
+- **Revisit when:** item 16 shows what the RNode does before transmitting, or measurements show capture matters at the distances the field test uses.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
@@ -1350,7 +1367,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 | Interface access codes | Before any internet-exposed deployment | See D12 |
 | Ratchets, if the pinned reference has them | After the MVP, unless interop needs them | Confirmed in ADR 0004 |
 | Persistent path tables | When restart convergence hurts | See D13 |
-| Collisions at a receiver and use of idle gaps in `ami-sim` | Before LoRa capacity planning relies on the simulator | |
+| Simulated nodes on a shared LoRa channel | Phase 3 item 9's committee tests over LoRa | `Air` has collisions and idle gaps (D82); nodes need a packet split across two LoRa frames first |
 | Producing stamps (the reference's proof of work) | Before the pin moves to `rns` 1.6.2, which drops traffic without them | Needs a spec §13 change; ADR 0004 |
 | Chunked transfers over links | Kizuna's state sync (its D-14) | See D32 |
 | Native mode | When Kizuna needs something compatibility mode can't carry | Spec §4; Ami's extensions travel in ordinary packets (D78) |
