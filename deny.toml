@@ -105,6 +105,7 @@ allow = [
     "ami-iface",
     "ami-transfer",
     "ami-delivery",
+    "ami-mode",
     "ami-core",
     "ami-node",
     "ami-sim",
