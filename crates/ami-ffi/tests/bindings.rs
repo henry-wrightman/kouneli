@@ -75,6 +75,7 @@ const DEFAULTS: AmiOptions = AmiOptions {
     prove_deliveries: true,
     proof_wait_ms: 10_000,
     inbound_capacity: None,
+    open_links: true,
 };
 
 fn start(dir: &Dir) -> Arc<AmiNode> {
@@ -367,4 +368,21 @@ fn status_paths_and_stream_capacity_cross_the_bindings() {
         "{}",
         status_b.deliveries_proven
     );
+}
+
+#[test]
+fn links_can_be_turned_off_through_the_bindings() {
+    let (dir_a, dir_b) = (Dir::new(0o700), Dir::new(0o700));
+    let a = start(&dir_a);
+    let no_links = AmiOptions {
+        open_links: false,
+        ..DEFAULTS
+    };
+    let b = AmiNode::start(dir_b.path(), no_links).unwrap();
+    let _at_a = a.network().subscribe("kizuna.zone").unwrap();
+    let to_a = a.register("kizuna.zone").unwrap();
+    b.dial(&block_on(a.listen("127.0.0.1:0")).unwrap()).unwrap();
+    let receipt = send_when_reachable(&b, &to_a, b"single");
+    assert_eq!(block_on(receipt.delivered()), AmiDelivery::Delivered);
+    assert_eq!(b.status().links, 0);
 }

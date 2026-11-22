@@ -33,6 +33,10 @@ pub struct AmiOptions {
     /// §12). Larger values are held to the default.
     #[uniffi(default = None)]
     pub inbound_capacity: Option<u32>,
+    /// Open a link to a destination on the first send to it. Off, every
+    /// message is a single packet settled by the recipient's proof.
+    #[uniffi(default = true)]
+    pub open_links: bool,
 }
 
 /// What a node is doing, for status screens and tests: its interfaces, the
@@ -74,7 +78,8 @@ impl AmiNode {
         let options = NodeOptions::default()
             .transport(options.transport)
             .prove_deliveries(options.prove_deliveries)
-            .proof_wait(Duration::from_millis(options.proof_wait_ms));
+            .proof_wait(Duration::from_millis(options.proof_wait_ms))
+            .open_links(options.open_links);
         let inbound = inbound(capacity);
         let node = NodeThread::start(keys, inbound, options, store).map_err(io)?;
         Ok(Arc::new(Self(node)))

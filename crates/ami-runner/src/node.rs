@@ -194,6 +194,7 @@ impl Node {
         };
         let mut engine = Engine::new(keys, router, inboxes.clone())?;
         engine.set_prove_deliveries(options.prove_deliveries);
+        engine.set_open_links(options.open_links);
         engine.set_proof_wait(Millis(
             u64::try_from(options.proof_wait.as_millis()).unwrap_or(u64::MAX),
         ));

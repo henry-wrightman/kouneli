@@ -19,6 +19,12 @@ pub struct NodeOptions {
     /// before its receipt is unconfirmed, counted from when the packet
     /// leaves the node's queue (spec §12, D61). 10 seconds by default.
     pub proof_wait: Duration,
+    /// Open a link to a destination on the first send to it, and send on
+    /// the link from then on (D31, D43). On by default. Off, every message
+    /// is a single packet, settled only by the recipient's proof, so it
+    /// suits only recipients that prove deliveries; `link_quality` then has
+    /// no link to report. On LoRa a link's handshake is costly (D85).
+    pub open_links: bool,
 }
 
 impl Default for NodeOptions {
@@ -27,6 +33,7 @@ impl Default for NodeOptions {
             transport: false,
             prove_deliveries: true,
             proof_wait: Duration::from_secs(10),
+            open_links: true,
         }
     }
 }
@@ -50,6 +57,13 @@ impl NodeOptions {
     #[must_use]
     pub const fn proof_wait(mut self, wait: Duration) -> Self {
         self.proof_wait = wait;
+        self
+    }
+
+    /// These options, opening links if `on`.
+    #[must_use]
+    pub const fn open_links(mut self, on: bool) -> Self {
+        self.open_links = on;
         self
     }
 }
