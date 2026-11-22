@@ -8,16 +8,14 @@
 mod common;
 
 use ami_link::HANDSHAKE_TIMEOUT_US;
+use ami_node::{Engine, LINK_IDLE_US};
 use ami_route::Millis;
 use ami_types::limits::OUTBOUND_QUEUE_PER_CLASS;
-use ami_types::{InterfaceId, Priority};
+use ami_types::{Delivery, Destination, IdentityHash, InterfaceId, Priority};
 use ami_wire::{DestinationType, Packet, PacketType};
-use common::{LINK, NOW, aspect, engine, pump};
+use common::{LINK, NOW, aspect, engine, keys, pump};
 
-fn kinds(
-    engine: &mut ami_node::Engine,
-    now: Millis,
-) -> Vec<(InterfaceId, PacketType, DestinationType)> {
+fn kinds(engine: &mut Engine, now: Millis) -> Vec<(InterfaceId, PacketType, DestinationType)> {
     std::iter::from_fn(|| engine.next_frame(now))
         .map(|(interface, bytes)| {
             let packet = Packet::parse(&bytes, 500).unwrap();
@@ -69,12 +67,14 @@ fn res_1_a_request_with_no_room_to_queue_is_abandoned() {
     assert_eq!(a.links(), 1);
 }
 
-#[test]
-fn a_link_whose_neighbour_moved_is_closed_and_another_starts() {
+const OTHER: InterfaceId = InterfaceId::new(2);
+
+/// A link from `a` to `b` on `LINK`, then `b` on a second interface too, and
+/// its fresh announce from there: the bytes `a` would hear on `OTHER`.
+fn linked_then_moved() -> (Engine, Engine, Destination, Vec<u8>) {
     let (mut a, _) = engine(1);
     let (mut b, _) = engine(10);
-    let other = InterfaceId::new(2);
-    assert!(a.open_interface(other, 10_000_000, false, NOW));
+    assert!(a.open_interface(OTHER, 10_000_000, false, NOW));
     let to = b.register(&aspect(), NOW);
     pump(&mut b, &mut a);
     while a.next_frame(NOW).is_some() {}
@@ -83,21 +83,98 @@ fn a_link_whose_neighbour_moved_is_closed_and_another_starts() {
     pump(&mut b, &mut a);
     pump(&mut a, &mut b);
     assert_eq!((a.links(), b.links()), (1, 1));
-    // B comes up on a second interface, and its fresh announce moves A's
-    // path there.
-    assert!(b.open_interface(other, 10_000_000, false, NOW));
-    for (_, bytes) in std::iter::from_fn(|| b.next_frame(NOW)) {
-        a.receive(other, &bytes, NOW);
-    }
+    assert!(b.open_interface(OTHER, 10_000_000, false, NOW));
+    let frames: Vec<_> = std::iter::from_fn(|| b.next_frame(NOW)).collect();
+    let is_announce =
+        |bytes: &[u8]| Packet::parse(bytes, 500).unwrap().flags.packet_type == PacketType::Announce;
+    let fresh = frames
+        .into_iter()
+        .find(|(_, bytes)| is_announce(bytes))
+        .unwrap()
+        .1;
+    (a, b, to, fresh)
+}
+
+/// b's identity, which `a`'s link goes to.
+fn peer() -> IdentityHash {
+    keys(10).public().hash()
+}
+
+const SINGLE: (PacketType, DestinationType) = (PacketType::Data, DestinationType::Single);
+const ON_LINK: (PacketType, DestinationType) = (PacketType::Data, DestinationType::Link);
+
+fn kinds_on(engine: &mut Engine, now: Millis) -> Vec<(InterfaceId, (PacketType, DestinationType))> {
+    kinds(engine, now)
+        .into_iter()
+        .map(|(i, t, d)| (i, (t, d)))
+        .collect()
+}
+
+#[test]
+fn a_link_whose_path_moved_is_left_and_the_message_goes_the_new_way() {
+    // b moved: its fresh announce takes a's path to OTHER (D83). The link
+    // on LINK is left open, not closed, and the message goes as a single
+    // packet on the new path, with no new link while the old one is open
+    // (D86).
+    let (mut a, _b, to, fresh) = linked_then_moved();
+    a.receive(OTHER, &fresh, NOW);
     a.send(&to, Priority::Bulk, b"m", NOW).unwrap();
-    let sent: Vec<(InterfaceId, Vec<u8>)> = std::iter::from_fn(|| a.next_frame(NOW)).collect();
-    let on = |interface: InterfaceId| sent.iter().filter(move |(i, _)| *i == interface).count();
-    // A close on the old interface; a single packet and a request on the new.
-    assert_eq!((on(LINK), on(other)), (1, 2));
-    for (interface, bytes) in &sent {
-        b.receive(*interface, bytes, NOW);
-    }
-    assert_eq!((a.links(), b.links()), (1, 1));
+    assert_eq!(kinds_on(&mut a, NOW), [(OTHER, SINGLE)]);
+    assert_eq!(a.links(), 1);
+    assert!(
+        a.link_quality(&peer()).is_none(),
+        "its route isn't the path's"
+    );
+    // Single packets on the new path don't keep the old link alive.
+    let half = Millis(NOW.0 + LINK_IDLE_US / 2_000);
+    a.send(&to, Priority::Bulk, b"m", half).unwrap();
+    assert_eq!(kinds_on(&mut a, half), [(OTHER, SINGLE)]);
+    // Carrying nothing, the old link closes once idle (D43), and the next
+    // send starts a link on the new path.
+    let idle = Millis(NOW.0 + LINK_IDLE_US / 1_000);
+    a.tick(idle);
+    assert_eq!(
+        kinds_on(&mut a, idle),
+        [(LINK, ON_LINK)],
+        "the old link's close"
+    );
+    assert_eq!(a.links(), 0);
+    a.send(&to, Priority::Bulk, b"m", idle).unwrap();
+    let request = (PacketType::LinkRequest, DestinationType::Single);
+    assert_eq!(kinds_on(&mut a, idle), [(OTHER, request), (OTHER, SINGLE)]);
+}
+
+#[test]
+fn a_link_whose_path_moves_away_and_back_carries_on_with_no_new_handshake() {
+    // A destination reached two ways: the fresh announce's longer copy
+    // arrives first and moves the path, then its shorter copy moves it back
+    // (D83's churn). The link stays up throughout.
+    let (mut a, _b, to, fresh) = linked_then_moved();
+    assert!(a.link_quality(&peer()).is_some());
+    let mut longer = fresh.clone();
+    longer[1] = fresh[1] + 1;
+    a.receive(OTHER, &longer, NOW);
+    a.send(&to, Priority::Bulk, b"m", NOW).unwrap();
+    assert_eq!(kinds_on(&mut a, NOW), [(OTHER, SINGLE)]);
+    assert!(a.link_quality(&peer()).is_none());
+    a.receive(LINK, &fresh, NOW);
+    a.send(&to, Priority::Bulk, b"m", NOW).unwrap();
+    assert_eq!(kinds_on(&mut a, NOW), [(LINK, ON_LINK)]);
+    assert_eq!(a.links(), 1);
+    assert!(a.link_quality(&peer()).is_some(), "back on the path");
+}
+
+#[test]
+fn a_message_waiting_on_the_link_when_the_path_moves_is_still_proven() {
+    // Closing the link at the next send would have given up on it (D86).
+    let (mut a, mut b, to, fresh) = linked_then_moved();
+    let receipt = a.send(&to, Priority::Bulk, b"w", NOW).unwrap();
+    pump(&mut a, &mut b);
+    a.receive(OTHER, &fresh, NOW);
+    a.send(&to, Priority::Bulk, b"m", NOW).unwrap();
+    assert_eq!(kinds_on(&mut a, NOW), [(OTHER, SINGLE)]);
+    pump(&mut b, &mut a);
+    assert_eq!(receipt.delivery(), Delivery::Delivered);
 }
 
 #[test]

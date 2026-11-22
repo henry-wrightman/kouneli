@@ -7,10 +7,12 @@ use std::collections::BTreeMap;
 use ami_link::{KEEPALIVE_US, LinkError, LinkEvent, LinkId, LinkPacket, LinkTable, Output};
 use ami_transfer::{Frame, message};
 use ami_types::limits::LINK_TABLE_MAX;
-use ami_types::{Destination, IdentityHash, InterfaceId, LinkQuality, Priority, ReceiptResolver};
+use ami_types::{Destination, IdentityHash, InterfaceId, Priority, ReceiptResolver};
 use ami_wire::{IdentityKeys, IdentityPublic, Packet, TransportId};
 
 use ami_delivery::LinkReceipts;
+
+mod quality;
 
 /// How long a link this node opened may carry no message before the node
 /// closes it (D43, *provisional*): as long as it may stay quiet before its
@@ -296,18 +298,6 @@ impl Links {
             let _ = self.table.close(id);
             self.forget(link);
         }
-    }
-
-    /// The round-trip time of the open link this node started to `peer`.
-    pub(crate) fn quality(&self, peer: &IdentityHash) -> Option<LinkQuality> {
-        self.opened.values().find_map(|id| {
-            let info = self.info.get(&id.destination())?;
-            if info.peer.as_ref() != Some(peer) {
-                return None;
-            }
-            let rtt = self.table.link(*id)?.rtt_us()?;
-            Some(LinkQuality::from_rtt(0, rtt))
-        })
     }
 
     fn process(&mut self, output: Output) -> Produced {

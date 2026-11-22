@@ -216,10 +216,14 @@ impl Engine {
     }
 
     /// The round-trip time of an open link this node started to `peer`
-    /// (D14, D31).
+    /// (D14, D31), while the link is on its destination's path (D86).
     #[must_use]
     pub fn link_quality(&self, peer: &IdentityHash) -> Option<LinkQuality> {
-        self.links.quality(peer)
+        self.links.quality(peer, |to, route| {
+            self.router
+                .path(to, self.flushed_at)
+                .is_some_and(|path| (path.interface(), path.next_hop()) == route)
+        })
     }
 
     /// The largest payload a destination accepts (D29).
