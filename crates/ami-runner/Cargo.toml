@@ -27,5 +27,11 @@ ami-sim = { path = "../ami-sim" }
 # Reads the spec vectors; approved for xtask and these tests only.
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
 
+# The example `docs/using-ami.md` follows. Its test runs it, so the guide
+# can't fall behind the API.
+[[example]]
+name = "two_nodes"
+test = true
+
 [lints]
 workspace = true
