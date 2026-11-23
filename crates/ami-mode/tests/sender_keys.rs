@@ -2,13 +2,14 @@
 //! member until it accepts, resent hourly for a day, rotated daily, and the
 //! previous one kept for sending until the members it expected accept the
 //! new one, or for a day. An acceptance counts only for the current key and
-//! the nonce of the last key message sent.
+//! the sequence of the last key message sent.
 
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
 
 use ami_mode::{
-    GROUPS_MAX, KeyAccepted, MEMBERS_MAX, Outgoing, RESEND_MS, RESENDS_MAX, ROTATION_MS, SenderKeys,
+    FIRST_SPREAD_MS, GROUPS_MAX, KeyAccepted, MEMBERS_MAX, Outgoing, RESEND_JITTER_MS, RESEND_MS,
+    RESENDS_MAX, ROTATION_MS, ROTATION_SPREAD_MS, SenderKeys,
 };
 use ami_types::{Aspect, Destination, GroupId, IdentityHash};
 use ami_wire::{IdentityKeys, NameHash, destination_hash};
@@ -35,7 +36,7 @@ fn acceptance(member: &IdentityKeys, sent: &Outgoing) -> KeyAccepted {
     KeyAccepted {
         group: GROUP,
         key_id: sent.key.id(),
-        nonce: sent.nonce,
+        sequence: sent.sequence,
         sender: SENDER,
         member: member.public(),
         name: name(),
@@ -64,7 +65,7 @@ fn defining_a_group_makes_a_key_due_to_every_member_until_each_accepts() {
     let (ids, members) = members();
     let mut keys = SenderKeys::new(SENDER);
     keys.define(GROUP, &members, (0, 40)).unwrap();
-    let mut due = keys.due(0);
+    let mut due = keys.due(FIRST_SPREAD_MS);
     due.sort();
     let mut expected: Vec<_> = members.iter().map(|m| (GROUP, *m)).collect();
     expected.sort();
@@ -73,19 +74,21 @@ fn defining_a_group_makes_a_key_due_to_every_member_until_each_accepts() {
     let sent = keys.send(&GROUP, &members[0], 0).unwrap();
     assert_eq!((sent.key.id(), sent.counter), (current(&keys), 40));
     keys.send(&GROUP, &members[1], 0).unwrap();
-    assert!(keys.due(0).is_empty());
+    assert!(keys.due(FIRST_SPREAD_MS).is_empty());
     assert!(keys.accepted(&acceptance(&ids[0], &sent)));
     assert_eq!(keys.expected(&GROUP, 0), [members[0]]);
     assert_eq!(keys.identity(&GROUP, &members[0]), Some(ids[0].public()));
     // Accepted, it isn't due again once rested; the other member is.
-    assert_eq!(keys.due(RESEND_MS), [(GROUP, members[1])]);
+    let resent = RESEND_MS + RESEND_JITTER_MS;
+    assert_eq!(keys.due(resent), [(GROUP, members[1])]);
     // Defining it again changes nothing.
     let before = current(&keys);
     keys.define(GROUP, &members, (5, 50)).unwrap();
     assert_eq!(current(&keys), before);
-    let again = keys.send(&GROUP, &members[1], RESEND_MS).unwrap();
+    let again = keys.send(&GROUP, &members[1], resent).unwrap();
     assert_eq!(again.counter, 40, "a key keeps the counter it was made at");
-    assert_ne!(again.nonce, sent.nonce);
+    assert!(again.sequence > sent.sequence);
+    assert!(sent.first && again.first, "no previous key yet");
 }
 
 #[test]
@@ -97,7 +100,7 @@ fn a_key_message_is_sent_only_for_a_keyed_group_and_member() {
     keys.define(GROUP, &members[..1], (0, 0)).unwrap();
     assert!(!keys.is_empty());
     assert!(keys.send(&GROUP, &members[1], 0).is_none());
-    assert_eq!(keys.due(0), [(GROUP, members[0])]);
+    assert_eq!(keys.due(FIRST_SPREAD_MS), [(GROUP, members[0])]);
 }
 
 #[test]
@@ -110,7 +113,7 @@ fn a_key_message_with_no_acceptance_is_resent_hourly_for_a_day() {
     let mut sends = 0;
     while now <= 2 * ROTATION_MS {
         if keys.due(now).is_empty() {
-            now += RESEND_MS / 4;
+            now += 60_000;
             continue;
         }
         keys.send(&GROUP, &members[0], now).unwrap();
@@ -120,6 +123,8 @@ fn a_key_message_with_no_acceptance_is_resent_hourly_for_a_day() {
             keys.due(now + RESEND_MS - 1).is_empty(),
             "not again within the hour"
         );
+        let late = keys.due(now + RESEND_MS + RESEND_JITTER_MS);
+        assert_eq!(late.len(), usize::from(sends < 24), "within the jitter");
     }
     assert_eq!(sends, usize::from(RESENDS_MAX), "{sends} sends");
 }
@@ -145,17 +150,20 @@ fn an_acceptance_of_another_key_group_or_from_a_non_member_counts_for_nothing() 
 }
 
 #[test]
-fn an_acceptance_must_echo_the_last_nonce_sent_that_member() {
+fn an_acceptance_must_echo_the_last_sequence_sent_that_member() {
     let (ids, members) = members();
     let mut keys = SenderKeys::new(SENDER);
     keys.define(GROUP, &members, (0, 0)).unwrap();
     let first = keys.send(&GROUP, &members[0], 0).unwrap();
-    // Never sent: whatever its nonce, nothing to echo.
+    // Never sent: whatever its sequence, nothing to echo.
     let mut unsent = acceptance(&ids[1], &first);
-    unsent.nonce = [0; 8];
+    unsent.sequence = 0;
     assert!(!keys.accepted(&unsent));
     let second = keys.send(&GROUP, &members[0], RESEND_MS).unwrap();
-    assert!(!keys.accepted(&acceptance(&ids[0], &first)), "an old nonce");
+    assert!(
+        !keys.accepted(&acceptance(&ids[0], &first)),
+        "an old sequence"
+    );
     assert!(keys.accepted(&acceptance(&ids[0], &second)));
     // Missed: a recorded acceptance replayed counts for nothing.
     keys.missed(&GROUP, &members[0], RESEND_MS);
@@ -179,14 +187,18 @@ fn a_rotation_sends_under_the_previous_key_until_the_expected_members_accept_the
     let second = current(&keys);
     assert_ne!(first, second);
     let now = ROTATION_MS;
-    // Rotated, every member is due the new key at once, counted afresh.
-    assert_eq!(keys.due(now).len(), 2);
+    // Rotated, every member is due the new key within the spread, counted
+    // afresh.
+    assert_eq!(keys.due(now + ROTATION_SPREAD_MS).len(), 2);
     assert_eq!(keys.sending_key(&GROUP, now).unwrap().id(), first);
     assert_eq!(keys.expected(&GROUP, now).len(), 2);
     // A late acceptance of the previous key counts for nothing.
     assert!(!keys.accepted(&acceptance(&ids[0], &old)));
     let sent = keys.send(&GROUP, &members[0], now).unwrap();
-    assert_eq!((sent.key.id(), sent.counter), (second, 9));
+    assert_eq!(
+        (sent.key.id(), sent.counter, sent.first),
+        (second, 9, false)
+    );
     assert!(keys.accepted(&acceptance(&ids[0], &sent)));
     assert_eq!(
         keys.sending_key(&GROUP, now).unwrap().id(),
@@ -232,7 +244,8 @@ fn a_missed_proof_makes_the_member_unexpected_and_due_a_key_again_within_the_hou
         keys.due(10).iter().all(|(_, m)| *m != members[0]),
         "not within the hour"
     );
-    assert!(keys.due(RESEND_MS).contains(&(GROUP, members[0])));
+    let resent = RESEND_MS + RESEND_JITTER_MS;
+    assert!(keys.due(resent).contains(&(GROUP, members[0])));
 }
 
 #[test]
@@ -264,4 +277,37 @@ fn res_1_a_sender_keeps_keys_for_at_most_its_groups_and_their_members() {
         keys.define(GroupId::from_bytes([201; 16]), &many[..64], (0, 0))
             .is_ok()
     );
+}
+
+#[test]
+fn key_messages_spread_and_the_next_due_is_after_the_time_given() {
+    assert_eq!(
+        (FIRST_SPREAD_MS, ROTATION_SPREAD_MS, RESEND_JITTER_MS),
+        (600_000, 7_200_000, 600_000)
+    );
+    let (ids, members) = members();
+    let mut keys = SenderKeys::new(SENDER);
+    assert_eq!((keys.next_due(0), keys.next_rotation()), (None, None));
+    keys.define(GROUP, &members, (100, 0)).unwrap();
+    assert!(
+        keys.next_due(99)
+            .is_some_and(|at| at <= 100 + FIRST_SPREAD_MS)
+    );
+    // Due by the end of the spread: left to the caller.
+    assert_eq!(keys.next_due(100 + FIRST_SPREAD_MS), None);
+    assert_eq!(keys.next_rotation(), Some(100 + ROTATION_MS));
+    keys.send(&GROUP, &members[0], 200).unwrap();
+    let resend = keys.next_due(200 + FIRST_SPREAD_MS).unwrap();
+    assert!((200 + RESEND_MS..200 + RESEND_MS + RESEND_JITTER_MS).contains(&resend));
+    assert!(accept(&mut keys, &ids, &members, 0, 300));
+    assert_eq!(keys.next_due(300), keys.next_due(0).filter(|at| *at > 300));
+    assert!(accept(&mut keys, &ids, &members, 1, 400));
+    assert_eq!(keys.next_due(0), None);
+    // Many members' first keys fall all through the spread.
+    let many: Vec<Destination> = (0..64).map(|b| Destination::from_bytes([b; 16])).collect();
+    let mut keys = SenderKeys::new(SENDER);
+    keys.define(GROUP, &many, (0, 0)).unwrap();
+    let early = keys.due(FIRST_SPREAD_MS / 2).len();
+    assert!(early > 0 && early < 64, "{early} of 64 in the first half");
+    assert_eq!(keys.due(FIRST_SPREAD_MS).len(), 64);
 }

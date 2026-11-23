@@ -44,7 +44,7 @@ fn message(s: &Setup, counter: u64) -> KeyMessage {
         key: GroupKey::generate().unwrap(),
         recipient: s.me,
         counter,
-        nonce: [0; 8],
+        sequence: 1,
         sender: s.sender.public(),
         name: name(),
     }
@@ -67,9 +67,31 @@ fn group_2_a_member_takes_a_key_from_a_member_of_a_group_it_defined() {
     let m = message(&s, NOW);
     assert_eq!(take(&mut keys, &s, &m), Ok(Acceptance::New));
     assert_eq!(held(&keys, &s), [m.key.id()]);
-    // The same key again, as a sender resends one whose acceptance was lost.
-    assert_eq!(take(&mut keys, &s, &m), Ok(Acceptance::Again));
+    // The same message again, a replay perhaps, isn't answered again.
+    assert_eq!(take(&mut keys, &s, &m), Err(Refusal::Answered));
+    // The same key resent, as a sender does when an acceptance was lost.
+    let mut resent = m.clone();
+    resent.sequence = 5;
+    assert_eq!(take(&mut keys, &s, &resent), Ok(Acceptance::Again));
+    assert_eq!(take(&mut keys, &s, &resent), Err(Refusal::Answered));
+    resent.sequence = 4;
+    assert_eq!(take(&mut keys, &s, &resent), Err(Refusal::Answered));
     assert_eq!(held(&keys, &s), [m.key.id()]);
+}
+
+#[test]
+fn a_new_key_is_answered_whatever_its_sequence_and_resets_what_was_answered() {
+    let s = setup();
+    let mut keys = MemberKeys::new();
+    let mut first = message(&s, NOW);
+    first.sequence = 50;
+    take(&mut keys, &s, &first).unwrap();
+    // A sender that restarted counts its sequence from the start again.
+    let second = message(&s, NOW + 1);
+    assert_eq!(take(&mut keys, &s, &second), Ok(Acceptance::New));
+    let mut resent = second.clone();
+    resent.sequence = 2;
+    assert_eq!(take(&mut keys, &s, &resent), Ok(Acceptance::Again));
 }
 
 #[test]
@@ -115,7 +137,7 @@ fn group_2_a_newer_key_replaces_the_current_one_which_is_kept_and_an_older_one_i
     );
     // Another key under the same counter is no newer.
     let mut same_counter = message(&s, NOW + 10);
-    same_counter.nonce = [1; 8];
+    same_counter.sequence = 9;
     assert_eq!(take(&mut keys, &s, &same_counter), Err(Refusal::Older));
     // A third drops the oldest: two at most.
     take(&mut keys, &s, &third).unwrap();
@@ -129,10 +151,10 @@ fn group_2_the_current_key_resent_under_any_counter_changes_nothing() {
     let (first, second) = (message(&s, NOW), message(&s, NOW + 10));
     take(&mut keys, &s, &first).unwrap();
     take(&mut keys, &s, &second).unwrap();
-    for counter in [NOW, NOW + 10, NOW + 99] {
+    for (counter, sequence) in [(NOW, 2), (NOW + 10, 3), (NOW + 99, 4)] {
         let mut resent = second.clone();
         resent.counter = counter;
-        resent.nonce = [2; 8];
+        resent.sequence = sequence;
         assert_eq!(take(&mut keys, &s, &resent), Ok(Acceptance::Again));
         assert_eq!(held(&keys, &s), [second.key.id(), first.key.id()]);
     }

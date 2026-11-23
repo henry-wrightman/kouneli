@@ -19,7 +19,9 @@ pub const ROTATION_SECS: u64 = 86_400;
 pub enum Acceptance {
     /// A key it didn't hold: it now does.
     New,
-    /// The key it already holds as current, sent again; nothing changed.
+    /// The key it already holds as current, sent again under a higher
+    /// sequence than any it answered for that key: answer it, as the last
+    /// answer may have been lost. Nothing else changed.
     Again,
 }
 
@@ -41,6 +43,10 @@ pub enum Refusal {
     Stale,
     /// The member holds keys for as many senders and groups as it may.
     Full,
+    /// The current key under a sequence no higher than one already
+    /// answered: a replay, or messages crossing. Answering it again would
+    /// let a recorded key message make the member transmit.
+    Answered,
 }
 
 #[derive(Debug)]
@@ -48,6 +54,31 @@ struct Held {
     current: GroupKey,
     counter: u64,
     previous: Option<GroupKey>,
+    /// The highest sequence answered for the current key.
+    answered: u64,
+}
+
+impl Held {
+    /// Takes `message`, from the sender these keys came from.
+    fn take(&mut self, message: &KeyMessage) -> Result<Acceptance, Refusal> {
+        // The same key resent, under any counter, changes nothing: the
+        // previous key stays, as the sender may still send under it.
+        if self.current == message.key {
+            if message.sequence <= self.answered {
+                return Err(Refusal::Answered);
+            }
+            self.answered = message.sequence;
+            return Ok(Acceptance::Again);
+        }
+        if message.counter <= self.counter {
+            return Err(Refusal::Older);
+        }
+        let previous = core::mem::replace(&mut self.current, message.key.clone());
+        self.previous = Some(previous);
+        self.counter = message.counter;
+        self.answered = message.sequence;
+        Ok(Acceptance::New)
+    }
 }
 
 /// The keys a member holds: per group and sender, a current and a previous
@@ -111,18 +142,7 @@ impl MemberKeys {
         }
         let key = (message.group, message.sender.hash());
         if let Some(held) = self.held.get_mut(&key) {
-            // The same key resent, under any counter, changes nothing: the
-            // previous key stays, as the sender may still send under it.
-            if held.current == message.key {
-                return Ok(Acceptance::Again);
-            }
-            if message.counter <= held.counter {
-                return Err(Refusal::Older);
-            }
-            let previous = core::mem::replace(&mut held.current, message.key.clone());
-            held.previous = Some(previous);
-            held.counter = message.counter;
-            return Ok(Acceptance::New);
+            return held.take(message);
         }
         if self.held.len() >= self.max {
             return Err(Refusal::Full);
@@ -131,6 +151,7 @@ impl MemberKeys {
             current: message.key.clone(),
             counter: message.counter,
             previous: None,
+            answered: message.sequence,
         };
         self.held.insert(key, held);
         Ok(Acceptance::New)

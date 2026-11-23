@@ -6,12 +6,13 @@
 //!   in answer to a path request with a freshly signed announce, but not on
 //!   the 10-minute timer nor when an interface opens;
 //! - it reads what its peers offer from their newest announces;
-//! - messages to `ami.node` go to Ami mode, never to an application stream.
-//!
-//! Version 1 defines no message types yet, so every message is dropped and
-//! counted until group delivery's stage 2 adds the key messages.
+//! - messages to `ami.node` go to Ami mode, never to an application stream:
+//!   group delivery's stage 2 key messages (`group_keys`), or dropped and
+//!   counted.
 
-use ami_mode::{Capabilities, FIELD_LEN, NODE_ANNOUNCE_INTERVAL, Peers, field, read_field};
+use ami_mode::{
+    Capabilities, Exchange, FIELD_LEN, NODE_ANNOUNCE_INTERVAL, Peers, field, read_field,
+};
 use ami_route::Millis;
 use ami_types::{Aspect, Destination, IdentityHash, InterfaceId};
 use ami_wire::{
@@ -28,21 +29,25 @@ const ANSWER_REUSE: Millis = Millis(60_000);
 /// Ami mode's state in the engine.
 #[derive(Debug)]
 pub(super) struct AmiMode {
-    offered: Capabilities,
+    pub(super) offered: Capabilities,
     on: bool,
     /// The field this node's announces open with, while it offers anything.
     field: Option<[u8; FIELD_LEN]>,
-    peers: Peers,
+    pub(super) peers: Peers,
     /// `ami.node`'s destination and name, reserved for Ami mode whether it
     /// is on or not.
-    node: Option<(Destination, NameHash)>,
+    pub(super) node: Option<(Destination, NameHash)>,
     /// Whether `ami.node` waits for an interface to be first announced on.
     announce_pending: bool,
     next_node_announce: Millis,
     /// A fresh answer to path requests for `ami.node`, and when it was signed.
     answer: Option<(SignedAnnounce, Millis)>,
-    /// Messages to `ami.node` dropped: of an unknown version or type.
+    /// Messages to `ami.node` dropped: of an unknown version or type, or
+    /// while the node offers nothing that takes them.
     dropped: u64,
+    /// The application's groups, kept whether Ami mode is on or not, and
+    /// their keys, kept only while it is.
+    pub(super) exchange: Exchange,
 }
 
 impl AmiMode {
@@ -59,6 +64,7 @@ impl AmiMode {
             next_node_announce: Millis(0),
             answer: None,
             dropped: 0,
+            exchange: Exchange::new(*identity),
         }
     }
 }
@@ -115,9 +121,10 @@ impl Engine {
     }
 
     fn ami_mode_off(&mut self, destination: Destination, now: Millis) {
-        let dropped = self.ami_mode.dropped;
-        self.ami_mode = AmiMode::new(&self.identity);
-        self.ami_mode.dropped = dropped;
+        let mut old = core::mem::replace(&mut self.ami_mode, AmiMode::new(&self.identity));
+        old.exchange.forget_keys();
+        self.ami_mode.dropped = old.dropped;
+        self.ami_mode.exchange = old.exchange;
         self.destinations.remove(&destination);
         // Peers learn the field is gone from the next announces, made now.
         let interfaces: Vec<InterfaceId> = self.interfaces.iter().copied().collect();
@@ -162,7 +169,8 @@ impl Engine {
         self.ami_mode.peers.get(peer)
     }
 
-    /// Messages to `ami.node` dropped for an unknown version or type.
+    /// Messages to `ami.node` dropped for an unknown version or type, or
+    /// while the node offers nothing that takes them.
     #[must_use]
     pub const fn ami_mode_dropped(&self) -> u64 {
         self.ami_mode.dropped
@@ -193,6 +201,7 @@ impl Engine {
         let Some((_, name)) = self.ami_mode.node.filter(|_| self.ami_mode.on) else {
             return;
         };
+        self.send_keys(now);
         let first = self.ami_mode.announce_pending && !self.interfaces.is_empty();
         if !first && now < self.ami_mode.next_node_announce {
             return;
@@ -212,7 +221,12 @@ impl Engine {
         if self.ami_mode.announce_pending && !self.interfaces.is_empty() {
             return 0;
         }
-        self.ami_mode.next_node_announce.0
+        // Keys kept while groups isn't offered are sent nothing for.
+        let keys = (self.ami_mode.offered.contains(Capabilities::GROUPS))
+            .then(|| self.ami_mode.exchange.next_wake())
+            .flatten()
+            .unwrap_or(u64::MAX);
+        self.ami_mode.next_node_announce.0.min(keys)
     }
 
     /// Whether `destination` is `ami.node`, which only Ami mode takes
@@ -251,8 +265,8 @@ impl Engine {
     }
 
     /// Records what a peer's verified announce offers, while this node
-    /// offers Ami mode.
-    pub(super) fn observe_capabilities(&mut self, announce: &VerifiedAnnounce<'_>) {
+    /// offers Ami mode. A peer that offers *groups* may be due a key now.
+    pub(super) fn observe_capabilities(&mut self, announce: &VerifiedAnnounce<'_>, now: Millis) {
         if !self.ami_mode.on {
             return;
         }
@@ -261,12 +275,13 @@ impl Engine {
         self.ami_mode
             .peers
             .observe(peer, announce.emission_time(), offered);
+        if offered.contains(Capabilities::GROUPS) {
+            self.send_keys(now);
+        }
     }
 
-    /// Takes a message to `ami.node`. Version 1 defines no message types
-    /// yet (group delivery's stage 2 adds the key messages, ADR 0016), so
-    /// each is dropped and counted, whatever its header says.
-    pub(super) fn take_ami_message(&mut self, _message: &[u8]) {
+    /// Counts a message to `ami.node` dropped.
+    pub(super) fn drop_ami_message(&mut self) {
         self.ami_mode.dropped = self.ami_mode.dropped.saturating_add(1);
     }
 }

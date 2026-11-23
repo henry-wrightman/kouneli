@@ -17,6 +17,7 @@ mod relay_links;
 
 pub use ami_crypto::Zeroizing;
 pub use ami_delivery::{PROOF_WAIT, QUEUE_WAIT_MAX, RECEIPTS_MAX};
+pub use ami_mode::Capabilities;
 pub use ami_route::{Millis, RouterConfig};
 pub use ami_wire::{EMISSION_TIME_MAX, IdentityKeys, SECRET_KEY_LEN};
 pub use backend::NodeBackend;

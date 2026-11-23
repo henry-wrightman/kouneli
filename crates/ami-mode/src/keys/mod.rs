@@ -1,6 +1,7 @@
 //! Group delivery's stage 2 keys (ADR 0016, D87): each sender's key for a
 //! group, the messages that give and accept it, and what each side keeps.
 
+mod exchange;
 mod member;
 mod messages;
 mod sender;
@@ -9,10 +10,12 @@ use core::fmt;
 
 use ami_crypto::{CryptoError, TOKEN_KEY_LEN, Zeroizing, constant_time_eq, fill_random};
 
+pub use exchange::{Exchange, Taken, ToPeer};
 pub use member::{Acceptance, HELD_MAX, MemberKeys, ROTATION_SECS, Refusal};
-pub use messages::{KeyAccepted, KeyMessage, MessageError, NONCE_LEN};
+pub use messages::{KeyAccepted, KeyMessage, MessageError};
 pub use sender::{
-    GROUPS_MAX, KeysError, MEMBERS_MAX, Outgoing, RESEND_MS, RESENDS_MAX, ROTATION_MS, SenderKeys,
+    FIRST_SPREAD_MS, GROUPS_MAX, KeysError, MEMBERS_MAX, Outgoing, RESEND_JITTER_MS, RESEND_MS,
+    RESENDS_MAX, ROTATION_MS, ROTATION_SPREAD_MS, SenderKeys,
 };
 
 /// A key's id: random, so members can tell a sender's keys apart.

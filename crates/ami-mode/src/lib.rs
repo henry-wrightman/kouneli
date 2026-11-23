@@ -18,9 +18,10 @@ pub use header::{
     HEADER_LEN, Header, HeaderError, KEY_ACCEPTED, KEY_MESSAGE, MESSAGE_VERSION, MessageKind,
 };
 pub use keys::{
-    Acceptance, GROUPS_MAX, GroupKey, HELD_MAX, KEY_ID_LEN, KeyAccepted, KeyMessage, KeysError,
-    MEMBERS_MAX, MemberKeys, MessageError, NONCE_LEN, Outgoing, RESEND_MS, RESENDS_MAX,
-    ROTATION_MS, ROTATION_SECS, Refusal, SenderKeys,
+    Acceptance, Exchange, FIRST_SPREAD_MS, GROUPS_MAX, GroupKey, HELD_MAX, KEY_ID_LEN, KeyAccepted,
+    KeyMessage, KeysError, MEMBERS_MAX, MemberKeys, MessageError, Outgoing, RESEND_JITTER_MS,
+    RESEND_MS, RESENDS_MAX, ROTATION_MS, ROTATION_SECS, ROTATION_SPREAD_MS, Refusal, SenderKeys,
+    Taken, ToPeer,
 };
 pub use peers::{PEERS_MAX, Peers};
 
