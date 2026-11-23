@@ -33,6 +33,12 @@ pub enum AirTimingError {
     Backoff,
     /// The hourly allowance is zero or more than an hour.
     Allowance,
+    /// A quarter of the hourly allowance, all group proofs may spend, can't
+    /// pay for one proof: no member could ever prove a group packet here.
+    Budget,
+    /// The guard makes the slot longer than four times a proof and the
+    /// turnaround, so this node would refuse its own slot as a member.
+    Guard,
 }
 
 impl fmt::Display for AirTimingError {
@@ -42,6 +48,8 @@ impl fmt::Display for AirTimingError {
             Self::Slot => "a reply slot would be longer than 65,535 ms",
             Self::Backoff => "the access rule's backoff is above a minute",
             Self::Allowance => "the hourly airtime allowance is zero or above an hour",
+            Self::Budget => "a quarter of the hourly allowance can't pay for one group proof",
+            Self::Guard => "the slot's guard is too long for a proof this short",
         })
     }
 }
@@ -87,13 +95,23 @@ impl AirTiming {
             .and_then(|own| own.checked_add(SLOT_GUARD))
             .ok_or(AirTimingError::Slot)?;
         let slot_ms = u16::try_from(ceil_ms(slot)).map_err(|_| AirTimingError::Slot)?;
-        Ok(Self {
+        let timing = Self {
             proof_airtime,
             turnaround,
             max_backoff,
             hourly_allowance,
             slot_ms,
-        })
+        };
+        if !timing.plausible_slot(slot_ms) {
+            return Err(AirTimingError::Guard);
+        }
+        if timing
+            .proof_budget()
+            .is_some_and(|budget| budget < proof_airtime)
+        {
+            return Err(AirTimingError::Budget);
+        }
+        Ok(timing)
     }
 
     /// How long a group proof takes on the air.

@@ -201,6 +201,7 @@ fn a_radio_on_a_channel_gives_its_node_the_channels_timing() {
         net.add_node(InboundConfig::default()).unwrap(),
     );
     let mut limited = AirRadioConfig::rnode(32, 32);
+    limited.turnaround = Duration::from_millis(30);
     limited.duty_cycle = Some(DutyCycleLimit {
         window: Duration::from_secs(3_600),
         max_share: Ppm::new(10_000).unwrap(),
@@ -219,5 +220,7 @@ fn a_radio_on_a_channel_gives_its_node_the_channels_timing() {
     assert_eq!(a.turnaround(), Duration::from_millis(50));
     assert_eq!(a.max_backoff(), Duration::from_millis(25 * 32));
     assert_eq!(a.hourly_allowance(), None);
-    assert_eq!(timing(&b).hourly_allowance(), Some(Duration::from_secs(36)));
+    let b = timing(&b);
+    assert_eq!(b.hourly_allowance(), Some(Duration::from_secs(36)));
+    assert_eq!(b.turnaround(), Duration::from_millis(30), "the radio's own");
 }

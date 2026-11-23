@@ -1504,10 +1504,15 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
      - **What a timing holds:** a group proof's airtime (84 bytes on the wire), the radio's turnaround, its access rule's longest backoff, and the airtime it may spend in an hour.
      - **Why the driver gives it:** `ami-node` may not depend on `ami-iface` (§3), so the engine can't work it out.
      - **Where it comes from:**
-       - `ami-runner` works it out from an RNode's settings and region: `DEVICE_DELAY_ALLOWANCE` (50 ms) and `LISTEN_BACKOFF_MAX` (1.6 s, *provisional* until item 16);
+       - `ami-runner` works it out from an RNode's settings and region. The turnaround is `start_delay`: the serial write (about 15 ms for a proof) and `DEVICE_DELAY_ALLOWANCE` (50 ms). The backoff is `LISTEN_BACKOFF_MAX` (1.6 s, *provisional* until item 16);
        - the simulator works it out from its channel.
      - **Which interfaces carry group packets:** only those with a timing that also allow encryption, so never UDP broadcast or an amateur band (decision 4). The timing is kept until the interface closes.
      - **What it sets:** a sender's reply slot is the proof's airtime, the turnaround and a 20 ms guard. A member's plausible slots run from its own proof and turnaround to four times that. Group proofs may spend a quarter of the hourly allowance.
+     - **What it refuses:**
+       - a timing whose quarter allowance can't pay for one proof. At 868.1 MHz the region allows 0.1%, and from SF10 up a proof outweighs 0.9 s, so such an interface carries no group packets and its members get copies;
+       - a timing whose own slot it would find implausible.
+
+       A refused timing leaves the interface without one, and nothing reports it yet.
   2. **A group send reaches the engine** through a new `Backend::send_group`, which returns each member's result. It returns nothing where a backend doesn't take group sends, and then `ami-core` sends a copy to each member as now. §12 doesn't change.
   3. **Ami mode turns on outside tests** through a `NodeOptions` setting, `amid --ami-mode` and `AmiOptions.amiMode`, off by default.
      - It is offered only by a node that stores its emission times, so key counters increase across restarts.

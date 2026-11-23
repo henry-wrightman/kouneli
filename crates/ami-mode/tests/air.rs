@@ -50,13 +50,24 @@ fn out_of_range_timings_are_refused() {
         refused(ms(1), ms(0), backoff, None),
         AirTimingError::Backoff
     );
-    assert!(AirTiming::new(ms(1), ms(0), BACKOFF_MAX, None).is_ok());
+    assert!(AirTiming::new(ms(100), ms(0), BACKOFF_MAX, None).is_ok());
     let hour = Duration::from_secs(3_600);
     for allowance in [ms(0), hour + ms(1)] {
-        let error = refused(ms(1), ms(0), ms(0), Some(allowance));
+        let error = refused(ms(100), ms(0), ms(0), Some(allowance));
         assert_eq!(error, AirTimingError::Allowance);
     }
-    assert!(AirTiming::new(ms(1), ms(0), ms(0), Some(hour)).is_ok());
+    assert!(AirTiming::new(ms(100), ms(0), ms(0), Some(hour)).is_ok());
+    // A quarter of the allowance must pay for one proof: 0.1% of an hour,
+    // 3.6 s, can't for a 1 s proof.
+    let tenth_percent = Some(ms(3_600));
+    let budget = refused(ms(1_000), ms(50), ms(0), tenth_percent);
+    assert_eq!(budget, AirTimingError::Budget);
+    assert!(AirTiming::new(ms(900), ms(50), ms(0), tenth_percent).is_ok());
+    // The 20 ms guard can't be more than three times a proof and turnaround,
+    // or a node would refuse its own slot.
+    assert_eq!(refused(ms(6), ms(0), ms(0), None), AirTimingError::Guard);
+    let shortest = AirTiming::new(ms(7), ms(0), ms(0), None).unwrap();
+    assert!(shortest.plausible_slot(shortest.slot_ms()));
     // The slot must fit the 2-byte slot length.
     let largest = ms(65_535 - 20);
     assert_eq!(
@@ -65,13 +76,29 @@ fn out_of_range_timings_are_refused() {
             .slot_ms(),
         u16::MAX
     );
-    let over = refused(largest, ms(1), ms(0), None);
-    assert_eq!(over, AirTimingError::Slot);
+    assert_eq!(refused(largest, ms(1), ms(0), None), AirTimingError::Slot);
     assert_eq!(
         refused(Duration::MAX, ms(1), ms(0), None),
         AirTimingError::Slot
     );
-    assert!(!format!("{over}").is_empty());
+}
+
+#[test]
+fn each_refusal_says_what_it_is() {
+    let over = AirTiming::new(ms(65_535 - 20), ms(1), ms(0), None).unwrap_err();
+    let errors = [
+        AirTimingError::Proof,
+        AirTimingError::Slot,
+        AirTimingError::Backoff,
+        AirTimingError::Allowance,
+        AirTimingError::Budget,
+        AirTimingError::Guard,
+    ];
+    let texts: std::collections::BTreeSet<String> =
+        errors.iter().map(ToString::to_string).collect();
+    assert_eq!(texts.len(), errors.len(), "each says what it is");
+    assert!(texts.iter().all(|text| !text.is_empty()));
+    assert!(format!("{over}").contains("65,535"));
 }
 
 #[test]

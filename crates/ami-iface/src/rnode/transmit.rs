@@ -217,6 +217,14 @@ pub fn packet_airtime(lora: &LoraParams, len: usize) -> Result<Duration, Refusal
     }
 }
 
+/// The longest an RNode takes to start transmitting a packet of `len` bytes
+/// once it is handed over: the serial write and the device's delay. A
+/// group packet's reply slot allows for it (D90).
+#[must_use]
+pub fn start_delay(len: usize) -> Duration {
+    serial_time(len).saturating_add(DEVICE_DELAY_ALLOWANCE)
+}
+
 /// The longest it takes to write a packet of `len` bytes to the device: KISS
 /// framing at most doubles each byte and adds three, at ten bits a byte.
 fn serial_time(len: usize) -> Duration {
