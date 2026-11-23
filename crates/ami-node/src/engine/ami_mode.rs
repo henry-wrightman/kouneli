@@ -13,7 +13,8 @@
 use std::collections::BTreeMap;
 
 use ami_mode::{
-    AirTiming, Capabilities, Exchange, FIELD_LEN, NODE_ANNOUNCE_INTERVAL, Peers, field, read_field,
+    AirTiming, Capabilities, Exchange, FIELD_LEN, NODE_ANNOUNCE_INTERVAL, Peers, ProofBudget,
+    field, read_field,
 };
 use ami_route::Millis;
 use ami_types::{Aspect, Destination, IdentityHash, InterfaceId};
@@ -53,6 +54,11 @@ pub(super) struct AmiMode {
     /// The timing of each open interface its driver gave one: those that
     /// may carry group packets (D90).
     pub(super) airs: BTreeMap<InterfaceId, AirTiming>,
+    /// Each LoRa interface's airtime left for group proofs, kept whether
+    /// Ami mode is on or not, so turning it off and on refills nothing.
+    pub(super) proof_budgets: BTreeMap<InterfaceId, ProofBudget>,
+    /// Group proofs waiting for their slots.
+    pub(super) slot_proofs: Vec<super::group_member::SlotProof>,
 }
 
 impl AmiMode {
@@ -71,6 +77,8 @@ impl AmiMode {
             dropped: 0,
             exchange: Exchange::new(*identity),
             airs: BTreeMap::new(),
+            proof_budgets: BTreeMap::new(),
+            slot_proofs: Vec::new(),
         }
     }
 }
@@ -132,6 +140,7 @@ impl Engine {
         self.ami_mode.dropped = old.dropped;
         self.ami_mode.exchange = old.exchange;
         self.ami_mode.airs = old.airs;
+        self.ami_mode.proof_budgets = old.proof_budgets;
         self.destinations.remove(&destination);
         // Peers learn the field is gone from the next announces, made now.
         let interfaces: Vec<InterfaceId> = self.interfaces.iter().copied().collect();
@@ -226,6 +235,7 @@ impl Engine {
         let Some((_, name)) = self.ami_mode.node.filter(|_| self.ami_mode.on) else {
             return;
         };
+        self.release_group_proofs(now);
         self.send_keys(now);
         let first = self.ami_mode.announce_pending && !self.interfaces.is_empty();
         if !first && now < self.ami_mode.next_node_announce {
@@ -251,7 +261,11 @@ impl Engine {
             .then(|| self.ami_mode.exchange.next_wake())
             .flatten()
             .unwrap_or(u64::MAX);
-        self.ami_mode.next_node_announce.0.min(keys)
+        self.ami_mode
+            .next_node_announce
+            .0
+            .min(keys)
+            .min(self.group_proofs_wake())
     }
 
     /// Whether `destination` is `ami.node`, which only Ami mode takes

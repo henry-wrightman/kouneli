@@ -15,6 +15,7 @@ use ami_types::{Destination, GroupId, IdentityHash, Priority};
 use ami_wire::{IdentityKeys, NameHash};
 
 use super::{Acceptance, GROUPS_MAX, KeyAccepted, KeyMessage, MEMBERS_MAX, MemberKeys, SenderKeys};
+use crate::group::GroupContents;
 use crate::header::{Header, KEY_ACCEPTED, KEY_MESSAGE};
 
 /// A message for a peer's `ami.node`.
@@ -253,6 +254,18 @@ impl Exchange {
     #[must_use]
     pub fn expected(&self, group: &GroupId, now: u64) -> Vec<Destination> {
         self.sender.expected(group, now)
+    }
+
+    /// The members of `group`, as the application defined it.
+    #[must_use]
+    pub fn members(&self, group: &GroupId) -> Option<&[Destination]> {
+        self.defined.get(group).map(Vec::as_slice)
+    }
+
+    /// Opens a group packet's token for `group`, as [`MemberKeys::open`]
+    /// does: the sender and the contents, or `None`.
+    pub fn open(&mut self, group: &GroupId, token: &[u8]) -> Option<(IdentityHash, GroupContents)> {
+        self.member.open(group, token)
     }
 
     /// Keys held for `group`, from every other member.

@@ -35,6 +35,10 @@ impl Engine {
             PacketType::Data if packet.flags.destination_type == DestinationType::Plain => {
                 self.take_path_request(&packet, interface, now);
             }
+            // Group packets are taken or dropped here, never forwarded.
+            PacketType::Data if packet.flags.destination_type == DestinationType::Group => {
+                self.take_group_packet(&packet, interface, now);
+            }
             PacketType::Data if self.destinations.contains_key(&packet.destination) => {
                 self.take_data(&packet, interface, now);
             }
