@@ -1496,6 +1496,27 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **What it doesn't do:** change how budgets are counted (D84's note stands).
 - **Revisit when:** part 2 lands, if either crate is within 500 lines of its budget again, or a crate's source alone nears it.
 
+### D90. How stage 2's part 2 fits the node (ADR 0016 part 2)
+
+- **Why:** part 2 sends group packets on LoRa, collects proofs in slots and sends fallback copies. Four questions came before its code. The human chose the recommendations below on 2026-11-23, with the part 2 plan.
+- **Choices:**
+  1. **The engine learns a LoRa interface's timing from its driver,** in `Engine::set_air_timing(interface, AirTiming)`.
+     - **What a timing holds:** a group proof's airtime (84 bytes on the wire), the radio's turnaround, its access rule's longest backoff, and the airtime it may spend in an hour.
+     - **Why the driver gives it:** `ami-node` may not depend on `ami-iface` (§3), so the engine can't work it out.
+     - **Where it comes from:**
+       - `ami-runner` works it out from an RNode's settings and region: `DEVICE_DELAY_ALLOWANCE` (50 ms) and `LISTEN_BACKOFF_MAX` (1.6 s, *provisional* until item 16);
+       - the simulator works it out from its channel.
+     - **Which interfaces carry group packets:** only those with a timing that also allow encryption, so never UDP broadcast or an amateur band (decision 4). The timing is kept until the interface closes.
+     - **What it sets:** a sender's reply slot is the proof's airtime, the turnaround and a 20 ms guard. A member's plausible slots run from its own proof and turnaround to four times that. Group proofs may spend a quarter of the hourly allowance.
+  2. **A group send reaches the engine** through a new `Backend::send_group`, which returns each member's result. It returns nothing where a backend doesn't take group sends, and then `ami-core` sends a copy to each member as now. §12 doesn't change.
+  3. **Ami mode turns on outside tests** through a `NodeOptions` setting, `amid --ami-mode` and `AmiOptions.amiMode`, off by default.
+     - It is offered only by a node that stores its emission times, so key counters increase across restarts.
+     - It comes after interop tests show that the reference takes an announce opening with the capability field, and ignores group packets and `ami.node` messages.
+     - Kizuna then opts in.
+  4. **`ami-sim`'s budget is raised** before the committee tests that part 2 needs. The human runs that patch, as with D84 and D89.
+- **Built in:** part 2's PRs 1 (this) to 7, in the plan the human approved.
+- **Revisit when:** item 16 measures RNode's turnaround and backoff, or shows reply jitter beyond the slot guard (ADR 0016's spread replies).
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

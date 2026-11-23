@@ -136,6 +136,19 @@ fn radio_1_a_frame_longer_than_a_dwell_limit_is_never_sent() {
 }
 
 #[test]
+fn an_airtime_limit_gives_its_share_of_an_hour() {
+    let limit = |max_share_ppm| AirtimeLimit {
+        window: HOUR,
+        max_share_ppm,
+    };
+    assert_eq!(limit(10_000).per_hour(), Duration::from_secs(36));
+    assert_eq!(limit(1_000).per_hour(), Duration::from_millis(3_600));
+    assert_eq!(limit(0).per_hour(), Duration::ZERO);
+    assert_eq!(limit(1_000_000).per_hour(), HOUR);
+    assert_eq!(limit(u32::MAX).per_hour(), HOUR, "at most the hour");
+}
+
+#[test]
 fn radio_1_no_hour_holds_more_than_one_percent() {
     let one_percent = AirtimeLimit {
         window: HOUR,

@@ -30,6 +30,14 @@ const PATH_REQUEST_ROOM: usize = OUTBOUND_QUEUE_PER_CLASS / 4;
 const PASSED_ON_ROOM: usize = PATH_REQUEST_ROOM / 2;
 
 impl Engine {
+    /// Forgets what `interface` kept: the announces last sent there, the
+    /// path requests waiting on it, and its air timing.
+    pub(super) fn forget_announced_waits_and_air(&mut self, interface: InterfaceId) {
+        self.announced.retain(|(_, on), _| *on != interface);
+        self.path_waits.forget(interface);
+        self.ami_mode.airs.remove(&interface);
+    }
+
     /// Asks every open interface with room for a path to `to`, unless it
     /// was asked for within the interval, too many requests are pending, or
     /// it is one of the node's own destinations. A transport node names

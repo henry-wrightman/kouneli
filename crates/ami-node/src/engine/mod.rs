@@ -188,8 +188,7 @@ impl Engine {
         self.links.close_interface(interface);
         self.relay_links.close_interface(interface);
         self.reverses.close_interface(interface);
-        self.announced.retain(|(_, on), _| *on != interface);
-        self.path_waits.forget(interface);
+        self.forget_announced_waits_and_air(interface);
     }
 
     /// Whether a first send to a neighbour opens a link to it (D31). On by

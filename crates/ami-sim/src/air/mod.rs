@@ -374,6 +374,12 @@ impl Air {
         self.config.lora
     }
 
+    /// The access rule every radio on the channel follows.
+    #[must_use]
+    pub const fn access(&self) -> Access {
+        self.config.access
+    }
+
     /// The latest time a call used.
     #[must_use]
     pub const fn now(&self) -> SimInstant {

@@ -10,8 +10,10 @@
 //!   group delivery's stage 2 key messages (`group_keys`), or dropped and
 //!   counted.
 
+use std::collections::BTreeMap;
+
 use ami_mode::{
-    Capabilities, Exchange, FIELD_LEN, NODE_ANNOUNCE_INTERVAL, Peers, field, read_field,
+    AirTiming, Capabilities, Exchange, FIELD_LEN, NODE_ANNOUNCE_INTERVAL, Peers, field, read_field,
 };
 use ami_route::Millis;
 use ami_types::{Aspect, Destination, IdentityHash, InterfaceId};
@@ -48,6 +50,9 @@ pub(super) struct AmiMode {
     /// The application's groups, kept whether Ami mode is on or not, and
     /// their keys, kept only while it is.
     pub(super) exchange: Exchange,
+    /// The timing of each open interface its driver gave one: those that
+    /// may carry group packets (D90).
+    pub(super) airs: BTreeMap<InterfaceId, AirTiming>,
 }
 
 impl AmiMode {
@@ -65,6 +70,7 @@ impl AmiMode {
             answer: None,
             dropped: 0,
             exchange: Exchange::new(*identity),
+            airs: BTreeMap::new(),
         }
     }
 }
@@ -125,6 +131,7 @@ impl Engine {
         old.exchange.forget_keys();
         self.ami_mode.dropped = old.dropped;
         self.ami_mode.exchange = old.exchange;
+        self.ami_mode.airs = old.airs;
         self.destinations.remove(&destination);
         // Peers learn the field is gone from the next announces, made now.
         let interfaces: Vec<InterfaceId> = self.interfaces.iter().copied().collect();
@@ -145,6 +152,24 @@ impl Engine {
     /// Whether the node has destinations announced on the 10-minute timer.
     pub(super) fn has_timed_names(&self) -> bool {
         self.destinations.len() > usize::from(self.ami_mode.on)
+    }
+
+    /// Gives open `interface` its LoRa timing, from its driver, which makes
+    /// it one a group packet may go on if it also allows encryption (ADR
+    /// 0016 decision 4, D90). Kept until the interface closes. Returns
+    /// false, keeping nothing, for an interface that isn't open.
+    pub fn set_air_timing(&mut self, interface: InterfaceId, timing: AirTiming) -> bool {
+        let open = self.interfaces.contains(&interface);
+        if open {
+            self.ami_mode.airs.insert(interface, timing);
+        }
+        open
+    }
+
+    /// `interface`'s LoRa timing, if its driver gave one.
+    #[must_use]
+    pub fn air_timing(&self, interface: InterfaceId) -> Option<AirTiming> {
+        self.ami_mode.airs.get(&interface).copied()
     }
 
     /// What this node offers in Ami mode.

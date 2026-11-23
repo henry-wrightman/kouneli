@@ -137,6 +137,41 @@ fn an_ism_rnode_carries_encryption() {
 }
 
 #[test]
+fn an_rnodes_air_timing_reaches_the_node_from_its_settings_and_region() {
+    run(async {
+        let node = node();
+        node.open_rnode(rnode(Region::Eu868, 868_100_000), || Ok(Device::new(false)));
+        soon(Duration::from_secs(5), || node.interfaces() == 1).await;
+        let timing = node.inspect(|engine| engine.air_timing(InterfaceId::new(1)));
+        let timing = timing.unwrap();
+        // 84 bytes at SF7 and 125 kHz, RNode's delay and backoff, and 0.1%
+        // of an hour at 868.1 MHz.
+        assert!(timing.proof_airtime() > Duration::from_millis(100));
+        assert!(timing.proof_airtime() < Duration::from_millis(250));
+        assert_eq!(timing.turnaround(), Duration::from_millis(50));
+        assert_eq!(timing.max_backoff(), Duration::from_millis(1_600));
+        assert_eq!(
+            timing.hourly_allowance(),
+            Some(Duration::from_millis(3_600))
+        );
+        // An amateur channel gets its timing too: the engine sends group
+        // packets only where encryption is allowed.
+        let other = node_amateur_timing().await;
+        assert!(other.is_some());
+    });
+}
+
+/// The timing a node gives an amateur RNode's interface.
+async fn node_amateur_timing() -> Option<ami_node::AirTiming> {
+    let node = node();
+    node.open_rnode(rnode(Region::Amateur, 433_775_000), || {
+        Ok(Device::new(false))
+    });
+    soon(Duration::from_secs(5), || node.interfaces() == 1).await;
+    node.inspect(|engine| engine.air_timing(InterfaceId::new(1)))
+}
+
+#[test]
 fn an_rnode_is_opened_again_after_it_hangs_up() {
     run(async {
         let node = node();

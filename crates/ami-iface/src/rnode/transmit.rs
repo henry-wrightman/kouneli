@@ -34,6 +34,12 @@ pub const PREAMBLE_ALLOWANCE: u16 = 20;
 /// it, such as to check the channel is clear. *Hardware*, so *provisional*.
 pub const DEVICE_DELAY_ALLOWANCE: Duration = Duration::from_millis(50);
 
+/// The longest an RNode waits, listening first, once the channel clears
+/// before it transmits: the access rule's backoff that a group packet's
+/// deadline allows for (ADR 0016 decision 5, *provisional* until real
+/// radios are measured, Phase 3 item 16).
+pub const LISTEN_BACKOFF_MAX: Duration = Duration::from_millis(1_600);
+
 /// The furthest ahead of now a frame may be booked (*provisional*), so the
 /// driver never holds more than this much waiting.
 pub const MAX_BACKLOG: Duration = Duration::from_secs(30);

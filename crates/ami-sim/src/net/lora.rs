@@ -3,12 +3,17 @@
 //! its frames go out on that radio, and every frame the radio hears comes in
 //! on that interface.
 
+use core::time::Duration;
 use std::collections::BTreeMap;
+
+use ami_iface::radio::{AirtimeLimit, LoraParams};
+use ami_iface::rnode::packet_airtime;
+use ami_node::{AirTiming, GROUP_PROOF_LEN};
 
 use ami_types::InterfaceId;
 
 use super::{ConnectError, SimNet, SimNode};
-use crate::{Air, AirConfig, AirError, AirRadioConfig, AirStats, MAX_RADIOS, Ppm, RadioId};
+use crate::{Access, Air, AirConfig, AirError, AirRadioConfig, AirStats, MAX_RADIOS, Ppm, RadioId};
 
 /// Most shared channels in one [`SimNet`].
 pub const MAX_AIRS: usize = 16;
@@ -41,6 +46,22 @@ pub(super) struct Shared {
 impl Shared {
     fn radio_of(&self, node: usize) -> Option<RadioId> {
         self.tuned.iter().find(|t| t.node == node).map(|t| t.radio)
+    }
+
+    /// Gives `node`'s new radio `id` the ranges set for it before it joined.
+    fn set_ranges(&mut self, node: usize, id: RadioId) {
+        for (&(a, b), loss) in &self.ranges {
+            let other = if a == node {
+                b
+            } else if b == node {
+                a
+            } else {
+                continue;
+            };
+            if let Some(there) = self.radio_of(other) {
+                self.air.set_range(id, there, *loss);
+            }
+        }
     }
 }
 
@@ -95,6 +116,13 @@ impl SimNet {
             .map_or(0, |s| s.air.lora().nominal_bit_rate_bps());
         let interface = self.open(node, bitrate, true)?;
         let shared = self.airs.get_mut(air.0).ok_or(ConnectError::Nodes)?;
+        if let Some(timing) = air_timing(&shared.air.lora(), shared.air.access(), &radio) {
+            let _ = node
+                .network
+                .backend()
+                .engine()
+                .set_air_timing(interface, timing);
+        }
         let id = match shared.air.add_radio(radio) {
             Ok(id) => id,
             Err(error) => {
@@ -105,18 +133,7 @@ impl SimNet {
                 });
             }
         };
-        for (&(a, b), loss) in &shared.ranges {
-            let other = if a == node.index {
-                b
-            } else if b == node.index {
-                a
-            } else {
-                continue;
-            };
-            if let Some(there) = shared.radio_of(other) {
-                shared.air.set_range(id, there, *loss);
-            }
-        }
+        shared.set_ranges(node.index, id);
         let tuned = Tuned {
             node: node.index,
             interface,
@@ -163,4 +180,27 @@ impl SimNet {
         let shared = self.airs.get(air.0)?;
         shared.air.stats(shared.radio_of(node.index)?)
     }
+}
+
+/// The engine's timing for a radio on a channel (D90), worked out as the
+/// runner works out an RNode's: a group proof's airtime, the radio's
+/// turnaround, the access rule's longest backoff, and the duty cycle's share
+/// of an hour.
+fn air_timing(lora: &LoraParams, access: Access, radio: &AirRadioConfig) -> Option<AirTiming> {
+    let proof = packet_airtime(lora, GROUP_PROOF_LEN).ok()?;
+    let backoff = match access {
+        Access::Aloha => Duration::ZERO,
+        Access::ListenFirst {
+            slot,
+            max_backoff_slots,
+        } => slot.checked_mul(max_backoff_slots)?,
+    };
+    let allowance = radio.duty_cycle.map(|limit| {
+        let limit = AirtimeLimit {
+            window: limit.window,
+            max_share_ppm: limit.max_share.get(),
+        };
+        limit.per_hour()
+    });
+    AirTiming::new(proof, radio.turnaround, backoff, allowance).ok()
 }
