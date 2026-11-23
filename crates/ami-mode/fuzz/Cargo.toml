@@ -35,3 +35,10 @@ path = "fuzz_targets/header.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "key_messages"
+path = "fuzz_targets/key_messages.rs"
+test = false
+doc = false
+bench = false

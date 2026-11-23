@@ -8,6 +8,12 @@ pub const HEADER_LEN: usize = 2;
 /// The message encoding's version.
 pub const MESSAGE_VERSION: u8 = 1;
 
+/// A sender's key for a group, given to one member (ADR 0016).
+pub const KEY_MESSAGE: MessageKind = MessageKind(1);
+
+/// A member's acceptance of a sender's key (ADR 0016).
+pub const KEY_ACCEPTED: MessageKind = MessageKind(2);
+
 /// A message's type byte.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct MessageKind(u8);
@@ -25,11 +31,11 @@ impl MessageKind {
         self.0
     }
 
-    /// Whether version 1 defines this type. None are defined yet: group
-    /// delivery's stage 2 adds the key messages (ADR 0016).
+    /// Whether version 1 defines this type: the key message and the
+    /// key-accepted message (ADR 0016).
     #[must_use]
     pub const fn is_known(self) -> bool {
-        false
+        matches!(self.0, 1 | 2)
     }
 }
 
