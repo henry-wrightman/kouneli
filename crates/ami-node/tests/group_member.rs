@@ -194,9 +194,13 @@ fn a_proof_waits_for_an_interface_with_room_and_goes_with_its_slot() {
         later(u64::from(SLOT) * u64::from(own_rank)),
         later(u64::from(SLOT) * u64::from(own_rank + 1)),
     );
+    let before = s.b.next_wake();
     s.b.receive(LINK, &s.packet(1, &all, SLOT), NOW);
+    assert_eq!(s.b.next_wake(), before.min(start), "woken for the slot");
     assert!(s.b.next_frame_where(start, |_| false).is_none());
     assert_eq!(s.b.group_proofs_waiting(), 1, "still waiting for room");
+    // Due and waiting for room, it's left to the driver, as a relay is.
+    assert_eq!(s.b.next_wake(), before);
     assert!(s.b.next_frame(end).is_none(), "gone as its slot ends");
     assert_eq!(s.b.group_proofs_waiting(), 0);
 }
