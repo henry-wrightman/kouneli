@@ -23,9 +23,10 @@
 
 use std::collections::BTreeMap;
 
+use ami_delivery::QUEUE_WAIT_MAX;
 use ami_mode::{
-    Capabilities, GROUP_PROOF_PAYLOAD_LEN, GroupContents, PROOFS_MAX, ProofWait, deadline,
-    expected_map, member_index,
+    AirTiming, Capabilities, GROUP_PROOF_PAYLOAD_LEN, GroupContents, PROOFS_MAX, ProofWait,
+    deadline, expected_map, member_index,
 };
 use ami_route::Millis;
 use ami_types::limits::MTU;
@@ -37,6 +38,7 @@ use ami_wire::{
 };
 
 use super::Engine;
+use crate::budget::Flow;
 
 /// A group send's result for each member, as `ami-core` lists them.
 pub(super) type GroupResults = Vec<(Destination, Result<SendReceipt, SendError>)>;
@@ -49,11 +51,16 @@ pub(super) struct GroupWait {
     payload: Vec<u8>,
     /// The packet's bytes, to know it as it leaves.
     bytes: Vec<u8>,
-    slot_ms: u16,
+    /// The interface's timing as the packet was queued, which its slots and
+    /// deadline keep.
+    air: AirTiming,
+    /// When it was queued: one that hasn't left within the queue wait ends.
+    queued_at: u64,
     expected: u64,
     proofs: ProofWait,
-    /// Each expected member's receipt, until it is settled.
-    resolvers: BTreeMap<Destination, ReceiptResolver>,
+    /// Each expected member's receipt, until it is settled, and the identity
+    /// it proved, which a copy is sealed for.
+    resolvers: BTreeMap<Destination, (ReceiptResolver, IdentityPublic)>,
     /// When it stops waiting, once the packet has left.
     pub(super) deadline: Option<u64>,
 }
@@ -62,8 +69,10 @@ impl Engine {
     /// Sends `payload` in `class` to `group`'s `members`, as
     /// [`Backend::send_group`](ami_core::Backend::send_group) does: one
     /// group packet to the members expected on a LoRa interface, and a copy
-    /// to every other. `None` when the node doesn't offer *groups* or no
-    /// interface has two expected members.
+    /// to every other, sent first so it goes at once rather than after the
+    /// packet's deadline. If the packet can't be queued, the expected
+    /// members get copies too. `None` when the node doesn't offer *groups*
+    /// or no interface has two expected members.
     pub fn send_group(
         &mut self,
         group: &GroupId,
@@ -76,15 +85,26 @@ impl Engine {
             return None;
         }
         let (interface, expected) = self.group_plan(group, members, now)?;
-        let receipts = self.queue_group_packet(group, interface, &expected, class, payload, now)?;
-        let mut results = Vec::with_capacity(members.len());
-        for member in members {
-            let result = match receipts.get(member) {
-                Some(receipt) => Ok(receipt.clone()),
-                None => self.send(member, class, payload, now),
-            };
-            results.push((*member, result));
+        let covered = |member: &Destination| expected.iter().any(|(d, _)| d == member);
+        let mut copies: BTreeMap<Destination, Result<SendReceipt, SendError>> = BTreeMap::new();
+        for member in members.iter().filter(|m| !covered(m)) {
+            copies.insert(*member, self.send(member, class, payload, now));
         }
+        let packet = self.queue_group_packet(group, interface, &expected, class, payload, now);
+        let results = members
+            .iter()
+            .map(|member| {
+                let result = match (
+                    packet.as_ref().and_then(|r| r.get(member)),
+                    copies.remove(member),
+                ) {
+                    (Some(receipt), _) => Ok(receipt.clone()),
+                    (None, Some(copy)) => copy,
+                    (None, None) => self.send(member, class, payload, now),
+                };
+                (*member, result)
+            })
+            .collect();
         Some(results)
     }
 
@@ -190,7 +210,8 @@ impl Engine {
             class,
             payload: payload.to_vec(),
             bytes,
-            slot_ms: air.slot_ms(),
+            air,
+            queued_at: now.0,
             expected: map,
             proofs,
             resolvers,
@@ -206,13 +227,13 @@ fn tracked(
     expected: &[(Destination, IdentityPublic)],
 ) -> (
     BTreeMap<Destination, SendReceipt>,
-    BTreeMap<Destination, ReceiptResolver>,
+    BTreeMap<Destination, (ReceiptResolver, IdentityPublic)>,
 ) {
     expected
         .iter()
-        .map(|(member, _)| {
+        .map(|(member, identity)| {
             let (receipt, resolver) = SendReceipt::tracked();
-            ((*member, receipt), (*member, resolver))
+            ((*member, receipt), (*member, (resolver, *identity)))
         })
         .unzip()
 }
@@ -239,13 +260,14 @@ fn group_packet(group: &GroupId, token: &[u8]) -> Option<Vec<u8>> {
 impl GroupWait {
     /// Marks the packet as having left at `now`, if `frame` is it, and
     /// starts the deadline: an upper bound on its airtime, then the slots.
-    pub(super) fn left(&mut self, frame: &[u8], now: Millis, air: &ami_mode::AirTiming) {
+    pub(super) fn left(&mut self, frame: &[u8], now: Millis) {
         if self.deadline.is_some() || frame != self.bytes.as_slice() {
             return;
         }
+        let air = &self.air;
         let bound = u64::try_from(air.packet_airtime_bound().as_millis()).unwrap_or(u64::MAX);
         let end = now.0.saturating_add(bound);
-        let at = deadline(end, self.slot_ms, self.expected, air.max_backoff());
+        let at = deadline(end, air.slot_ms(), self.expected, air.max_backoff());
         self.deadline = Some(at);
         self.proofs.set_deadline(at);
     }
@@ -266,11 +288,8 @@ impl Engine {
     /// Notes `frame` leaving `interface` at `now`: if it is the group packet
     /// waiting there, its deadline starts.
     pub(super) fn group_frame_left(&mut self, interface: InterfaceId, frame: &[u8], now: Millis) {
-        let Some(air) = self.ami_mode.airs.get(&interface).copied() else {
-            return;
-        };
         if let Some(wait) = self.ami_mode.group_waits.get_mut(&interface) {
-            wait.left(frame, now, &air);
+            wait.left(frame, now);
         }
     }
 
@@ -290,18 +309,19 @@ impl Engine {
         let Some(wait) = self.ami_mode.group_waits.get(&interface) else {
             return false;
         };
-        let to = wait.proofs.hash().first_chunk::<16>();
-        if wait.deadline.is_none() || to != Some(packet.destination.as_bytes()) {
+        // A proof can't come before the packet it proves has left, so the
+        // wait's own deadline, unset until then, is all the timing needed.
+        if wait.proofs.hash().first_chunk::<16>() != Some(packet.destination.as_bytes()) {
             return false;
         }
-        if !self.router.admit_proof_verification(interface, now) {
-            return true;
-        }
-        let Some(wait) = self.ami_mode.group_waits.get_mut(&interface) else {
-            return true;
-        };
-        if let Some(member) = wait.proofs.take(now.0, packet.payload)
-            && let Some(resolver) = wait.resolvers.remove(&member)
+        // The arrival interface's budget first, so one interface's junk
+        // can't spend the node's proofs budget for the others.
+        let admitted = self.budget.allow(interface, Flow::Anonymous, now)
+            && self.router.admit_proof_verification(interface, now);
+        let wait = self.ami_mode.group_waits.get_mut(&interface);
+        if let Some(wait) = wait.filter(|_| admitted)
+            && let Some(member) = wait.proofs.take(now.0, packet.payload)
+            && let Some((resolver, _)) = wait.resolvers.remove(&member)
         {
             resolver.delivered();
         }
@@ -310,64 +330,62 @@ impl Engine {
 
     /// Settles each group packet whose deadline has passed by `now`: each
     /// expected member not proven is marked missed, and gets a copy that
-    /// settles its receipt.
+    /// settles its receipt. One that hasn't left within the queue wait
+    /// ends as well, and its members get copies, but aren't marked missed.
     pub(super) fn settle_group_waits(&mut self, now: Millis) {
+        let stuck_at = |wait: &GroupWait| wait.queued_at.saturating_add(QUEUE_WAIT_MAX.0);
         let due: Vec<InterfaceId> = self
             .ami_mode
             .group_waits
             .iter()
-            .filter(|(_, wait)| wait.deadline.is_some_and(|at| now.0 >= at))
+            .filter(|(_, wait)| wait.deadline.unwrap_or(stuck_at(wait)) <= now.0)
             .map(|(interface, _)| *interface)
             .collect();
         for interface in due {
             let Some(mut wait) = self.ami_mode.group_waits.remove(&interface) else {
                 continue;
             };
+            let left = wait.deadline.is_some();
             for member in wait.proofs.missed() {
-                self.ami_mode.exchange.missed(&wait.group, &member, now.0);
-                if let Some(resolver) = wait.resolvers.remove(&member) {
-                    self.send_copy(&member, wait.class, &wait.payload, resolver, now);
+                if left {
+                    self.ami_mode.exchange.missed(&wait.group, &member, now.0);
+                }
+                if let Some((resolver, identity)) = wait.resolvers.remove(&member) {
+                    let copy = (&member, &identity, wait.class);
+                    self.send_copy(copy, &wait.payload, resolver, now);
                 }
             }
         }
     }
 
-    /// A single-packet copy of `payload` to `to`, whose proof settles
-    /// `resolver`. With no way to send it, `resolver` goes, and its receipt
-    /// is unconfirmed.
+    /// A single-packet copy of `payload` to `to`, sealed for `identity`,
+    /// whose proof settles `resolver`. With no way to send it, `resolver`
+    /// goes, and its receipt is unconfirmed.
     fn send_copy(
         &mut self,
-        to: &Destination,
-        class: Priority,
+        (to, identity, class): (&Destination, &IdentityPublic, Priority),
         payload: &[u8],
         resolver: ReceiptResolver,
         now: Millis,
     ) {
-        let Some(path) = self.router.path(to, now) else {
+        let Ok((interface, next_hop)) = self.usable_route(to, class, now) else {
             return;
         };
-        let (interface, next_hop) = (path.interface(), path.next_hop());
-        let open = self.interfaces.contains(&interface);
-        if !open || !self.outbound.encryption_allowed(interface) {
-            return;
-        }
-        let Some(identity) = self.router.identity(to) else {
-            return;
-        };
-        if !self.outbound.has_room(class, interface) {
-            return;
-        }
-        if let Ok(hash) = self.send_single(to, &identity, next_hop, class, payload, interface) {
-            self.receipts.expect(hash, identity, resolver, now);
+        if let Ok(hash) = self.send_single(to, identity, next_hop, class, payload, interface) {
+            self.receipts.expect(hash, *identity, resolver, now);
         }
     }
 
-    /// When the next group packet's deadline passes, if one has left.
+    /// When the next group packet's deadline passes, or one still queued
+    /// reaches the end of the queue wait.
     pub(super) fn group_waits_wake(&self) -> u64 {
         self.ami_mode
             .group_waits
             .values()
-            .filter_map(|wait| wait.deadline)
+            .map(|wait| {
+                wait.deadline
+                    .unwrap_or(wait.queued_at.saturating_add(QUEUE_WAIT_MAX.0))
+            })
             .min()
             .unwrap_or(u64::MAX)
     }

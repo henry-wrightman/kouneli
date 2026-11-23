@@ -320,18 +320,7 @@ impl Engine {
         if self.emission.to_store().is_some() {
             return None;
         }
-        if let Some(frame) = self.next_queued(now, &ready) {
-            return Some(frame);
-        }
-        let interfaces: Vec<InterfaceId> = self
-            .interfaces
-            .iter()
-            .copied()
-            .filter(|interface| ready(*interface))
-            .collect();
-        interfaces
-            .into_iter()
-            .find_map(|interface| self.next_relayed_announce(interface, now))
+        self.next_queued(now, &ready)
     }
 
     /// Frames waiting to be sent.

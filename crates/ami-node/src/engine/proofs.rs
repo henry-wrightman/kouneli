@@ -121,6 +121,9 @@ impl Engine {
     /// it when the node stops, as nothing will settle them after.
     pub fn abandon_receipts(&mut self) {
         self.receipts.clear();
+        // Group packets waiting for proofs end too, their receipts
+        // unconfirmed.
+        self.ami_mode.group_waits.clear();
         self.links.abandon_receipts();
         self.abandon_held();
     }
