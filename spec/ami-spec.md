@@ -188,10 +188,38 @@ These are versioned and negotiated per peer. A peer that doesn't support them st
 - **Group delivery:** efficient delivery to a fixed membership list, such as a Kizuna zone's validators, without flooding the whole mesh. Each member's application defines the list, and it never leaves the node (ADR 0011, ADR 0016).
   - **One copy per member** over ordinary single packets is the base, and needs no negotiation.
   - **One transmission to the members in range** is the `groups` capability, bit 0 of Ami mode's version 1. On a LoRa interface that allows encryption, a sender sends one group packet to the members it *expects* there, when it expects at least two: members with a direct path on that interface whose node offers the capability and has accepted the sender's current key. Every other member gets a copy.
-  - **Keys.** Each sender has its own key per group, at most a current and a previous one, and gives it to each capable member over `ami.node` in a key message. The message is signed over the group's id, the key's id and hash, the recipient's identity and the sender's emission counter. A member accepts a key only for a group its own application defined, only from the identity behind one of that group's member destinations, and never older than one it holds. It answers with a signed key-accepted message, whatever its node does about proving single packets.
+  - **Keys.** Each sender has its own key per group, at most a current and a previous one, and gives it to each capable member over `ami.node` in a key message. The message carries the sender's emission counter when it made the key, and a sequence that increases with every key message the sender sends.
+    - **A member accepts a key** only for a group its own application defined, only from the identity behind one of that group's member destinations, only when it is the recipient, and never one older than a key it holds.
+    - **It answers with a signed key-accepted message** that echoes the sequence, whatever its node does about proving single packets. It answers a key it already holds only under a higher sequence than any it answered, so a recorded key message can't make it transmit.
+    - **The sender counts only the echo of the last sequence it sent** that member, so a recorded acceptance can't be replayed.
+  - **Key messages spread out at random,** so members that key a group together don't transmit together (*provisional*):
+    - a group's first key within 10 minutes;
+    - a rotated key within 2 hours;
+    - a resend an hour after the last send, plus up to 10 minutes, for a day at most.
+
+    A node asks for a path to a member it can't reach, or to that member's `ami.node`. Signature checks on these messages come from the proofs' per-interface and node-wide budgets (§8). A message spends one only once its fields show it is meant for this node.
   - **The group packet** has destination type *group*, the group's id as its address, and is never forwarded. Inside a token encrypted with the sender's key it carries a per-key counter, which members keep a replay window of; the map of expected members; the reply slot length; the class; and the message.
   - **Proofs in slots.** Each expected member proves the packet, as a single packet is proven, and adds its rank among the expected members. It sends the proof in the slot of that rank after the packet ends, listening first, and gives up a slot that has passed. The sender sets the slot length, and stays silent on that interface until its deadline: the packet's end, a slot per expected member, the access rule's longest backoff and one more slot. An expected member not proven by then gets a copy. A member spends at most a quarter of its hourly airtime allowance on group proofs.
-  - **The exact layouts** of the key message, key-accepted message, group packet and group proof are fixed when the capability is built. Deterministic slots follow Kagai et al. 2026, which kept a 4-node consensus group collision-free at SF10 (about 1.44 s per slot for 120-byte packets).
+  - **Layouts.** Both key messages follow Ami mode's 2-byte header, version 1. Numbers are big-endian, and a message of any other length is refused. A public key is 64 bytes: the X25519 key, then the Ed25519 key. Each signature is Ed25519 over an ASCII domain string, then every field after the header and before the signature, with the key itself replaced by its SHA-256 hash.
+    - **Key message,** type 1, 260 bytes in all:
+      - group id (16);
+      - key id (8);
+      - key (64);
+      - recipient's identity hash (16);
+      - emission counter (8);
+      - sequence (8);
+      - sender's public key (64);
+      - the name hash of the sender's member destination (10);
+      - signature (64) over `ami.group.key`.
+    - **Key accepted,** type 2, 188 bytes in all:
+      - group id (16);
+      - key id (8);
+      - the sequence it answers (8);
+      - the identity hash of the key's sender (16);
+      - member's public key (64);
+      - the name hash of the member's destination (10);
+      - signature (64) over `ami.group.accepted`.
+    - **The group packet and group proof layouts** are fixed when part 2 builds them. Deterministic slots follow Kagai et al. 2026, which kept a 4-node consensus group collision-free at SF10 (about 1.44 s per slot for 120-byte packets).
 - **Frame-sized messages:** on LoRa, losses rise sharply above about 124 bytes per frame (as cited in that paper). Ami reports the largest single-frame payload per interface so applications can keep frequent messages within one frame.
 - **Link quality reports:** recent loss, latency and capacity per peer, exposed to applications.
 
