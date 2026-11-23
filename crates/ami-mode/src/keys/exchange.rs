@@ -263,9 +263,15 @@ impl Exchange {
     }
 
     /// Opens a group packet's token for `group`, as [`MemberKeys::open`]
-    /// does: the sender and the contents, or `None`.
-    pub fn open(&mut self, group: &GroupId, token: &[u8]) -> Option<(IdentityHash, GroupContents)> {
-        self.member.open(group, token)
+    /// does, each MAC check once `admit` allows it: the sender and the
+    /// contents, or `None`.
+    pub fn open(
+        &mut self,
+        group: &GroupId,
+        token: &[u8],
+        admit: impl FnMut() -> bool,
+    ) -> Option<(IdentityHash, GroupContents)> {
+        self.member.open(group, token, admit)
     }
 
     /// Keys held for `group`, from every other member.

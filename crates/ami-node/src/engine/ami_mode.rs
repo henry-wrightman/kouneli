@@ -235,7 +235,6 @@ impl Engine {
         let Some((_, name)) = self.ami_mode.node.filter(|_| self.ami_mode.on) else {
             return;
         };
-        self.release_group_proofs(now);
         self.send_keys(now);
         let first = self.ami_mode.announce_pending && !self.interfaces.is_empty();
         if !first && now < self.ami_mode.next_node_announce {

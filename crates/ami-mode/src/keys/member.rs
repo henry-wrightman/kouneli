@@ -202,12 +202,24 @@ impl MemberKeys {
     /// counter into that key's replay window (ADR 0016 decision 3). The
     /// sender and the contents; `None` if no key opens it, its contents
     /// don't parse, or its counter was seen or is below the window. At most
-    /// two MAC checks for each sender held for the group, 64 at most.
-    pub fn open(&mut self, group: &GroupId, token: &[u8]) -> Option<(IdentityHash, GroupContents)> {
+    /// two MAC checks for each sender held for the group, 64 at most, and
+    /// each only once `admit` allows it, as the inbound budget does.
+    pub fn open(
+        &mut self,
+        group: &GroupId,
+        token: &[u8],
+        mut admit: impl FnMut() -> bool,
+    ) -> Option<(IdentityHash, GroupContents)> {
         for ((_, sender), held) in self.held.range_mut(senders(group)) {
             let keys = [Some(&held.current), held.previous.as_ref()];
             for (key, window) in keys.into_iter().zip(held.windows.iter_mut()) {
-                let Some(plaintext) = key.and_then(|key| unseal(key, token)) else {
+                let Some(key) = key else {
+                    continue;
+                };
+                if !admit() {
+                    return None;
+                }
+                let Some(plaintext) = unseal(key, token) else {
                     continue;
                 };
                 let contents = GroupContents::parse(&plaintext).ok()?;

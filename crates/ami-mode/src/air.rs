@@ -19,6 +19,11 @@ pub const GROUP_PROOF_LEN: usize = 19 + 64 + 1;
 /// keep the sender silent for longer than it is worth.
 pub const BACKOFF_MAX: Duration = Duration::from_secs(60);
 
+/// Group proofs' budget an hour where the region sets no airtime limit: a
+/// quarter of 1% of an hour, as where the common limit applies
+/// (*provisional*).
+pub const NO_LIMIT_PROOF_BUDGET: Duration = Duration::from_secs(9);
+
 const HOUR: Duration = Duration::from_secs(3_600);
 
 /// Why a timing was refused.
@@ -105,10 +110,7 @@ impl AirTiming {
         if !timing.plausible_slot(slot_ms) {
             return Err(AirTimingError::Guard);
         }
-        if timing
-            .proof_budget()
-            .is_some_and(|budget| budget < proof_airtime)
-        {
+        if timing.proof_budget() < proof_airtime {
             return Err(AirTimingError::Budget);
         }
         Ok(timing)
@@ -157,12 +159,14 @@ impl AirTiming {
     }
 
     /// The airtime this node may spend on group proofs in an hour, across
-    /// every sender: a quarter of its allowance, or no limit without one
-    /// (ADR 0016 decision 5).
+    /// every sender: a quarter of its allowance, or [`NO_LIMIT_PROOF_BUDGET`]
+    /// where the region sets none, so a member holding a sender's key can't
+    /// make the others prove without end (ADR 0016 decision 5).
     #[must_use]
-    pub fn proof_budget(&self) -> Option<Duration> {
+    pub fn proof_budget(&self) -> Duration {
         self.hourly_allowance
             .and_then(|allowance| allowance.checked_div(4))
+            .unwrap_or(NO_LIMIT_PROOF_BUDGET)
     }
 }
 

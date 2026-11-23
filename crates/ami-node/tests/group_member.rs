@@ -1,8 +1,9 @@
 //! Group packets as a member takes them (ADR 0016 decisions 3 and 5): only
-//! on an interface with LoRa timing, only when expected, once to each of its
-//! streams in the group, and proven in its slot within the proof budget.
-//! The test plays the sender: it gives the member a key over `ami.node`,
-//! signed with the sender's identity, and builds the group packets.
+//! direct ones, on an interface with LoRa timing that allows encryption,
+//! only when expected, once to each of its streams in the group, each MAC
+//! check within the inbound budget, and proven in its slot within the proof
+//! budget. The test plays the sender: it gives the member a key over
+//! `ami.node`, signed with the sender's identity, and builds the packets.
 
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
@@ -11,29 +12,35 @@ mod common;
 
 use core::time::Duration;
 
-use ami_crypto::Signature;
-
 use ami_core::{Inbound, Inboxes};
+use ami_crypto::Signature;
 use ami_mode::{GroupContents, GroupKey, KeyMessage, expected_map, member_index, rank};
-use ami_node::{AirTiming, Capabilities, Engine, SLOT_PROOFS_MAX};
+use ami_node::{AirTiming, Capabilities, Engine, INBOUND_PACKETS_PER_SECOND, SLOT_PROOFS_MAX};
 use ami_route::Millis;
 use ami_types::limits::MTU;
 use ami_types::{Aspect, Destination, GroupId, Priority};
-use ami_wire::{DestinationType, Flags, NameHash, Packet, PacketType, Propagation, packet_hash};
+use ami_wire::{
+    DestinationType, Flags, NameHash, Packet, PacketType, Propagation, destination_hash,
+    packet_hash,
+};
 use common::{LINK, NOW, aspect, engine, keys, pump};
 
 const GROUP: GroupId = GroupId::from_bytes([7; 16]);
+/// A member ahead of everyone, so the node under test is never rank 0.
+const FIRST: Destination = Destination::from_bytes([0; 16]);
+const SLOT: u16 = 130;
 
 fn ms(millis: u64) -> Duration {
     Duration::from_millis(millis)
 }
 
-/// The sender `a`, the member `b` with its inboxes, the group's members in
-/// ascending order, and the key `b` holds from `a`.
+/// The member `b` with its inboxes, the group's members in ascending
+/// order, the sender `a`'s destination, and the key `b` holds from `a`.
 struct Setup {
     b: Engine,
     inboxes: Inboxes,
     members: Vec<Destination>,
+    sender: Destination,
     key: GroupKey,
 }
 
@@ -42,7 +49,8 @@ fn setup(extra: Option<&str>, allowance: Option<Duration>) -> Setup {
     for node in [&mut a, &mut b] {
         node.set_ami_mode(Capabilities::GROUPS, NOW);
     }
-    let mut members = vec![a.register(&aspect(), NOW), b.register(&aspect(), NOW)];
+    let sender = a.register(&aspect(), NOW);
+    let mut members = vec![FIRST, sender, b.register(&aspect(), NOW)];
     if let Some(extra) = extra {
         members.push(b.register(&Aspect::new(extra).unwrap(), NOW));
     }
@@ -72,20 +80,36 @@ fn setup(extra: Option<&str>, allowance: Option<Duration>) -> Setup {
         b,
         inboxes,
         members,
+        sender,
         key,
     }
 }
 
 impl Setup {
-    /// The index of `b`'s destination for `aspect` in the group.
-    fn index(&self, aspect: &Aspect) -> usize {
-        let own = ami_wire::destination_hash(&NameHash::of(aspect), &self.b.identity());
-        member_index(&self.members, &own).unwrap()
+    fn own(&self, aspect: &Aspect) -> Destination {
+        destination_hash(&NameHash::of(aspect), &self.b.identity())
+    }
+
+    fn index(&self, destination: &Destination) -> usize {
+        member_index(&self.members, destination).unwrap()
+    }
+
+    /// The indexes of the first member, the sender and `b`'s destination.
+    fn all(&self) -> [usize; 3] {
+        let mine = self.index(&self.own(&aspect()));
+        [0, self.index(&self.sender), mine]
     }
 
     /// A group packet from `a` with `counter`, expecting the members at
-    /// `expected`, with a reply slot of `slot_ms`.
-    fn packet(&self, counter: u64, expected: &[usize], slot_ms: u16) -> Vec<u8> {
+    /// `expected`, with a reply slot of `slot_ms`, its header as `edit`
+    /// leaves it.
+    fn packet_as(
+        &self,
+        counter: u64,
+        expected: &[usize],
+        slot_ms: u16,
+        edit: impl FnOnce(&mut Packet<'_>),
+    ) -> Vec<u8> {
         let contents = GroupContents {
             counter,
             expected: expected_map(expected.iter().copied()),
@@ -94,7 +118,7 @@ impl Setup {
             message: format!("block {counter}").into_bytes(),
         };
         let token = contents.seal(&self.key).unwrap();
-        let packet = Packet {
+        let mut packet = Packet {
             flags: Flags {
                 context_flag: false,
                 propagation: Propagation::Broadcast,
@@ -107,12 +131,16 @@ impl Setup {
             context: 0,
             payload: &token,
         };
+        edit(&mut packet);
         packet.encode(MTU).unwrap()
     }
 
+    fn packet(&self, counter: u64, expected: &[usize], slot_ms: u16) -> Vec<u8> {
+        self.packet_as(counter, expected, slot_ms, |_| {})
+    }
+
     fn stream(&self, aspect: &Aspect) -> Inbound {
-        let own = ami_wire::destination_hash(&NameHash::of(aspect), &self.b.identity());
-        self.inboxes.stream(own, aspect)
+        self.inboxes.stream(self.own(aspect), aspect)
     }
 }
 
@@ -122,20 +150,25 @@ fn messages(stream: &Inbound) -> Vec<Vec<u8>> {
         .collect()
 }
 
+fn later(by: u64) -> Millis {
+    Millis(NOW.0.saturating_add(by))
+}
+
 #[test]
-fn an_expected_member_delivers_once_and_proves_in_its_slot() {
+fn an_expected_member_delivers_once_and_proves_in_its_slot_alone() {
     let mut s = setup(None, None);
     let stream = s.stream(&aspect());
-    let (mine, theirs) = (s.index(&aspect()), 1 - s.index(&aspect()));
-    let bytes = s.packet(5, &[mine, theirs], 130);
+    let all = s.all();
+    let bytes = s.packet(5, &all, SLOT);
     s.b.receive(LINK, &bytes, NOW);
     assert_eq!(messages(&stream), [b"block 5".to_vec()]);
-    let own_rank = rank(expected_map([mine, theirs]), mine).unwrap();
-    let start = Millis(NOW.0 + 130 * u64::from(own_rank));
-    assert!(s.b.next_wake() <= start, "woken for the slot");
+    let own_rank = rank(expected_map(all), all[2]).unwrap();
+    assert!(own_rank > 0);
+    let start = u64::from(SLOT) * u64::from(own_rank);
     assert_eq!(s.b.group_proofs_waiting(), 1);
-    s.b.tick(start);
-    let (interface, proof) = s.b.next_frame(start).unwrap();
+    assert!(s.b.next_wake() <= later(start), "woken for the slot");
+    assert!(s.b.next_frame(later(start - 1)).is_none(), "not before it");
+    let (interface, proof) = s.b.next_frame(later(start)).unwrap();
     assert_eq!(interface, LINK);
     let proof = Packet::parse(&proof, MTU).unwrap();
     let hash = packet_hash(&Packet::parse(&bytes, MTU).unwrap());
@@ -146,91 +179,168 @@ fn an_expected_member_delivers_once_and_proves_in_its_slot() {
     let signature = Signature::from_bytes(proof.payload[..64].try_into().unwrap());
     assert!(keys(2).public().ed25519().verify(&hash, &signature).is_ok());
     // The same packet again, or the same counter sealed again: nothing.
-    s.b.receive(LINK, &bytes, start);
-    s.b.receive(LINK, &s.packet(5, &[mine], 130), start);
+    s.b.receive(LINK, &bytes, later(start));
+    s.b.receive(LINK, &s.packet(5, &all, SLOT), later(start));
     assert!(messages(&stream).is_empty());
     assert_eq!(s.b.group_proofs_waiting(), 0);
 }
 
 #[test]
-fn a_member_not_expected_or_off_a_timed_interface_takes_nothing() {
+fn a_proof_waits_for_an_interface_with_room_and_goes_with_its_slot() {
+    let mut s = setup(None, None);
+    let all = s.all();
+    let own_rank = rank(expected_map(all), all[2]).unwrap();
+    let (start, end) = (
+        later(u64::from(SLOT) * u64::from(own_rank)),
+        later(u64::from(SLOT) * u64::from(own_rank + 1)),
+    );
+    s.b.receive(LINK, &s.packet(1, &all, SLOT), NOW);
+    assert!(s.b.next_frame_where(start, |_| false).is_none());
+    assert_eq!(s.b.group_proofs_waiting(), 1, "still waiting for room");
+    assert!(s.b.next_frame(end).is_none(), "gone as its slot ends");
+    assert_eq!(s.b.group_proofs_waiting(), 0);
+}
+
+#[test]
+fn only_direct_group_packets_on_a_timed_encrypting_interface_are_taken() {
     let mut s = setup(None, None);
     let stream = s.stream(&aspect());
-    let theirs = 1 - s.index(&aspect());
-    s.b.receive(LINK, &s.packet(1, &[theirs], 130), NOW);
+    let all = s.all();
+    let relayed = s.packet_as(1, &all, SLOT, |p| p.hops = 1);
+    let context = s.packet_as(2, &all, SLOT, |p| p.context = 1);
+    let transport = s.packet_as(3, &all, SLOT, |p| {
+        p.flags.propagation = Propagation::Transport;
+        p.transport_id = Some([9; 16]);
+    });
+    for bytes in [relayed, context, transport] {
+        s.b.receive(LINK, &bytes, NOW);
+    }
+    assert!(messages(&stream).is_empty());
+    assert!(s.b.set_encryption_allowed(LINK, false));
+    s.b.receive(LINK, &s.packet(4, &all, SLOT), NOW);
+    assert!(
+        messages(&stream).is_empty(),
+        "not where encryption is refused"
+    );
+    assert!(s.b.set_encryption_allowed(LINK, true));
+    s.b.close_interface(LINK);
+    assert!(s.b.open_interface(LINK, 10_000_000, true, NOW));
+    s.b.receive(LINK, &s.packet(5, &all, SLOT), NOW);
+    assert!(messages(&stream).is_empty(), "nor where there's no timing");
+}
+
+#[test]
+fn a_member_not_expected_another_group_or_a_node_off_groups_take_nothing() {
+    let mut s = setup(None, None);
+    let stream = s.stream(&aspect());
+    let [first, sender, _] = s.all();
+    s.b.receive(LINK, &s.packet(1, &[first, sender], SLOT), NOW);
     assert!(messages(&stream).is_empty(), "a copy is coming");
-    assert_eq!(s.b.group_proofs_waiting(), 0);
-    // Another group, or a key not held: nothing either.
-    let mine = s.index(&aspect());
-    let mut other = s.packet(2, &[mine], 130);
+    let all = s.all();
+    let mut other = s.packet(2, &all, SLOT);
     other[2] ^= 1;
     s.b.receive(LINK, &other, NOW);
     assert!(messages(&stream).is_empty());
-    // No timing on the interface: group packets aren't taken there.
-    s.b.close_interface(LINK);
-    assert!(s.b.open_interface(LINK, 10_000_000, true, NOW));
-    s.b.receive(LINK, &s.packet(3, &[mine], 130), NOW);
-    assert!(messages(&stream).is_empty());
+    s.b.receive(LINK, &s.packet(3, &all, SLOT), NOW);
+    assert_eq!(s.b.group_proofs_waiting(), 1);
+    s.b.set_ami_mode(Capabilities::from_bits(2), NOW);
+    assert_eq!(messages(&stream).len(), 1);
+    s.b.receive(LINK, &s.packet(4, &all, SLOT), NOW);
+    assert!(messages(&stream).is_empty(), "groups no longer offered");
+    s.b.set_ami_mode(Capabilities::NONE, NOW);
+    assert_eq!(s.b.group_proofs_waiting(), 0, "dropped with Ami mode");
 }
 
 #[test]
-fn a_node_that_stops_offering_groups_takes_no_group_packet() {
+fn each_mac_check_spends_the_inbound_budget_and_a_duplicate_none() {
     let mut s = setup(None, None);
     let stream = s.stream(&aspect());
-    let mine = s.index(&aspect());
-    s.b.set_ami_mode(Capabilities::from_bits(2), NOW);
-    s.b.receive(LINK, &s.packet(1, &[mine], 130), NOW);
-    assert!(messages(&stream).is_empty());
+    let all = s.all();
+    let at = later(10_000);
+    let first = s.packet(1, &all, SLOT);
+    for _ in 0..2 * INBOUND_PACKETS_PER_SECOND {
+        s.b.receive(LINK, &first, at);
+    }
+    s.b.receive(LINK, &s.packet(2, &all, SLOT), at);
+    assert_eq!(messages(&stream).len(), 2, "duplicates cost no check");
+    let stranger = GroupKey::generate().unwrap();
+    for counter in 0..u64::from(INBOUND_PACKETS_PER_SECOND) {
+        let contents = GroupContents {
+            counter,
+            expected: expected_map(all),
+            slot_ms: SLOT,
+            class: Priority::Bulk,
+            message: Vec::new(),
+        };
+        let token = contents.seal(&stranger).unwrap();
+        let mut bytes = s.packet(3, &all, SLOT);
+        bytes.truncate(19);
+        bytes.extend_from_slice(&token);
+        s.b.receive(LINK, &bytes, at);
+    }
+    s.b.receive(LINK, &s.packet(3, &all, SLOT), at);
+    assert!(messages(&stream).is_empty(), "the budget is spent");
+    s.b.receive(LINK, &s.packet(3, &all, SLOT), later(11_000));
+    assert_eq!(messages(&stream).len(), 1, "and back a second later");
 }
 
 #[test]
-fn a_slot_passed_or_implausible_and_a_spent_budget_send_no_proof() {
+fn a_slot_implausible_and_a_spent_budget_send_no_proof() {
     // A budget of one 100 ms proof an hour.
     let mut s = setup(None, Some(ms(400)));
     let stream = s.stream(&aspect());
-    let mine = s.index(&aspect());
+    let all = s.all();
     // Implausible: shorter than this node's own proof and turnaround.
-    s.b.receive(LINK, &s.packet(1, &[mine], 109), NOW);
+    s.b.receive(LINK, &s.packet(1, &all, 109), NOW);
     assert_eq!(messages(&stream).len(), 1, "delivered all the same");
     assert_eq!(s.b.group_proofs_waiting(), 0);
-    // Passed: the node ticks only after the slot has ended.
-    s.b.receive(LINK, &s.packet(2, &[mine], 130), NOW);
+    s.b.receive(LINK, &s.packet(2, &all, SLOT), NOW);
     assert_eq!(s.b.group_proofs_waiting(), 1);
-    let late = Millis(NOW.0 + 131);
-    s.b.tick(late);
-    assert!(s.b.next_frame(late).is_none());
-    assert_eq!(s.b.group_proofs_waiting(), 0);
-    // The budget paid for that one; the next isn't proven.
-    s.b.receive(LINK, &s.packet(3, &[mine], 130), late);
+    s.b.receive(LINK, &s.packet(3, &all, SLOT), NOW);
     assert_eq!(messages(&stream).len(), 2);
+    assert_eq!(s.b.group_proofs_waiting(), 1, "the budget paid for one");
+    // An hour on, the first proof's slot has long passed, and the budget
+    // has refilled.
+    assert!(s.b.next_frame(later(3_600_000)).is_none());
     assert_eq!(s.b.group_proofs_waiting(), 0);
-    let hour = Millis(late.0 + 3_600_000);
-    s.b.receive(LINK, &s.packet(4, &[mine], 130), hour);
-    assert_eq!(s.b.group_proofs_waiting(), 1, "refilled an hour later");
+    s.b.receive(LINK, &s.packet(4, &all, SLOT), later(3_600_000));
+    assert_eq!(s.b.group_proofs_waiting(), 1);
+    // Closing the interface drops its proofs.
+    s.b.close_interface(LINK);
+    assert_eq!(s.b.group_proofs_waiting(), 0);
 }
 
 #[test]
-fn a_node_with_two_destinations_delivers_to_each_and_proves_once() {
+fn a_node_with_two_destinations_delivers_to_each_and_proves_under_the_lowest() {
     let extra = Aspect::new("kizuna.other").unwrap();
     let mut s = setup(Some("kizuna.other"), None);
     let (first, second) = (s.stream(&aspect()), s.stream(&extra));
-    let lowest = s.index(&aspect()).min(s.index(&extra));
-    s.b.receive(LINK, &s.packet(1, &[lowest], 130), NOW);
+    let own = [s.index(&s.own(&aspect())), s.index(&s.own(&extra))];
+    let expected = [0, own[0], own[1]];
+    s.b.receive(LINK, &s.packet(1, &expected, SLOT), NOW);
     assert_eq!(messages(&first).len(), 1);
     assert_eq!(messages(&second).len(), 1);
     assert_eq!(s.b.group_proofs_waiting(), 1);
+    let map = expected_map(expected);
+    let lowest = rank(map, own[0].min(own[1])).unwrap();
+    let end = later(u64::from(SLOT) * 3);
+    let proof = std::iter::from_fn(|| {
+        (0..end.0)
+            .step_by(10)
+            .find_map(|t| s.b.next_frame(Millis(t)))
+    })
+    .next()
+    .unwrap();
+    assert_eq!(Packet::parse(&proof.1, MTU).unwrap().payload[64], lowest);
 }
 
 #[test]
 fn res_1_proofs_waiting_for_their_slots_are_bounded() {
     assert_eq!(SLOT_PROOFS_MAX, 64);
     let mut s = setup(None, None);
-    let mine = s.index(&aspect());
-    let theirs = 1 - mine;
-    // Ranked after the other member, so each waits a slot.
-    let expected = [mine, theirs];
+    let all = s.all();
     for counter in 1..=65 {
-        s.b.receive(LINK, &s.packet(counter, &expected, 130), NOW);
+        s.b.receive(LINK, &s.packet(counter, &all, SLOT), NOW);
     }
     assert_eq!(s.b.group_proofs_waiting(), SLOT_PROOFS_MAX);
 }
