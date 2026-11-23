@@ -63,12 +63,13 @@ impl Engine {
 
     /// Signs an announce for `name` made at `now`. A time is used up only
     /// once randomness has been drawn, so a failure leaves nothing to store.
-    fn sign_announce(&mut self, name: NameHash, now: Millis) -> Option<SignedAnnounce> {
+    pub(super) fn sign_announce(&mut self, name: NameHash, now: Millis) -> Option<SignedAnnounce> {
         let mut random = [0_u8; EMISSION_RANDOM_LEN];
         fill_random(&mut random).ok()?;
         let time = self.emission.next(now)?;
         let random = random_hash_at(random, time)?;
-        sign_announce(&self.keys, &name, &random, None, &[]).ok()
+        // Opens with Ami mode's field while the node offers it (ADR 0013).
+        sign_announce(&self.keys, &name, &random, None, self.announce_app_data()).ok()
     }
 
     /// Unix time is `unix_secs` at `now`, for announces' emission times
@@ -99,7 +100,12 @@ impl Engine {
         self.emission.stored(time);
     }
 
-    fn queue_announce(&mut self, signed: &SignedAnnounce, interface: InterfaceId, context: u8) {
+    pub(super) fn queue_announce(
+        &mut self,
+        signed: &SignedAnnounce,
+        interface: InterfaceId,
+        context: u8,
+    ) {
         let queued = Packet {
             context,
             ..signed.packet()

@@ -255,6 +255,10 @@ impl Engine {
             self.queue_link(class, interface, &packet);
         }
         for (destination, class, payload) in produced.deliveries {
+            if self.is_ami_node(&destination) {
+                self.take_ami_message(&payload);
+                continue;
+            }
             self.inboxes.deliver(&destination, None, class, &payload);
         }
     }

@@ -54,9 +54,10 @@ impl Engine {
         let verified = Announce::parse(packet).and_then(|announce| announce.verify());
         match verified {
             // The node's own announces, heard back, give it no path to itself.
-            Ok(announce) if self.destinations.contains_key(&announce.destination()) => {}
+            Ok(announce) if announce.identity_hash() == self.identity => {}
             Ok(announce) => {
                 let outcome = self.router.on_announce(&announce, interface, now);
+                self.observe_capabilities(&announce);
                 let to = announce.destination();
                 self.answer_waiting(&to, now);
                 self.release_held(&to, (outcome, announce.emission_time()), now);
@@ -92,6 +93,11 @@ impl Engine {
         let Some(&class) = Priority::ALL.get(usize::from(rank)) else {
             return;
         };
+        // Messages to ami.node never reach an application stream (ADR 0013).
+        if self.is_ami_node(&packet.destination) {
+            self.take_ami_message(payload);
+            return;
+        }
         if self
             .inboxes
             .deliver(&packet.destination, None, class, payload)
