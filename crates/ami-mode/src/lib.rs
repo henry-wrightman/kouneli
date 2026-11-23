@@ -8,6 +8,7 @@
 
 mod air;
 mod capabilities;
+mod group;
 mod header;
 mod keys;
 mod peers;
@@ -16,6 +17,11 @@ use core::time::Duration;
 
 pub use air::{AirTiming, AirTimingError, BACKOFF_MAX, GROUP_PROOF_LEN, SLOT_GUARD};
 pub use capabilities::{Capabilities, FIELD_LEN, VERSION, field, read_field};
+pub use group::{
+    CONTENTS_HEADER_LEN, ContentsError, GROUP_MESSAGE_MAX, GROUP_PROOF_PAYLOAD_LEN, GroupContents,
+    PROOFS_MAX, ProofBudget, ProofWait, ReplayWindow, WINDOW, deadline, expected_map, member_index,
+    prove, rank, slot,
+};
 pub use header::{
     HEADER_LEN, Header, HeaderError, KEY_ACCEPTED, KEY_MESSAGE, MESSAGE_VERSION, MessageKind,
 };

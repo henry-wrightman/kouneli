@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use ami_types::{Destination, GroupId, IdentityHash};
 
 use super::{GroupKey, KeyMessage};
+use crate::group::{GroupContents, ReplayWindow, unseal};
 
 /// Sender and group pairs a member holds keys for at most: one per other
 /// member of each of its groups, 64 members in each of 16 groups.
@@ -56,6 +57,8 @@ struct Held {
     previous: Option<GroupKey>,
     /// The highest sequence answered for the current key.
     answered: u64,
+    /// The replay windows of the current key and the previous one.
+    windows: [ReplayWindow; 2],
 }
 
 impl Held {
@@ -77,6 +80,7 @@ impl Held {
         self.previous = Some(previous);
         self.counter = message.counter;
         self.answered = message.sequence;
+        self.windows = [ReplayWindow::new(), self.windows[0]];
         Ok(Acceptance::New)
     }
 }
@@ -152,6 +156,7 @@ impl MemberKeys {
             counter: message.counter,
             previous: None,
             answered: message.sequence,
+            windows: [ReplayWindow::new(); 2],
         };
         self.held.insert(key, held);
         Ok(Acceptance::New)
@@ -174,6 +179,28 @@ impl MemberKeys {
         self.held
             .range(from..=to)
             .flat_map(|(_, held)| core::iter::once(&held.current).chain(held.previous.as_ref()))
+    }
+
+    /// Opens a group packet's `token` for `group` with the keys held for it,
+    /// each sender's current key then its previous one, and takes its
+    /// counter into that key's replay window (ADR 0016 decision 3). The
+    /// sender and the contents; `None` if no key opens it, its contents
+    /// don't parse, or its counter was seen or is below the window. At most
+    /// two MAC checks a sender, so 126 in a group of 64.
+    pub fn open(&mut self, group: &GroupId, token: &[u8]) -> Option<(IdentityHash, GroupContents)> {
+        let from = (*group, IdentityHash::from_bytes([0; 16]));
+        let to = (*group, IdentityHash::from_bytes([0xff; 16]));
+        for ((_, sender), held) in self.held.range_mut(from..=to) {
+            let keys = [Some(&held.current), held.previous.as_ref()];
+            for (key, window) in keys.into_iter().zip(held.windows.iter_mut()) {
+                let Some(plaintext) = key.and_then(|key| unseal(key, token)) else {
+                    continue;
+                };
+                let contents = GroupContents::parse(&plaintext).ok()?;
+                return window.take(contents.counter).then_some((*sender, contents));
+            }
+        }
+        None
     }
 
     /// Forgets every key held for `group`.
