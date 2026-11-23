@@ -42,6 +42,9 @@ impl Engine {
     /// Takes a delivery proof that arrived on `interface`: of a packet this
     /// node sent, or else of one it forwarded.
     pub(super) fn take_proof(&mut self, packet: &Packet<'_>, interface: InterfaceId, now: Millis) {
+        if self.take_group_proof(packet, interface, now) {
+            return;
+        }
         let Ok(proof) = ProofPacket::from_packet(packet) else {
             return;
         };

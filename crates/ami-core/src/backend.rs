@@ -64,6 +64,22 @@ pub trait Backend: Send + Sync {
     /// doesn't hold.
     fn close(&self) {}
 
+    /// Sends `payload` in `class` to `group`'s `members`, the node's own left
+    /// out, in the order given, and returns each member's result, as a
+    /// group send's receipt lists them. `None` leaves the send to `ami-core`,
+    /// one copy per member (§12): a backend without group delivery, or with
+    /// no member it could reach by one transmission (ADR 0016).
+    fn send_group(
+        &self,
+        group: &GroupId,
+        members: &[Destination],
+        class: Priority,
+        payload: &Bytes,
+    ) -> Option<Vec<(Destination, Result<SendReceipt, SendError>)>> {
+        let _ = (group, members, class, payload);
+        None
+    }
+
     /// The application defined `group`, whose distinct `members` are given.
     /// Group delivery's stage 2 takes keys only for groups the node's own
     /// application defined (ADR 0016). Nothing to do for a backend without

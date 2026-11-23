@@ -188,7 +188,7 @@ impl Engine {
         }
     }
 
-    fn send_single(
+    pub(super) fn send_single(
         &mut self,
         to: &Destination,
         identity: &IdentityPublic,

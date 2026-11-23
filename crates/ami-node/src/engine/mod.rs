@@ -9,6 +9,7 @@ mod error;
 mod forward;
 mod group_keys;
 mod group_member;
+mod group_sender;
 mod held;
 mod path;
 mod plain;

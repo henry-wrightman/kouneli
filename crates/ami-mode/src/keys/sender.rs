@@ -90,6 +90,8 @@ struct Sending {
     /// message that carries it, so a member sees a resend as the same key.
     counter: u64,
     made_at: u64,
+    /// The last group packet counter used, under any of the group's keys.
+    packets: u64,
     previous: Option<GroupKey>,
     members: BTreeMap<Destination, Member>,
 }
@@ -161,6 +163,7 @@ impl SenderKeys {
             current,
             counter,
             made_at: now,
+            packets: 0,
             previous: None,
             members,
         };
@@ -183,6 +186,14 @@ impl SenderKeys {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.groups.is_empty()
+    }
+
+    /// The next counter for a group packet to `group`: higher for each
+    /// packet, under whichever key it goes, as members' windows need.
+    pub fn next_packet(&mut self, group: &GroupId) -> Option<u64> {
+        let sending = self.groups.get_mut(group)?;
+        sending.packets = sending.packets.checked_add(1)?;
+        Some(sending.packets)
     }
 
     /// `group`'s current key, the one key messages carry.

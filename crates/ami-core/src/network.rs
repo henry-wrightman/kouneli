@@ -150,7 +150,11 @@ impl<B: Backend> Ami<B> {
         }
         // Counted only once the send goes out, among the members it sends to.
         let turn = self.groups.next_turn(group);
-        let results = rotated(&members, turn)
+        let order = rotated(&members, turn);
+        if let Some(results) = self.backend.send_group(group, &order, class, payload) {
+            return Ok(GroupReceipt::new(results));
+        }
+        let results = order
             .into_iter()
             .map(|to| {
                 let result = self.checked_send(&to, class, payload.clone());

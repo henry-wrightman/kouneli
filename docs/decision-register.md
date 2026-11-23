@@ -1546,6 +1546,24 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **Not verified:** a slot is timed from when the engine receives the packet. That includes the RNode's serial read, or BLE's, which could move members apart by more than the 20 ms guard (item 16). A driver could pass the time the packet ended on the air instead.
 - **Revisit when:** item 16 measures receive-to-engine delay and reply timing on real radios.
 
+### D93. How a sender sends a group packet (ADR 0016 part 2, PR 4)
+
+- **Why:** building the sender side settled details ADR 0016 left open.
+- **Choices:**
+  - **A group send reaches the node through `Backend::send_group`** (D90). It returns each member's result, or `None`, and then `ami-core` sends a copy to each member as before. §12 doesn't change.
+  - **One interface, one packet.** The LoRa interface with the most expected members gets the group packet, if it has two at least. Every other member gets a copy at once.
+  - **One wait per interface.** While a packet waits there to leave, or for its proofs, a further group send gets no packet on that interface, so its members get copies.
+  - **The deadline counts from when the packet left the engine,** plus an upper bound on its airtime: six proofs of 84 bytes, enough for any packet up to the MTU. The engine can't see when the packet ends on the air, so the sender waits somewhat longer than it must (*provisional*).
+  - **Silence covers everything the sender sends on that interface,** its own proofs and announces included.
+  - **A proof spends one check from the proofs' signature budgets** before it is verified (D62), whether or not it proves anyone.
+  - **At the deadline,** each expected member not proven is marked missed and gets a copy. The copy's proof settles the member's original receipt, and with no way to send the copy the receipt is unconfirmed.
+  - **Closing the interface, or turning Ami mode off,** ends a wait, and its receipts are unconfirmed, with no copies.
+- **Left for a follow-up:**
+  - D91's early rotation, when most expected members suddenly miss;
+  - copies to members whose wait ended when an interface closed;
+  - a packet's real airtime, which the driver could give, in place of the bound.
+- **Revisit when:** part 2's simulator committees (PR 5) measure the sender's airtime and how long it is silent.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

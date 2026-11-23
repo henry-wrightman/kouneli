@@ -38,6 +38,9 @@ struct Fake {
     resolvers: Mutex<Vec<(Destination, ReceiptResolver)>>,
     /// Groups the backend heard defined, with their members, or forgotten.
     heard: Mutex<Vec<(GroupId, Option<Vec<Destination>>)>>,
+    /// Whether it takes group sends itself, and the members each was for.
+    takes_groups: bool,
+    group_sends: Mutex<Vec<Vec<Destination>>>,
 }
 
 impl Backend for Fake {
@@ -72,6 +75,25 @@ impl Backend for Fake {
     fn group_defined(&self, group: &GroupId, members: &[Destination]) {
         let heard = (*group, Some(members.to_vec()));
         self.heard.lock().unwrap().push(heard);
+    }
+
+    fn send_group(
+        &self,
+        _group: &GroupId,
+        members: &[Destination],
+        _class: Priority,
+        _payload: &Bytes,
+    ) -> Option<Vec<(Destination, Result<SendReceipt, SendError>)>> {
+        if !self.takes_groups {
+            return None;
+        }
+        self.group_sends.lock().unwrap().push(members.to_vec());
+        Some(
+            members
+                .iter()
+                .map(|m| (*m, Err(SendError::Unsupported)))
+                .collect(),
+        )
     }
 
     fn group_forgotten(&self, group: &GroupId) {
@@ -156,6 +178,34 @@ fn the_backend_hears_each_group_defined_as_held_and_each_forgotten() {
     assert!(ami.define_group(&members(&[4])).is_err());
     let heard = ami.backend().heard.lock().unwrap().clone();
     assert_eq!(heard, [(id, Some(members(&[1, 3]))), (id, None)]);
+}
+
+#[test]
+fn a_backend_that_takes_group_sends_gets_the_members_in_turn_and_its_results_count() {
+    let fake = Fake {
+        takes_groups: true,
+        local: members(&[1]),
+        ..Fake::default()
+    };
+    let ami = node(fake);
+    let group = ami.define_group(&members(&[1, 2, 3, 4])).unwrap();
+    let first = send(&ami, &group, 1).unwrap();
+    let second = send(&ami, &group, 1).unwrap();
+    let sends = ami.backend().group_sends.lock().unwrap().clone();
+    assert_eq!(
+        sends,
+        [members(&[2, 3, 4]), members(&[3, 4, 2])],
+        "own left out, in turn"
+    );
+    assert!(
+        ami.backend().sent.lock().unwrap().is_empty(),
+        "no copy of its own"
+    );
+    assert_eq!(tried(&first), members(&[2, 3, 4]));
+    assert_eq!(counts(second.delivery()), (0, 0, 0, 3));
+    // Too large a payload never reaches it.
+    assert!(send(&ami, &group, 101).is_err());
+    assert_eq!(ami.backend().group_sends.lock().unwrap().len(), 2);
 }
 
 #[test]

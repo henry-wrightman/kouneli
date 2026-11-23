@@ -148,6 +148,9 @@ impl Engine {
         now: Millis,
         ready: &impl Fn(InterfaceId) -> bool,
     ) -> Option<(InterfaceId, Vec<u8>)> {
+        // A sender is silent where its group packet waits for proofs.
+        let silent = self.silent_interfaces(now);
+        let ready = |interface| ready(interface) && !silent.contains(&interface);
         let proofs = &mut self.ami_mode.slot_proofs;
         proofs.retain(|proof| now.0 < proof.end);
         let open = |p: &SlotProof| p.start <= now.0 && ready(p.interface);
@@ -156,8 +159,10 @@ impl Engine {
             return Some((proof.interface, proof.frame));
         }
         let frame = self.outbound.pop_where(ready)?;
-        // A single packet's proof wait starts as it leaves (D61).
+        // A single packet's proof wait starts as it leaves (D61), and a group
+        // packet's deadline.
         self.receipts.left(&frame.1, now);
+        self.group_frame_left(frame.0, &frame.1, now);
         Some(frame)
     }
 

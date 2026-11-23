@@ -40,6 +40,8 @@ impl Engine {
         self.ami_mode
             .slot_proofs
             .retain(|proof| proof.interface != interface);
+        // Its receipts go unconfirmed: the members were reached through it.
+        self.ami_mode.group_waits.remove(&interface);
     }
 
     /// Asks every open interface with room for a path to `to`, unless it
