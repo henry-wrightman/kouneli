@@ -30,9 +30,13 @@ fn a_short_message_or_another_version_is_refused() {
 }
 
 #[test]
-fn version_1_defines_no_message_types_yet() {
-    // Group delivery's stage 2 adds the key messages (ADR 0016).
+fn version_1_defines_the_key_and_key_accepted_messages_only() {
+    // Group delivery's stage 2 (ADR 0016).
     for byte in 0..=u8::MAX {
-        assert!(!MessageKind::from_byte(byte).is_known(), "{byte}");
+        assert_eq!(
+            MessageKind::from_byte(byte).is_known(),
+            matches!(byte, 1 | 2),
+            "{byte}"
+        );
     }
 }

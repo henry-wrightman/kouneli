@@ -8,12 +8,20 @@
 
 mod capabilities;
 mod header;
+mod keys;
 mod peers;
 
 use core::time::Duration;
 
 pub use capabilities::{Capabilities, FIELD_LEN, VERSION, field, read_field};
-pub use header::{HEADER_LEN, Header, HeaderError, MESSAGE_VERSION, MessageKind};
+pub use header::{
+    HEADER_LEN, Header, HeaderError, KEY_ACCEPTED, KEY_MESSAGE, MESSAGE_VERSION, MessageKind,
+};
+pub use keys::{
+    Acceptance, GROUPS_MAX, GroupKey, HELD_MAX, KEY_ID_LEN, KeyAccepted, KeyMessage, KeysError,
+    MEMBERS_MAX, MemberKeys, MessageError, NONCE_LEN, Outgoing, RESEND_MS, RESENDS_MAX,
+    ROTATION_MS, ROTATION_SECS, Refusal, SenderKeys,
+};
 pub use peers::{PEERS_MAX, Peers};
 
 /// The name, with its aspect, of the per-node destination Ami-mode messages
