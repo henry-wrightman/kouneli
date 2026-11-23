@@ -1534,6 +1534,18 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **Recommended for part 2's PR 4:** a sender that finds most of its expected members missing a packet's deadline, when they had proven its earlier ones, rotates its key early. That ends a poisoned window within one rotation's spread rather than a day.
 - **Revisit when:** keys are kept across restarts, or part 2's PR 4 is built.
 
+### D92. How a member takes a group packet (ADR 0016 part 2, PR 3)
+
+- **Why:** building the member side, and reviewing it, settled details ADR 0016 left open.
+- **Choices:**
+  - **Only a direct packet is taken:** no hops, no relay, context 0. The context byte is hashed but not sealed, and the slots assume the sender was heard directly.
+  - **Each MAC check spends one of the arrival interface's inbound budget,** as decision 3 counts them: up to two for each sender held for the group. A duplicate, caught by §8's cache, spends none.
+  - **Proofs are capped where the region sets no airtime limit.** They get `NO_LIMIT_PROOF_BUDGET`, 9 s an hour (*provisional*), so a member holding a sender's key can't make the others prove without end.
+  - **A proof is the first frame handed out once its slot starts.** It comes from its own queue of at most 64, ahead of the outbound queues, and is dropped once its slot ends or its interface closes. A proof not yet handed out can't leave late. One the radio holds past its slot can, and nothing recalls it.
+  - **The proof budget goes with its interface when it closes.** An RNode that reconnects starts a full bucket, which is a physical event, not one a peer can cause.
+- **Not verified:** a slot is timed from when the engine receives the packet. That includes the RNode's serial read, or BLE's, which could move members apart by more than the 20 ms guard (item 16). A driver could pass the time the packet ended on the air instead.
+- **Revisit when:** item 16 measures receive-to-engine delay and reply timing on real radios.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

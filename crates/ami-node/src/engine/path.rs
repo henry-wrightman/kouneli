@@ -36,6 +36,10 @@ impl Engine {
         self.announced.retain(|(_, on), _| *on != interface);
         self.path_waits.forget(interface);
         self.ami_mode.airs.remove(&interface);
+        self.ami_mode.proof_budgets.remove(&interface);
+        self.ami_mode
+            .slot_proofs
+            .retain(|proof| proof.interface != interface);
     }
 
     /// Asks every open interface with room for a path to `to`, unless it

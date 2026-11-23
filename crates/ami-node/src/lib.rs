@@ -23,7 +23,9 @@ pub use ami_wire::{EMISSION_TIME_MAX, IdentityKeys, SECRET_KEY_LEN};
 pub use backend::NodeBackend;
 pub use budget::INBOUND_PACKETS_PER_SECOND;
 pub use emission::EMISSION_RESERVE;
-pub use engine::{ANNOUNCE_INTERVAL, Engine, FORWARDED_MAX, NodeError, SINGLE_PAYLOAD_MAX};
+pub use engine::{
+    ANNOUNCE_INTERVAL, Engine, FORWARDED_MAX, NodeError, SINGLE_PAYLOAD_MAX, SLOT_PROOFS_MAX,
+};
 pub use links::LINK_IDLE_US;
 pub use path_requests::{PATH_ANSWER_INTERVAL, PATH_REQUEST_INTERVAL};
 pub use path_waits::{

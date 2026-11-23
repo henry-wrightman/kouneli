@@ -8,6 +8,7 @@ mod announce;
 mod error;
 mod forward;
 mod group_keys;
+mod group_member;
 mod held;
 mod path;
 mod plain;
@@ -31,11 +32,11 @@ use crate::outbound::Outbound;
 use crate::path_requests::PathRequests;
 use crate::path_waits::PathWaits;
 use crate::relay_links::RelayLinks;
-use ami_delivery::SeenPackets;
-use ami_delivery::{Holds, Receipts};
+use ami_delivery::{Holds, Receipts, SeenPackets};
 
 pub use error::NodeError;
 pub use forward::FORWARDED_MAX;
+pub use group_member::SLOT_PROOFS_MAX;
 
 /// How often the node announces each destination again (*provisional*).
 pub const ANNOUNCE_INTERVAL: Millis = Millis(10 * 60 * 1000);
@@ -318,9 +319,7 @@ impl Engine {
         if self.emission.to_store().is_some() {
             return None;
         }
-        if let Some(frame) = self.outbound.pop_where(&ready) {
-            // A single packet's proof wait starts as it leaves (D61).
-            self.receipts.left(&frame.1, now);
+        if let Some(frame) = self.next_queued(now, &ready) {
             return Some(frame);
         }
         let interfaces: Vec<InterfaceId> = self

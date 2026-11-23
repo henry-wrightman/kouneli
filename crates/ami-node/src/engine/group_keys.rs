@@ -40,7 +40,7 @@ impl Engine {
         self.ami_mode.exchange.held(group)
     }
 
-    fn offers_groups(&self) -> bool {
+    pub(super) fn offers_groups(&self) -> bool {
         self.ami_mode.offered.contains(Capabilities::GROUPS)
     }
 

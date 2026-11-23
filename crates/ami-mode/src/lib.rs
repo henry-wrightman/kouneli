@@ -15,7 +15,9 @@ mod peers;
 
 use core::time::Duration;
 
-pub use air::{AirTiming, AirTimingError, BACKOFF_MAX, GROUP_PROOF_LEN, SLOT_GUARD};
+pub use air::{
+    AirTiming, AirTimingError, BACKOFF_MAX, GROUP_PROOF_LEN, NO_LIMIT_PROOF_BUDGET, SLOT_GUARD,
+};
 pub use capabilities::{Capabilities, FIELD_LEN, VERSION, field, read_field};
 pub use group::{
     CONTENTS_HEADER_LEN, ContentsError, GROUP_MESSAGE_MAX, GROUP_PROOF_PAYLOAD_LEN, GroupContents,

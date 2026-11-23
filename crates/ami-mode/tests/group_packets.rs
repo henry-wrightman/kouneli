@@ -122,7 +122,7 @@ impl Member {
     }
 
     fn open(&mut self, group: &GroupId, token: &[u8]) -> Option<(IdentityHash, GroupContents)> {
-        self.keys.open(group, token)
+        self.keys.open(group, token, || true)
     }
 }
 
@@ -284,4 +284,36 @@ fn a_key_held_from_another_sender_is_refused() {
     let members = Some(&member.members[..]);
     let refused = member.keys.take(&passed_on, &member.me, members, None);
     assert_eq!(refused, Err(Refusal::Reused));
+}
+
+#[test]
+fn each_mac_check_is_admitted_first_and_a_refusal_stops_the_opening() {
+    let sender = IdentityKeys::generate().unwrap();
+    let first = GroupKey::generate().unwrap();
+    let mut member = member_with(&sender, &first, 10);
+    let second = GroupKey::generate().unwrap();
+    let me = member.me;
+    member.take(&key_message(&sender, me, &second, 11));
+    let mut asked = 0;
+    let stranger = contents(1).seal(&GroupKey::generate().unwrap()).unwrap();
+    let opened = member.keys.open(&GROUP, &stranger, || {
+        asked += 1;
+        true
+    });
+    assert_eq!(
+        (opened, asked),
+        (None, 2),
+        "the current key, then the previous"
+    );
+    let mut asked = 0;
+    let under_current = contents(1).seal(&second).unwrap();
+    let opened = member.keys.open(&GROUP, &under_current, || {
+        asked += 1;
+        true
+    });
+    assert_eq!((opened.is_some(), asked), (true, 1));
+    // Refused before the check: nothing opens, and the counter isn't taken.
+    let under_current = contents(2).seal(&second).unwrap();
+    assert_eq!(member.keys.open(&GROUP, &under_current, || false), None);
+    assert!(member.open(&GROUP, &under_current).is_some());
 }

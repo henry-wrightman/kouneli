@@ -7,7 +7,9 @@
 
 use core::time::Duration;
 
-use ami_mode::{AirTiming, AirTimingError, BACKOFF_MAX, GROUP_PROOF_LEN, SLOT_GUARD};
+use ami_mode::{
+    AirTiming, AirTimingError, BACKOFF_MAX, GROUP_PROOF_LEN, NO_LIMIT_PROOF_BUDGET, SLOT_GUARD,
+};
 
 const fn ms(millis: u64) -> Duration {
     Duration::from_millis(millis)
@@ -68,17 +70,15 @@ fn out_of_range_timings_are_refused() {
     assert_eq!(refused(ms(6), ms(0), ms(0), None), AirTimingError::Guard);
     let shortest = AirTiming::new(ms(7), ms(0), ms(0), None).unwrap();
     assert!(shortest.plausible_slot(shortest.slot_ms()));
-    // The slot must fit the 2-byte slot length.
+    // The slot must fit the 2-byte slot length; an hour's allowance pays
+    // for a proof that long.
     let largest = ms(65_535 - 20);
+    let all = Some(hour);
+    let timing = AirTiming::new(largest, ms(0), ms(0), all).unwrap();
+    assert_eq!(timing.slot_ms(), u16::MAX);
+    assert_eq!(refused(largest, ms(1), ms(0), all), AirTimingError::Slot);
     assert_eq!(
-        AirTiming::new(largest, ms(0), ms(0), None)
-            .unwrap()
-            .slot_ms(),
-        u16::MAX
-    );
-    assert_eq!(refused(largest, ms(1), ms(0), None), AirTimingError::Slot);
-    assert_eq!(
-        refused(Duration::MAX, ms(1), ms(0), None),
+        refused(Duration::MAX, ms(1), ms(0), all),
         AirTimingError::Slot
     );
 }
@@ -113,7 +113,15 @@ fn a_member_finds_a_slot_plausible_from_its_own_proof_and_turnaround_to_four_tim
 
 #[test]
 fn group_proofs_may_spend_a_quarter_of_the_hourly_allowance() {
-    assert_eq!(sf10().proof_budget(), Some(ms(9_000)));
+    assert_eq!(sf10().proof_budget(), ms(9_000));
     let unlimited = AirTiming::new(ms(100), ms(50), ms(0), None).unwrap();
-    assert_eq!(unlimited.proof_budget(), None);
+    assert_eq!(NO_LIMIT_PROOF_BUDGET, ms(9_000));
+    assert_eq!(
+        unlimited.proof_budget(),
+        NO_LIMIT_PROOF_BUDGET,
+        "never without a cap"
+    );
+    // A proof longer than that cap is refused where there's no limit too.
+    let slow = AirTiming::new(ms(9_001), ms(0), ms(0), None).unwrap_err();
+    assert_eq!(slow, AirTimingError::Budget);
 }
