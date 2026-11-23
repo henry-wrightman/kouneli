@@ -18,6 +18,9 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 ami-mode = { path = ".." }
+ami-crypto = { path = "../../ami-crypto" }
+ami-types = { path = "../../ami-types" }
+ami-wire = { path = "../../ami-wire" }
 
 [workspace]
 members = ["."]
@@ -39,6 +42,20 @@ bench = false
 [[bin]]
 name = "key_messages"
 path = "fuzz_targets/key_messages.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "group_contents"
+path = "fuzz_targets/group_contents.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "group_proof"
+path = "fuzz_targets/group_proof.rs"
 test = false
 doc = false
 bench = false

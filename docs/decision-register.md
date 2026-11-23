@@ -1522,6 +1522,18 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **Built in:** part 2's PRs 1 (this) to 7, in the plan the human approved.
 - **Revisit when:** item 16 measures RNode's turnaround and backoff, or shows reply jitter beyond the slot guard (ADR 0016's spread replies).
 
+### D91. What a group packet's replay window can't stop (ADR 0016 decision 3)
+
+- **Why:** reviewing part 2's packets and proofs found two limits that ADR 0016 doesn't state.
+- **The limits:**
+  - **A member holding a sender's key can poison everyone's window for it.** It forges one packet under that key with a counter far ahead, and every member then refuses the sender's real packets until the sender rotates. ADR 0016 already lets any key holder forge, and no window rule can tell a forged counter from a real one, since both are under the same key. Each of the sender's sends then costs fallback copies to every member.
+  - **Windows live in memory.** A restarted member that takes a key again, within the stale bound or with no announce heard from the sender yet, starts that key's window empty. So packets recorded under it open again. ADR 0016's "a recorded packet replayed after the cache has moved on is still refused" holds only while the member runs.
+- **What is done:**
+  - A member refuses a key it already holds from another sender in the group (`Refusal::Reused`), so one sender's packets can't open under another's window.
+  - A packet opens only through the window of the key that opened it.
+- **Recommended for part 2's PR 4:** a sender that finds most of its expected members missing a packet's deadline, when they had proven its earlier ones, rotates its key early. That ends a poisoned window within one rotation's spread rather than a day.
+- **Revisit when:** keys are kept across restarts, or part 2's PR 4 is built.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
