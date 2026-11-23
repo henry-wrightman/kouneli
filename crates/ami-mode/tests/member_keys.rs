@@ -186,6 +186,7 @@ fn a_groups_keys_are_every_senders_and_forgetting_it_leaves_other_groups() {
     let mut elsewhere = message(&s, NOW);
     elsewhere.group = other;
     take(&mut keys, &s, &elsewhere).unwrap();
+    assert_eq!((keys.len(), keys.is_empty()), (3, false));
     assert_eq!(keys.keys_for_group(&GROUP).count(), 3);
     assert_eq!(keys.keys_for_group(&other).count(), 1);
     keys.forget_group(&GROUP);

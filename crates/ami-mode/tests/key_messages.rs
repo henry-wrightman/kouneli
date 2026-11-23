@@ -128,6 +128,7 @@ fn a_group_keys_debug_form_never_shows_the_key() {
         !shown.contains("ab, ab") && !shown.contains("171"),
         "{shown}"
     );
+    assert!(shown.contains("[1, 1, 1, 1, 1, 1, 1, 1]"), "{shown}");
     assert_eq!((key.id(), key.secret()), ([1; 8], &[0xab; 64]));
 }
 

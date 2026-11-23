@@ -102,6 +102,7 @@ fn a_key_message_is_sent_only_for_a_keyed_group_and_member() {
 
 #[test]
 fn a_key_message_with_no_acceptance_is_resent_hourly_for_a_day() {
+    assert_eq!((RESENDS_MAX, RESEND_MS), (24, 3_600_000));
     let (_, members) = members();
     let mut keys = SenderKeys::new(SENDER);
     keys.define(GROUP, &members[..1], (0, 0)).unwrap();
@@ -114,13 +115,13 @@ fn a_key_message_with_no_acceptance_is_resent_hourly_for_a_day() {
         }
         keys.send(&GROUP, &members[0], now).unwrap();
         sends += 1;
+        assert!(sends <= usize::from(RESENDS_MAX), "{sends} sends");
         assert!(
             keys.due(now + RESEND_MS - 1).is_empty(),
             "not again within the hour"
         );
     }
     assert_eq!(sends, usize::from(RESENDS_MAX), "{sends} sends");
-    assert_eq!(RESENDS_MAX, 24);
 }
 
 #[test]
