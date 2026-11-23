@@ -5,10 +5,12 @@
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
 
+use ami_crypto::{Token, TokenKey};
 use ami_mode::{
     CONTENTS_HEADER_LEN, ContentsError, GROUP_MESSAGE_MAX, GroupContents, GroupKey, KeyMessage,
-    MemberKeys, ReplayWindow, WINDOW,
+    MemberKeys, Refusal, ReplayWindow, WINDOW,
 };
+use ami_types::limits::MTU;
 use ami_types::{Aspect, Destination, GroupId, IdentityHash, Priority};
 use ami_wire::{IdentityKeys, NameHash, destination_hash};
 
@@ -209,4 +211,76 @@ fn the_replay_window_takes_new_counters_within_64_and_refuses_the_rest() {
     let mut fresh = ReplayWindow::default();
     assert!(fresh.take(0));
     assert!(!fresh.take(0));
+}
+
+#[test]
+fn the_largest_message_fits_a_packet() {
+    let mut largest = contents(1);
+    largest.message = vec![0; GROUP_MESSAGE_MAX];
+    let token = largest.seal(&GroupKey::generate().unwrap()).unwrap();
+    // The packet's header: flags, hops, the group's id and the context.
+    assert!(token.len() + 19 <= MTU, "{} bytes", token.len() + 19);
+}
+
+#[test]
+fn a_token_under_a_held_key_whose_contents_dont_parse_is_refused() {
+    let sender = IdentityKeys::generate().unwrap();
+    let key = GroupKey::generate().unwrap();
+    let mut member = member_with(&sender, &key, 10);
+    let short = Token::encrypt(&TokenKey::from_bytes(key.secret()), &[0; 18]).unwrap();
+    assert_eq!(member.open(&GROUP, short.as_bytes()), None);
+    assert!(
+        member
+            .open(&GROUP, &contents(1).seal(&key).unwrap())
+            .is_some()
+    );
+}
+
+#[test]
+fn each_sender_has_its_own_window_and_its_packets_are_its_own() {
+    let (a, b) = (
+        IdentityKeys::generate().unwrap(),
+        IdentityKeys::generate().unwrap(),
+    );
+    let (key_a, key_b) = (GroupKey::generate().unwrap(), GroupKey::generate().unwrap());
+    let mut member = member_with(&a, &key_a, 10);
+    member.members = [
+        destination_hash(&name(), &a.public().hash()),
+        destination_hash(&name(), &b.public().hash()),
+    ];
+    let me = member.me;
+    member.take(&key_message(&b, me, &key_b, 10));
+    let from_a = member
+        .open(&GROUP, &contents(5).seal(&key_a).unwrap())
+        .unwrap();
+    let from_b = member
+        .open(&GROUP, &contents(5).seal(&key_b).unwrap())
+        .unwrap();
+    assert_eq!((from_a.0, from_b.0), (a.public().hash(), b.public().hash()));
+    // The key resent keeps its window: the packet is still a replay.
+    let mut resent = key_message(&b, me, &key_b, 10);
+    resent.sequence = 99;
+    member.take(&resent);
+    assert_eq!(
+        member.open(&GROUP, &contents(5).seal(&key_b).unwrap()),
+        None
+    );
+}
+
+#[test]
+fn a_key_held_from_another_sender_is_refused() {
+    let (a, b) = (
+        IdentityKeys::generate().unwrap(),
+        IdentityKeys::generate().unwrap(),
+    );
+    let key_a = GroupKey::generate().unwrap();
+    let mut member = member_with(&a, &key_a, 10);
+    member.members = [
+        destination_hash(&name(), &a.public().hash()),
+        destination_hash(&name(), &b.public().hash()),
+    ];
+    let passed_on = key_message(&b, member.me, &key_a, 11);
+    let members = Some(&member.members[..]);
+    let refused = member.keys.take(&passed_on, &member.me, members, None);
+    assert_eq!(refused, Err(Refusal::Reused));
 }

@@ -6,6 +6,8 @@
 //! The sender keeps a [`ProofWait`] for each group packet: the members it
 //! expects, by rank, with the identity each proved by accepting its key.
 
+use std::collections::BTreeSet;
+
 use ami_crypto::{SHA256_LEN, SIGNATURE_LEN, Signature};
 use ami_types::Destination;
 use ami_wire::{IdentityKeys, IdentityPublic};
@@ -49,8 +51,11 @@ pub struct ProofWait {
 
 impl ProofWait {
     /// Waits until `deadline` for proofs of the packet with `hash` from
-    /// `expected`, each member's destination and identity, by rank. `None`
-    /// for no member or more than [`PROOFS_MAX`].
+    /// `expected`, each member's destination and identity, by rank: in
+    /// strictly ascending order of destination, as the map gives ranks.
+    /// `None` for no member, more than [`PROOFS_MAX`], destinations out of
+    /// that order, or one identity twice, whose signature would prove two
+    /// ranks.
     #[must_use]
     pub fn new(
         hash: [u8; SHA256_LEN],
@@ -58,6 +63,14 @@ impl ProofWait {
         expected: Vec<(Destination, IdentityPublic)>,
     ) -> Option<Self> {
         if expected.is_empty() || expected.len() > PROOFS_MAX {
+            return None;
+        }
+        let ascending = expected.windows(2).all(|pair| match pair {
+            [a, b] => a.0 < b.0,
+            _ => false,
+        });
+        let identities: BTreeSet<_> = expected.iter().map(|(_, id)| id.hash()).collect();
+        if !ascending || identities.len() != expected.len() {
             return None;
         }
         let awaited = expected
@@ -87,10 +100,15 @@ impl ProofWait {
         self.deadline
     }
 
-    /// Takes a proof's `payload`: the member it proves, the first time that
-    /// member's proof checks out. One signature check at most, and none
-    /// for a rank no one has or a member already proven.
-    pub fn take(&mut self, payload: &[u8]) -> Option<Destination> {
+    /// Takes a proof's `payload` arriving at `now`: the member it proves,
+    /// the first time that member's proof checks out by the deadline. One
+    /// signature check at most, and none after the deadline, for a rank no
+    /// one has, or for a member already proven. The caller charges each
+    /// call to the arrival interface's budget.
+    pub fn take(&mut self, now: u64, payload: &[u8]) -> Option<Destination> {
+        if now > self.deadline {
+            return None;
+        }
         let (signature, rank) = payload.split_first_chunk::<SIGNATURE_LEN>()?;
         let [rank] = rank else {
             return None;

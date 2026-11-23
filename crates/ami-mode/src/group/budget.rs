@@ -13,28 +13,33 @@ const HOUR_MS: u128 = 3_600_000;
 /// hour, so refills taken in small steps lose nothing to rounding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProofBudget {
-    budget_us: u128,
+    /// The budget an hour, or `None` for no limit.
+    budget_us: Option<u128>,
     level: u128,
     at_ms: u64,
 }
 
 impl ProofBudget {
-    /// A full bucket of `budget` an hour, at `now`.
+    /// A full bucket of `budget` an hour at `now`, or no limit at all, as
+    /// [`AirTiming::proof_budget`](crate::AirTiming::proof_budget) gives.
     #[must_use]
-    pub fn new(budget: Duration, now: u64) -> Self {
-        let budget_us = budget.as_micros();
+    pub fn new(budget: Option<Duration>, now: u64) -> Self {
+        let budget_us = budget.map(|budget| budget.as_micros());
         Self {
             budget_us,
-            level: budget_us.saturating_mul(HOUR_MS),
+            level: budget_us.map_or(0, |us| us.saturating_mul(HOUR_MS)),
             at_ms: now,
         }
     }
 
     /// Spends `airtime` at `now` if the bucket holds it: true if spent.
     pub fn spend(&mut self, now: u64, airtime: Duration) -> bool {
+        let Some(budget_us) = self.budget_us else {
+            return true;
+        };
         let elapsed = u128::from(now.saturating_sub(self.at_ms));
-        let full = self.budget_us.saturating_mul(HOUR_MS);
-        let refill = self.budget_us.saturating_mul(elapsed);
+        let full = budget_us.saturating_mul(HOUR_MS);
+        let refill = budget_us.saturating_mul(elapsed);
         self.level = self.level.saturating_add(refill).min(full);
         self.at_ms = self.at_ms.max(now);
         let cost = airtime.as_micros().saturating_mul(HOUR_MS);

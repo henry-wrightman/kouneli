@@ -41,12 +41,14 @@ fn each_rank_has_its_slot_and_the_deadline_allows_one_more_and_the_backoff() {
     assert_eq!(slot(10_000, 1_320, 2), (12_640, 13_960));
     // 20 expected at SF10: about 26 s after the packet ends.
     let twenty = expected_map(0..20);
+    let backoff = Duration::from_millis(1_600);
     assert_eq!(
-        deadline(10_000, 1_320, twenty, 1_600),
+        deadline(10_000, 1_320, twenty, backoff),
         10_000 + 21 * 1_320 + 1_600
     );
     assert_eq!(slot(u64::MAX, 1, 9).1, u64::MAX);
-    assert_eq!(deadline(u64::MAX, 1, 1, 1), u64::MAX);
+    assert_eq!(deadline(u64::MAX, 1, 1, backoff), u64::MAX);
+    assert_eq!(deadline(0, 1, 1, Duration::MAX), u64::MAX);
 }
 
 /// Three expected members, by rank, and their keys.
@@ -75,30 +77,59 @@ fn a_proof_counts_once_and_only_from_the_member_with_its_rank() {
     assert_eq!(proof.len(), GROUP_PROOF_PAYLOAD_LEN);
     assert_eq!(proof[64], 1);
     // Another member's rank, another packet, or a truncated proof: nothing.
-    assert_eq!(wait.take(&prove(&keys[1], &hash, 2)), None);
-    assert_eq!(wait.take(&prove(&keys[1], &[8; 32], 1)), None);
-    assert_eq!(wait.take(&proof[..64]), None);
-    assert_eq!(wait.take(&prove(&keys[1], &hash, 3)), None, "no such rank");
+    assert_eq!(wait.take(0, &prove(&keys[1], &hash, 2)), None);
+    assert_eq!(wait.take(0, &prove(&keys[1], &[8; 32], 1)), None);
+    assert_eq!(wait.take(0, &proof[..64]), None);
+    assert_eq!(
+        wait.take(0, &prove(&keys[1], &hash, 3)),
+        None,
+        "no such rank"
+    );
     let mut longer = proof.to_vec();
     longer.push(0);
-    assert_eq!(wait.take(&longer), None);
-    assert_eq!(wait.take(&proof), Some(expected[1].0));
-    assert_eq!(wait.take(&proof), None, "once");
+    assert_eq!(wait.take(0, &longer), None);
+    assert_eq!(wait.take(0, &proof), Some(expected[1].0));
+    assert_eq!(wait.take(0, &proof), None, "once");
     assert_eq!(wait.missed(), [expected[0].0, expected[2].0]);
     assert!(!wait.all_proven());
     for rank in [0, 2] {
         let proof = prove(&keys[usize::from(rank)], &hash, rank);
-        assert!(wait.take(&proof).is_some());
+        assert!(wait.take(0, &proof).is_some());
     }
     assert!(wait.all_proven());
     assert!(wait.missed().is_empty());
 }
 
 #[test]
+fn a_proof_after_the_deadline_counts_for_nothing() {
+    let (keys, expected) = three();
+    let mut wait = ProofWait::new([7; 32], 30_000, expected).unwrap();
+    assert_eq!(wait.take(30_001, &prove(&keys[0], &[7; 32], 0)), None);
+    assert!(wait.take(30_000, &prove(&keys[0], &[7; 32], 0)).is_some());
+}
+
+#[test]
+fn a_wait_needs_members_in_ascending_order_and_each_identity_once() {
+    let (_, expected) = three();
+    let mut reversed = expected.clone();
+    reversed.reverse();
+    assert!(ProofWait::new([0; 32], 0, reversed).is_none());
+    let mut twice = expected.clone();
+    twice[2].1 = twice[0].1;
+    assert!(ProofWait::new([0; 32], 0, twice).is_none());
+    let mut same = expected.clone();
+    same[1].0 = same[0].0;
+    assert!(ProofWait::new([0; 32], 0, same).is_none());
+    assert!(ProofWait::new([0; 32], 0, expected).is_some());
+}
+
+#[test]
 fn res_1_a_wait_holds_at_most_63_members() {
     assert_eq!(PROOFS_MAX, 63);
-    let identity = IdentityKeys::generate().unwrap().public();
-    let member = |b: u8| (Destination::from_bytes([b; 16]), identity);
+    let ids: Vec<_> = (0..64)
+        .map(|_| IdentityKeys::generate().unwrap().public())
+        .collect();
+    let member = |b: u8| (Destination::from_bytes([b; 16]), ids[usize::from(b)]);
     let full: Vec<_> = (0..63).map(member).collect();
     assert!(ProofWait::new([0; 32], 0, full.clone()).is_some());
     let mut over = full;
@@ -111,7 +142,7 @@ fn res_1_a_wait_holds_at_most_63_members() {
 fn group_proofs_spend_at_most_their_budget_an_hour() {
     let ms = Duration::from_millis;
     // 9 s an hour: 1% of an hour, a quarter of it for proofs.
-    let mut budget = ProofBudget::new(ms(9_000), 0);
+    let mut budget = ProofBudget::new(Some(ms(9_000)), 0);
     let mut proofs = 0;
     while budget.spend(0, ms(1_000)) {
         proofs += 1;
@@ -127,7 +158,13 @@ fn group_proofs_spend_at_most_their_budget_an_hour() {
     let later = 400_000 + 2 * 3_600_000;
     assert!(budget.spend(later, ms(9_000)));
     assert!(!budget.spend(later, ms(1)));
-    // A clock that went back refills nothing, and takes nothing back.
+    // A clock that went back refills nothing, and going forward again
+    // refills only from the latest time seen.
     assert!(!budget.spend(0, ms(1)));
-    assert!(ProofBudget::new(ms(1_000), 5).spend(5, ms(1_000)));
+    assert!(!budget.spend(later + 399_999, ms(1_000)));
+    assert!(budget.spend(later + 400_000, ms(1_000)));
+    assert!(ProofBudget::new(Some(ms(1_000)), 5).spend(5, ms(1_000)));
+    // With no allowance, proofs are unlimited.
+    let mut unlimited = ProofBudget::new(None, 0);
+    assert!((0..1_000).all(|_| unlimited.spend(0, Duration::from_secs(60))));
 }

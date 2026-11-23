@@ -5,13 +5,20 @@
 //! in ascending order. A member's rank is its place among the expected
 //! members, so ranks run without a gap and no slot stands empty.
 
+use core::time::Duration;
+
 use ami_types::Destination;
 
-/// The position of `member` in `members`, which are in ascending order, as
-/// a group holds them; `None` if it isn't one or is past the map's 64 bits.
+/// The position of `member` among `members` in ascending order, as a group
+/// holds them, whatever order they are given in; `None` if it isn't one or
+/// is past the map's 64 bits.
 #[must_use]
 pub fn member_index(members: &[Destination], member: &Destination) -> Option<usize> {
-    members.binary_search(member).ok().filter(|i| *i < 64)
+    if !members.contains(member) {
+        return None;
+    }
+    let below = members.iter().filter(|other| *other < member).count();
+    Some(below).filter(|i| *i < 64)
 }
 
 /// The map of the members at `indices`. An index past 64 is left out.
@@ -50,8 +57,9 @@ pub fn slot(end: u64, slot_ms: u16, rank: u8) -> (u64, u64) {
 /// `end`: a slot for each expected member, the access rule's longest
 /// backoff, and one more slot.
 #[must_use]
-pub fn deadline(end: u64, slot_ms: u16, expected: u64, max_backoff_ms: u64) -> u64 {
+pub fn deadline(end: u64, slot_ms: u16, expected: u64, max_backoff: Duration) -> u64 {
     let slots = u64::from(expected.count_ones()).saturating_add(1);
+    let backoff = u64::try_from(max_backoff.as_millis()).unwrap_or(u64::MAX);
     end.saturating_add(u64::from(slot_ms).saturating_mul(slots))
-        .saturating_add(max_backoff_ms)
+        .saturating_add(backoff)
 }

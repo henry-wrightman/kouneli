@@ -16,7 +16,7 @@ fuzz_target!(|data: &[u8]| {
     );
     let expected = vec![(Destination::from_bytes([1; 16]), keys.public())];
     let mut wait = ProofWait::new([7; 32], 0, expected).unwrap();
-    assert_eq!(wait.take(data), None);
+    assert_eq!(wait.take(0, data), None);
     // The real proof still counts after whatever came before.
-    assert!(wait.take(&prove(&keys, &[7; 32], 0)).is_some());
+    assert!(wait.take(0, &prove(&keys, &[7; 32], 0)).is_some());
 });

@@ -1,6 +1,7 @@
 //! The keys a member holds from each sender, and the rules for taking one
 //! (ADR 0016 decision 2, proposed invariant GROUP-2).
 
+use core::ops::RangeInclusive;
 use std::collections::BTreeMap;
 
 use ami_types::{Destination, GroupId, IdentityHash};
@@ -48,6 +49,10 @@ pub enum Refusal {
     /// answered: a replay, or messages crossing. Answering it again would
     /// let a recorded key message make the member transmit.
     Answered,
+    /// A key already held for the group from another sender: a member that
+    /// knows it passing it on as its own, so its packets would be taken as
+    /// that other sender's.
+    Reused,
 }
 
 #[derive(Debug)]
@@ -145,6 +150,9 @@ impl MemberKeys {
             return Err(Refusal::Stale);
         }
         let key = (message.group, message.sender.hash());
+        if self.held_from_another(&key, &message.key) {
+            return Err(Refusal::Reused);
+        }
         if let Some(held) = self.held.get_mut(&key) {
             return held.take(message);
         }
@@ -162,6 +170,16 @@ impl MemberKeys {
         Ok(Acceptance::New)
     }
 
+    /// Whether `key` is held for the group from a sender other than the one
+    /// in `from`: it would open that sender's packets under the wrong sender
+    /// and window.
+    fn held_from_another(&self, from: &(GroupId, IdentityHash), key: &GroupKey) -> bool {
+        self.held
+            .range(senders(&from.0))
+            .filter(|(at, _)| *at != from)
+            .any(|(_, held)| held.current == *key || held.previous.as_ref() == Some(key))
+    }
+
     /// The keys held from `sender` for `group`: the current one, then the
     /// previous one.
     pub fn keys(&self, sender: &IdentityHash, group: &GroupId) -> impl Iterator<Item = &GroupKey> {
@@ -174,10 +192,8 @@ impl MemberKeys {
     /// Every key held for `group`, from every sender: what a member tries on
     /// a group packet, at most two per other member.
     pub fn keys_for_group(&self, group: &GroupId) -> impl Iterator<Item = &GroupKey> {
-        let from = (*group, IdentityHash::from_bytes([0; 16]));
-        let to = (*group, IdentityHash::from_bytes([0xff; 16]));
         self.held
-            .range(from..=to)
+            .range(senders(group))
             .flat_map(|(_, held)| core::iter::once(&held.current).chain(held.previous.as_ref()))
     }
 
@@ -186,11 +202,9 @@ impl MemberKeys {
     /// counter into that key's replay window (ADR 0016 decision 3). The
     /// sender and the contents; `None` if no key opens it, its contents
     /// don't parse, or its counter was seen or is below the window. At most
-    /// two MAC checks a sender, so 126 in a group of 64.
+    /// two MAC checks for each sender held for the group, 64 at most.
     pub fn open(&mut self, group: &GroupId, token: &[u8]) -> Option<(IdentityHash, GroupContents)> {
-        let from = (*group, IdentityHash::from_bytes([0; 16]));
-        let to = (*group, IdentityHash::from_bytes([0xff; 16]));
-        for ((_, sender), held) in self.held.range_mut(from..=to) {
+        for ((_, sender), held) in self.held.range_mut(senders(group)) {
             let keys = [Some(&held.current), held.previous.as_ref()];
             for (key, window) in keys.into_iter().zip(held.windows.iter_mut()) {
                 let Some(plaintext) = key.and_then(|key| unseal(key, token)) else {
@@ -219,4 +233,11 @@ impl MemberKeys {
     pub fn is_empty(&self) -> bool {
         self.held.is_empty()
     }
+}
+
+/// Every sender's place for `group` in the held keys.
+fn senders(group: &GroupId) -> RangeInclusive<(GroupId, IdentityHash)> {
+    let from = (*group, IdentityHash::from_bytes([0; 16]));
+    let to = (*group, IdentityHash::from_bytes([0xff; 16]));
+    from..=to
 }
