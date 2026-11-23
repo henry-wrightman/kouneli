@@ -33,8 +33,9 @@ impl ReplayWindow {
             self.seen = u32::try_from(shift)
                 .ok()
                 .and_then(|shift| self.seen.checked_shl(shift))
-                .unwrap_or(0)
-                | 1;
+                .unwrap_or(0);
+            // The newest counter's bit, which the shift left clear.
+            self.seen |= 1;
             self.top = Some(counter);
             return true;
         }

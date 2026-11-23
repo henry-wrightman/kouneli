@@ -59,7 +59,8 @@ fn contents_too_short_or_long_of_no_class_member_or_slot_are_refused() {
     plaintext.extend(vec![0; GROUP_MESSAGE_MAX + 1]);
     assert_eq!(refused(&plaintext), ContentsError::Length);
     long.message.pop();
-    assert!(long.encode().is_ok());
+    let largest = long.encode().unwrap();
+    assert_eq!(GroupContents::parse(&largest), Ok(long));
     for (expected, slot_ms) in [(0, 1), (1, 0)] {
         let empty = GroupContents {
             expected,

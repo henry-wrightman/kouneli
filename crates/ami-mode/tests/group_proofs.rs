@@ -17,6 +17,7 @@ use ami_wire::{IdentityKeys, IdentityPublic};
 
 #[test]
 fn a_rank_counts_the_expected_members_before_it() {
+    assert_eq!(expected_map([1, 1, 2, 2, 2]), 0b110, "an index once");
     let map = expected_map([1, 4, 5, 63, 64, 99]);
     assert_eq!(map, (1 << 1) | (1 << 4) | (1 << 5) | (1 << 63));
     let ranks: Vec<_> = (0..65)
