@@ -3,6 +3,7 @@
 //! priority, with no I/O. The caller hands it packets with the interface and time they
 //! arrived, and takes frames to send.
 
+mod ami_mode;
 mod announce;
 mod error;
 mod forward;
@@ -72,6 +73,7 @@ pub struct Engine {
     prove_deliveries: bool,
     /// When a driver last asked for frames (D39).
     flushed_at: Millis,
+    ami_mode: ami_mode::AmiMode,
 }
 
 impl Engine {
@@ -112,6 +114,7 @@ impl Engine {
             holds: Holds::default(),
             prove_deliveries: true,
             flushed_at: Millis(0),
+            ami_mode: ami_mode::AmiMode::new(&identity),
         })
     }
 
@@ -129,10 +132,11 @@ impl Engine {
 
     /// The node's destination for `aspect`, announced at `now` on every
     /// interface. The next periodic announce moves a full interval later.
+    /// `ami.node` is Ami mode's: registering it registers nothing (ADR 0013).
     pub fn register(&mut self, aspect: &Aspect, now: Millis) -> Destination {
         let name = NameHash::of(aspect);
         let destination = destination_hash(&name, &self.identity);
-        if self.destinations.insert(destination, name).is_none() {
+        if self.claim(destination, name) {
             let interfaces: Vec<InterfaceId> = self.interfaces.iter().copied().collect();
             self.announce_fresh(name, &interfaces, now);
             self.next_announce = now.saturating_add(ANNOUNCE_INTERVAL);
@@ -166,7 +170,7 @@ impl Engine {
         // The periodic announce keeps its time: opening an interface, which
         // a peer can make happen by connecting, mustn't put it off for the
         // others (D33).
-        let names: Vec<NameHash> = self.destinations.values().copied().collect();
+        let names = self.timed_names();
         for name in names {
             self.announce_fresh(name, &[interface], now);
         }
@@ -241,11 +245,12 @@ impl Engine {
         let produced = self.links.poll(micros(now));
         self.apply(produced);
         self.tick_holds(now);
+        self.tick_ami_mode(now);
         if now < self.next_announce {
             return;
         }
         self.next_announce = now.saturating_add(ANNOUNCE_INTERVAL);
-        let names: Vec<NameHash> = self.destinations.values().copied().collect();
+        let names = self.timed_names();
         let interfaces: Vec<InterfaceId> = self.interfaces.iter().copied().collect();
         for name in names {
             self.announce_fresh(name, &interfaces, now);
@@ -266,7 +271,7 @@ impl Engine {
             .next_deadline_us()
             .map_or(u64::MAX, |us| us.div_ceil(1_000));
         // With nothing registered there is nothing to announce.
-        let announce = if self.destinations.is_empty() {
+        let announce = if !self.has_timed_names() {
             u64::MAX
         } else {
             self.next_announce.0
@@ -279,7 +284,15 @@ impl Engine {
         let receipts = self.receipts.next_expiry().map_or(u64::MAX, |at| at.0);
         // So is a hold that ends, and a held destination's path to ask for.
         let held = self.holds.next_wake().map_or(u64::MAX, |at| at.0);
-        Millis(announce.min(links).min(relays).min(receipts).min(held))
+        let ami = self.ami_mode_wake();
+        Millis(
+            announce
+                .min(links)
+                .min(relays)
+                .min(receipts)
+                .min(held)
+                .min(ami),
+        )
     }
 
     /// The next frame to send: the node's announces, then relayed announces

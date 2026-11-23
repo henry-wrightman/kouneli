@@ -102,6 +102,7 @@ dependencies = [
  "ami-crypto",
  "ami-delivery",
  "ami-link",
+ "ami-mode",
  "ami-route",
  "ami-transfer",
  "ami-types",

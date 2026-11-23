@@ -4,5 +4,22 @@
 //! keys each sender gives the members of a group, and their acceptance.
 //!
 //! State machines with no I/O and no engine, as in `ami-delivery`:
-//! `ami-node` wires them in. Everything is bounded (spec §2). Empty until
-//! stage 2's part 1 fills it.
+//! `ami-node` wires them in. Everything is bounded (spec §2).
+
+mod capabilities;
+mod header;
+mod peers;
+
+use core::time::Duration;
+
+pub use capabilities::{Capabilities, FIELD_LEN, VERSION, field, read_field};
+pub use header::{HEADER_LEN, Header, HeaderError, MESSAGE_VERSION, MessageKind};
+pub use peers::{PEERS_MAX, Peers};
+
+/// The name, with its aspect, of the per-node destination Ami-mode messages
+/// go to: `ami`, aspect `node`, under the node's identity (ADR 0013).
+pub const NODE_ASPECT: &str = "ami.node";
+
+/// How often a node offering Ami mode announces `ami.node`: often enough for
+/// transport nodes to keep its path, rarely enough to cost little airtime.
+pub const NODE_ANNOUNCE_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);

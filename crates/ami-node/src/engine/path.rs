@@ -88,7 +88,12 @@ impl Engine {
         };
         let wanted = request.destination();
         if let Some(&name) = self.destinations.get(&wanted) {
-            if self.path_requests.answer(wanted, interface, now) {
+            if !self.path_requests.answer(wanted, interface, now) {
+                return;
+            }
+            if self.is_ami_node(&wanted) {
+                self.answer_ami_node(interface, now);
+            } else {
                 self.announce_latest(name, interface, CONTEXT_PATH_RESPONSE, now);
             }
             return;
