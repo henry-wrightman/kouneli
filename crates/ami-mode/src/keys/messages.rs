@@ -2,14 +2,16 @@
 //! 2), each after the 2-byte header. Every field is fixed-length.
 //!
 //! - Key message: group 16, key id 8, key 64, recipient 16, emission
-//!   counter 8 (big-endian), nonce 8, sender's public key 64, name hash 10,
+//!   counter 8, sequence 8, sender's public key 64, name hash 10,
 //!   signature 64.
-//! - Key accepted: group 16, key id 8, nonce 8, the key's sender 16,
+//! - Key accepted: group 16, key id 8, sequence 8, the key's sender 16,
 //!   member's public key 64, name hash 10, signature 64.
 //!
-//! The nonce is random for each key message sent, and the acceptance echoes
-//! it, so a recorded acceptance can't be replayed: the sender takes only the
-//! echo of the last nonce it sent that member (spec §11).
+//! Numbers are big-endian. The sequence increases with every key message a
+//! sender sends, and the acceptance echoes it. The sender takes only the
+//! echo of the last one it sent that member, so a recorded acceptance can't
+//! be replayed; a member answers a key it holds only under a higher one, so
+//! a recorded key message can't make it transmit again (spec §11).
 //!
 //! Each signature covers a domain string and every field but itself, with
 //! the key itself as its SHA-256 hash: the public key too, both of whose
@@ -27,8 +29,6 @@ use crate::header::{HEADER_LEN, Header, KEY_ACCEPTED, KEY_MESSAGE, MessageKind};
 
 const ID_LEN: usize = 16;
 
-/// A key message's nonce, which its acceptance echoes.
-pub const NONCE_LEN: usize = 8;
 const KEY_DOMAIN: &[u8] = b"ami.group.key";
 const ACCEPT_DOMAIN: &[u8] = b"ami.group.accepted";
 
@@ -43,6 +43,8 @@ pub enum MessageError {
     Key,
     /// The signature doesn't verify.
     Signature,
+    /// The caller's checks, made before the signature is, refused it.
+    Refused,
 }
 
 /// A sender's key for a group, given to one member (ADR 0016 decision 1).
@@ -55,8 +57,9 @@ pub struct KeyMessage {
     /// The sender's emission counter when it was made: it increases across
     /// restarts (§8), so it orders a sender's keys.
     pub counter: u64,
-    /// Random for each key message sent; the acceptance echoes it.
-    pub nonce: [u8; NONCE_LEN],
+    /// Higher for each key message the sender sends; the acceptance echoes
+    /// it.
+    pub sequence: u64,
     pub sender: IdentityPublic,
     /// The name of the sender's member destination.
     pub name: NameHash,
@@ -70,7 +73,7 @@ impl KeyMessage {
         + TOKEN_KEY_LEN
         + ID_LEN
         + 8
-        + NONCE_LEN
+        + 8
         + PUBLIC_KEY_LEN
         + NAME_HASH_LEN
         + SIGNATURE_LEN;
@@ -89,7 +92,7 @@ impl KeyMessage {
             &sha256(self.key.secret()),
             self.recipient.as_bytes(),
             &self.counter.to_be_bytes(),
-            &self.nonce,
+            &self.sequence.to_be_bytes(),
             &self.sender.to_bytes(),
             self.name.as_bytes(),
         ];
@@ -107,7 +110,7 @@ impl KeyMessage {
             self.key.secret(),
             self.recipient.as_bytes(),
             &self.counter.to_be_bytes(),
-            &self.nonce,
+            &self.sequence.to_be_bytes(),
             &self.sender.to_bytes(),
             self.name.as_bytes(),
             &signature.to_bytes(),
@@ -123,17 +126,35 @@ impl KeyMessage {
     /// A [`MessageError`] for another type or version, the wrong length, an
     /// invalid public key, or a signature that doesn't verify.
     pub fn open(message: &[u8]) -> Result<Self, MessageError> {
+        Self::open_if(message, |_| true)
+    }
+
+    /// As [`KeyMessage::open`], with the signature checked only if `check`
+    /// passes the fields first: cheap checks, and a budget, before the
+    /// costly one.
+    ///
+    /// # Errors
+    ///
+    /// As [`KeyMessage::open`], or [`MessageError::Refused`].
+    pub fn open_if(
+        message: &[u8],
+        check: impl FnOnce(&Self) -> bool,
+    ) -> Result<Self, MessageError> {
         let mut body = body(message, KEY_MESSAGE, Self::LEN)?;
         let opened = Self {
             group: GroupId::from_bytes(take(&mut body)?),
             key: GroupKey::from_parts(take(&mut body)?, take(&mut body)?),
             recipient: IdentityHash::from_bytes(take(&mut body)?),
             counter: u64::from_be_bytes(take(&mut body)?),
-            nonce: take(&mut body)?,
+            sequence: u64::from_be_bytes(take(&mut body)?),
             sender: public_key(take(&mut body)?)?,
             name: NameHash::from_bytes(take(&mut body)?),
         };
-        verify(&opened.sender, &opened.signed(), take(&mut body)?)?;
+        let signature = take(&mut body)?;
+        if !check(&opened) {
+            return Err(MessageError::Refused);
+        }
+        verify(&opened.sender, &opened.signed(), signature)?;
         Ok(opened)
     }
 }
@@ -143,8 +164,8 @@ impl KeyMessage {
 pub struct KeyAccepted {
     pub group: GroupId,
     pub key_id: [u8; KEY_ID_LEN],
-    /// The nonce of the key message it answers.
-    pub nonce: [u8; NONCE_LEN],
+    /// The sequence of the key message it answers.
+    pub sequence: u64,
     /// The identity whose key it accepts.
     pub sender: IdentityHash,
     pub member: IdentityPublic,
@@ -157,7 +178,7 @@ impl KeyAccepted {
     pub const LEN: usize = HEADER_LEN
         + ID_LEN
         + KEY_ID_LEN
-        + NONCE_LEN
+        + 8
         + ID_LEN
         + PUBLIC_KEY_LEN
         + NAME_HASH_LEN
@@ -174,7 +195,7 @@ impl KeyAccepted {
             ACCEPT_DOMAIN,
             self.group.as_bytes(),
             &self.key_id,
-            &self.nonce,
+            &self.sequence.to_be_bytes(),
             self.sender.as_bytes(),
             &self.member.to_bytes(),
             self.name.as_bytes(),
@@ -190,7 +211,7 @@ impl KeyAccepted {
             &Header::new(KEY_ACCEPTED).encode(),
             self.group.as_bytes(),
             &self.key_id,
-            &self.nonce,
+            &self.sequence.to_be_bytes(),
             self.sender.as_bytes(),
             &self.member.to_bytes(),
             self.name.as_bytes(),
@@ -206,16 +227,32 @@ impl KeyAccepted {
     ///
     /// As [`KeyMessage::open`].
     pub fn open(message: &[u8]) -> Result<Self, MessageError> {
+        Self::open_if(message, |_| true)
+    }
+
+    /// As [`KeyMessage::open_if`].
+    ///
+    /// # Errors
+    ///
+    /// As [`KeyMessage::open_if`].
+    pub fn open_if(
+        message: &[u8],
+        check: impl FnOnce(&Self) -> bool,
+    ) -> Result<Self, MessageError> {
         let mut body = body(message, KEY_ACCEPTED, Self::LEN)?;
         let opened = Self {
             group: GroupId::from_bytes(take(&mut body)?),
             key_id: take(&mut body)?,
-            nonce: take(&mut body)?,
+            sequence: u64::from_be_bytes(take(&mut body)?),
             sender: IdentityHash::from_bytes(take(&mut body)?),
             member: public_key(take(&mut body)?)?,
             name: NameHash::from_bytes(take(&mut body)?),
         };
-        verify(&opened.member, &opened.signed(), take(&mut body)?)?;
+        let signature = take(&mut body)?;
+        if !check(&opened) {
+            return Err(MessageError::Refused);
+        }
+        verify(&opened.member, &opened.signed(), signature)?;
         Ok(opened)
     }
 }

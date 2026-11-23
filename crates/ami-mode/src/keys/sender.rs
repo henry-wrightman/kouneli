@@ -1,20 +1,36 @@
 //! A sender's keys for its groups (ADR 0016 decision 1): one current and at
 //! most one previous key per group, which members have accepted each, when
-//! each member was last sent the current key, and the identity each
+//! each member is next due the current key, and the identity each
 //! accepting member proved.
+//!
+//! Key messages spread out: each member is due a new key at a random time
+//! within a spread, and a resend at a random time within a jitter after the
+//! hour, so senders that keyed or rotated together don't all transmit at
+//! once on a shared channel (ADR 0016: "a rotation spreads over hours").
 
 use std::collections::BTreeMap;
 
+use ami_crypto::fill_random;
 use ami_types::{Destination, GroupId, IdentityHash};
 use ami_wire::IdentityPublic;
 
-use ami_crypto::fill_random;
-
-use super::{GroupKey, KeyAccepted, NONCE_LEN};
+use super::{GroupKey, KeyAccepted};
 
 /// How long after a key message a member that hasn't accepted is sent it
 /// again, in milliseconds.
 pub const RESEND_MS: u64 = 60 * 60 * 1_000;
+
+/// How much later than [`RESEND_MS`] a resend goes at most, at random, in
+/// milliseconds (*provisional*).
+pub const RESEND_JITTER_MS: u64 = 10 * 60 * 1_000;
+
+/// How long a group's first key spreads over, in milliseconds: members get
+/// stage-1 copies until they accept it (*provisional*).
+pub const FIRST_SPREAD_MS: u64 = 10 * 60 * 1_000;
+
+/// How long a rotated key spreads over, in milliseconds: packets go under
+/// the previous key meanwhile (*provisional*).
+pub const ROTATION_SPREAD_MS: u64 = 2 * 60 * 60 * 1_000;
 
 /// Key messages a member is sent at most for one key, the first included:
 /// hourly for a day.
@@ -47,20 +63,24 @@ struct Member {
     identity: Option<IdentityPublic>,
     accepted_current: bool,
     accepted_previous: bool,
-    sent_at: Option<u64>,
+    /// When the member is next due the current key, unless it accepts.
+    due_at: u64,
     sends: u8,
-    /// The nonce of the last key message sent, which only an acceptance of
-    /// that message echoes.
-    nonce: Option<[u8; NONCE_LEN]>,
+    /// The sequence of the last key message sent, which only an acceptance
+    /// of that message echoes.
+    sequence: Option<u64>,
 }
 
 /// A key message to send: the current key, the emission counter it was made
-/// at, and a fresh nonce.
+/// at, and the next sequence.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Outgoing {
     pub key: GroupKey,
     pub counter: u64,
-    pub nonce: [u8; NONCE_LEN],
+    pub sequence: u64,
+    /// Whether the key is the group's first since it was keyed, with no
+    /// previous one to send under meanwhile (ADR 0016: `sync`, not `bulk`).
+    pub first: bool,
 }
 
 #[derive(Debug)]
@@ -94,6 +114,8 @@ pub struct SenderKeys {
     /// The sender's own identity, which acceptances must name.
     identity: IdentityHash,
     groups: BTreeMap<GroupId, Sending>,
+    /// The last sequence sent, in any group.
+    sequence: u64,
 }
 
 impl SenderKeys {
@@ -103,6 +125,7 @@ impl SenderKeys {
         Self {
             identity,
             groups: BTreeMap::new(),
+            sequence: 0,
         }
     }
 
@@ -129,7 +152,11 @@ impl SenderKeys {
             return Err(KeysError::TooManyMembers);
         }
         let current = GroupKey::generate().map_err(|_| KeysError::Random)?;
-        let members = members.iter().map(|m| (*m, Member::default())).collect();
+        let member = || Member {
+            due_at: now.saturating_add(jitter(FIRST_SPREAD_MS)),
+            ..Member::default()
+        };
+        let members = members.iter().map(|m| (*m, member())).collect();
         let sending = Sending {
             current,
             counter,
@@ -212,10 +239,7 @@ impl SenderKeys {
         let mut due = Vec::new();
         for (group, sending) in &self.groups {
             for (destination, m) in &sending.members {
-                let rested = m
-                    .sent_at
-                    .is_none_or(|at| now >= at.saturating_add(RESEND_MS));
-                if !m.accepted_current && m.sends < RESENDS_MAX && rested {
+                if m.waits() && now >= m.due_at {
                     due.push((*group, *destination));
                 }
             }
@@ -224,28 +248,53 @@ impl SenderKeys {
     }
 
     /// A key message for `member` of `group` at `now`: the current key, its
-    /// counter and a fresh nonce, recorded as sent. `None` for a member or
-    /// group not keyed here, or with no randomness for the nonce.
+    /// counter and the next sequence, recorded as sent. `None` for a member
+    /// or group not keyed here.
     pub fn send(&mut self, group: &GroupId, member: &Destination, now: u64) -> Option<Outgoing> {
-        let mut nonce = [0_u8; NONCE_LEN];
-        fill_random(&mut nonce).ok()?;
         let sending = self.groups.get_mut(group)?;
         let m = sending.members.get_mut(member)?;
-        m.sent_at = Some(now);
+        let sequence = self.sequence.saturating_add(1);
+        self.sequence = sequence;
+        m.due_at = now
+            .saturating_add(RESEND_MS)
+            .saturating_add(jitter(RESEND_JITTER_MS));
         m.sends = m.sends.saturating_add(1);
-        m.nonce = Some(nonce);
+        m.sequence = Some(sequence);
         Some(Outgoing {
             key: sending.current.clone(),
             counter: sending.counter,
-            nonce,
+            sequence,
+            first: sending.previous.is_none(),
         })
+    }
+
+    /// When a key message is next due after `now`, if ever. Those due by
+    /// `now` are left to the caller, which sends them once it can reach the
+    /// member.
+    #[must_use]
+    pub fn next_due(&self, now: u64) -> Option<u64> {
+        self.groups
+            .values()
+            .flat_map(|sending| sending.members.values())
+            .filter(|m| m.waits() && m.due_at > now)
+            .map(|m| m.due_at)
+            .min()
+    }
+
+    /// When a key is next a rotation old, if any group is keyed.
+    #[must_use]
+    pub fn next_rotation(&self) -> Option<u64> {
+        self.groups
+            .values()
+            .map(|sending| sending.made_at.saturating_add(ROTATION_MS))
+            .min()
     }
 
     /// Takes an acceptance, whose signature has verified. True if it
     /// accepts this sender's current key for one of its groups, from the
-    /// identity behind one of that group's members, and echoes the nonce of
-    /// the last key message sent that member: a recorded acceptance can't be
-    /// replayed, and a late one of an earlier key counts for nothing.
+    /// identity behind one of that group's members, and echoes the sequence
+    /// of the last key message sent that member: a recorded acceptance can't
+    /// be replayed, and a late one of an earlier key counts for nothing.
     pub fn accepted(&mut self, accepted: &KeyAccepted) -> bool {
         if accepted.sender != self.identity {
             return false;
@@ -259,7 +308,7 @@ impl SenderKeys {
         let Some(m) = sending.members.get_mut(&accepted.member_destination()) else {
             return false;
         };
-        if m.nonce != Some(accepted.nonce) {
+        if m.sequence != Some(accepted.sequence) {
             return false;
         }
         m.accepted_current = true;
@@ -276,7 +325,7 @@ impl SenderKeys {
             m.accepted_previous = false;
             m.sends = 0;
             // Only an acceptance of the next key message counts again.
-            m.nonce = None;
+            m.sequence = None;
         }
     }
 
@@ -300,9 +349,9 @@ impl SenderKeys {
             for m in sending.members.values_mut() {
                 m.accepted_previous = m.accepted_current;
                 m.accepted_current = false;
-                m.sent_at = None;
+                m.due_at = now.saturating_add(jitter(ROTATION_SPREAD_MS));
                 m.sends = 0;
-                m.nonce = None;
+                m.sequence = None;
             }
             rotated.push(*group);
         }
@@ -311,5 +360,21 @@ impl SenderKeys {
 
     fn member(&mut self, group: &GroupId, member: &Destination) -> Option<&mut Member> {
         self.groups.get_mut(group)?.members.get_mut(member)
+    }
+}
+
+impl Member {
+    /// Whether the member is still to be sent the current key.
+    const fn waits(&self) -> bool {
+        !self.accepted_current && self.sends < RESENDS_MAX
+    }
+}
+
+/// A random time below `spread`, or none without randomness.
+fn jitter(spread: u64) -> u64 {
+    let mut bytes = [0_u8; 8];
+    match fill_random(&mut bytes) {
+        Ok(()) => u64::from_be_bytes(bytes).checked_rem(spread).unwrap_or(0),
+        Err(_) => 0,
     }
 }

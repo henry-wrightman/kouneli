@@ -78,12 +78,15 @@ fn the_newest_announce_says_what_a_peer_offers() {
     let mut peers = Peers::new();
     assert!(peers.is_empty());
     assert_eq!(peers.get(&peer(1)), Capabilities::NONE);
+    assert_eq!(peers.emission(&peer(1)), None);
     peers.observe(peer(1), 10, Capabilities::GROUPS);
+    assert_eq!(peers.emission(&peer(1)), Some(10));
     assert!(!peers.is_empty());
     assert_eq!(peers.get(&peer(1)), Capabilities::GROUPS);
     // An older announce can't roll it back; a newer one can.
     peers.observe(peer(1), 9, Capabilities::NONE);
     assert_eq!(peers.get(&peer(1)), Capabilities::GROUPS);
+    assert_eq!(peers.emission(&peer(1)), Some(10));
     peers.observe(peer(1), 11, Capabilities::NONE);
     assert_eq!(peers.get(&peer(1)), Capabilities::NONE);
     // On a tie, the one heard last counts.

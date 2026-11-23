@@ -36,6 +36,8 @@ struct Fake {
     max: BTreeMap<Destination, usize>,
     sent: Mutex<Vec<Destination>>,
     resolvers: Mutex<Vec<(Destination, ReceiptResolver)>>,
+    /// Groups the backend heard defined, with their members, or forgotten.
+    heard: Mutex<Vec<(GroupId, Option<Vec<Destination>>)>>,
 }
 
 impl Backend for Fake {
@@ -65,6 +67,15 @@ impl Backend for Fake {
                 Ok(receipt)
             }
         }
+    }
+
+    fn group_defined(&self, group: &GroupId, members: &[Destination]) {
+        let heard = (*group, Some(members.to_vec()));
+        self.heard.lock().unwrap().push(heard);
+    }
+
+    fn group_forgotten(&self, group: &GroupId) {
+        self.heard.lock().unwrap().push((*group, None));
     }
 
     fn link_quality(&self, _peer: &IdentityHash) -> Option<LinkQuality> {
@@ -133,6 +144,18 @@ fn defining_a_group_returns_its_id_and_the_same_list_the_same_id() {
     let id = ami.define_group(&members(&[3, 2, 1])).unwrap();
     assert_eq!(id, group_id(&members(&[1, 2, 3])));
     assert_eq!(ami.define_group(&members(&[1, 2, 3, 3])), Ok(id));
+}
+
+#[test]
+fn the_backend_hears_each_group_defined_as_held_and_each_forgotten() {
+    let ami = node(Fake::default());
+    let id = ami.define_group(&members(&[3, 1, 3])).unwrap();
+    assert!(ami.define_group(&[]).is_err());
+    ami.forget_group(&id);
+    ami.close();
+    assert!(ami.define_group(&members(&[4])).is_err());
+    let heard = ami.backend().heard.lock().unwrap().clone();
+    assert_eq!(heard, [(id, Some(members(&[1, 3]))), (id, None)]);
 }
 
 #[test]

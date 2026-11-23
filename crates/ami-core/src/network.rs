@@ -197,11 +197,21 @@ impl<B: Backend> Network for Ami<B> {
         if self.closed.load(Ordering::Acquire) {
             return Err(GroupError::Closed);
         }
-        self.groups.define(members)
+        let group = self.groups.define(members)?;
+        // The backend gets the list as held: distinct and sorted.
+        if let Some(held) = self.groups.members(&group) {
+            self.backend.group_defined(&group, &held);
+            // Forgotten meanwhile on another thread: so it is there too.
+            if self.groups.members(&group).is_none() {
+                self.backend.group_forgotten(&group);
+            }
+        }
+        Ok(group)
     }
 
     fn forget_group(&self, group: &GroupId) {
         self.groups.forget(group);
+        self.backend.group_forgotten(group);
     }
 
     async fn send_group(

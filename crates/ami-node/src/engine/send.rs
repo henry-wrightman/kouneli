@@ -255,8 +255,9 @@ impl Engine {
             self.queue_link(class, interface, &packet);
         }
         for (destination, class, payload) in produced.deliveries {
+            // Ami-mode messages come as single packets, never on a link.
             if self.is_ami_node(&destination) {
-                self.take_ami_message(&payload);
+                self.drop_ami_message();
                 continue;
             }
             self.inboxes.deliver(&destination, None, class, &payload);

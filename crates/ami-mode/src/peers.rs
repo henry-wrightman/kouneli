@@ -91,6 +91,13 @@ impl Peers {
             .map_or(Capabilities::NONE, |entry| entry.offered)
     }
 
+    /// The emission time of `identity`'s newest announce heard, if it is
+    /// remembered.
+    #[must_use]
+    pub fn emission(&self, identity: &IdentityHash) -> Option<u64> {
+        self.entries.get(identity).map(|entry| entry.emission)
+    }
+
     /// Peers remembered.
     #[must_use]
     pub fn len(&self) -> usize {

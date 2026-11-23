@@ -20,7 +20,7 @@ fn key_message(sender: &IdentityKeys, recipient: IdentityHash) -> KeyMessage {
         key: GroupKey::generate().unwrap(),
         recipient,
         counter: 1_794_928_956,
-        nonce: [5, 4, 3, 2, 1, 0, 9, 8],
+        sequence: 0x0504_0302_0100_0908,
         sender: sender.public(),
         name: name(),
     }
@@ -80,7 +80,7 @@ fn a_key_message_signed_by_another_identity_or_the_wrong_length_is_refused() {
     let accepted = KeyAccepted {
         group: message.group,
         key_id: message.key.id(),
-        nonce: message.nonce,
+        sequence: message.sequence,
         sender: sender.public().hash(),
         member: other.public(),
         name: name(),
@@ -91,12 +91,47 @@ fn a_key_message_signed_by_another_identity_or_the_wrong_length_is_refused() {
 }
 
 #[test]
+fn a_check_on_the_fields_runs_before_the_signature_and_can_refuse() {
+    let sender = IdentityKeys::generate().unwrap();
+    let message = key_message(&sender, IdentityHash::from_bytes([1; 16]));
+    let mut bytes = message.encode(&sender);
+    let last = bytes.len() - 1;
+    bytes[last] ^= 1;
+    let seen = |k: &KeyMessage| *k == message;
+    assert_eq!(
+        KeyMessage::open_if(&bytes, |_| false),
+        Err(MessageError::Refused)
+    );
+    assert_eq!(
+        KeyMessage::open_if(&bytes, seen),
+        Err(MessageError::Signature)
+    );
+    let accepted = KeyAccepted {
+        group: message.group,
+        key_id: message.key.id(),
+        sequence: 3,
+        sender: sender.public().hash(),
+        member: sender.public(),
+        name: name(),
+    };
+    let bytes = accepted.encode(&sender);
+    assert_eq!(
+        KeyAccepted::open_if(&bytes, |_| false),
+        Err(MessageError::Refused)
+    );
+    assert_eq!(
+        KeyAccepted::open_if(&bytes, |a| *a == accepted),
+        Ok(accepted)
+    );
+}
+
+#[test]
 fn a_key_accepted_message_opens_as_written_and_is_bound_to_the_keys_sender() {
     let member = IdentityKeys::generate().unwrap();
     let accepted = KeyAccepted {
         group: GroupId::from_bytes([7; 16]),
         key_id: [9; 8],
-        nonce: [6; 8],
+        sequence: 6,
         sender: IdentityHash::from_bytes([3; 16]),
         member: member.public(),
         name: name(),

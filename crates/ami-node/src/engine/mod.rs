@@ -7,6 +7,7 @@ mod ami_mode;
 mod announce;
 mod error;
 mod forward;
+mod group_keys;
 mod held;
 mod path;
 mod plain;

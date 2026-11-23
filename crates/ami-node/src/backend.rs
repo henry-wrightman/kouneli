@@ -7,7 +7,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use ami_core::Backend;
 use ami_route::Millis;
 use ami_types::{
-    Aspect, Destination, IdentityHash, LinkQuality, Priority, SendError, SendOptions, SendReceipt,
+    Aspect, Destination, GroupId, IdentityHash, LinkQuality, Priority, SendError, SendOptions,
+    SendReceipt,
 };
 use bytes::Bytes;
 
@@ -120,6 +121,18 @@ impl<C: Fn() -> Millis + Send + Sync> Backend for NodeBackend<C> {
     /// Held messages end unconfirmed when the node closes (spec §12).
     fn close(&self) {
         self.engine().abandon_held();
+    }
+
+    /// The engine keeps the group. The driver is told even if nothing was
+    /// queued: keys made now fall due later, so its next wake moved.
+    fn group_defined(&self, group: &GroupId, members: &[Destination]) {
+        let now = (self.clock)();
+        self.engine().define_group(*group, members, now);
+        self.notify();
+    }
+
+    fn group_forgotten(&self, group: &GroupId) {
+        self.engine().forget_group(group);
     }
 
     fn link_quality(&self, peer: &IdentityHash) -> Option<LinkQuality> {

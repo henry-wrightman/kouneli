@@ -2,7 +2,8 @@
 //! type appears in the public API: [`crate::Ami`] wraps one.
 
 use ami_types::{
-    Aspect, Destination, IdentityHash, LinkQuality, Priority, SendError, SendOptions, SendReceipt,
+    Aspect, Destination, GroupId, IdentityHash, LinkQuality, Priority, SendError, SendOptions,
+    SendReceipt,
 };
 use bytes::Bytes;
 
@@ -62,6 +63,19 @@ pub trait Backend: Send + Sync {
     /// receipts unconfirmed (spec §12). Nothing to do for a backend that
     /// doesn't hold.
     fn close(&self) {}
+
+    /// The application defined `group`, whose distinct `members` are given.
+    /// Group delivery's stage 2 takes keys only for groups the node's own
+    /// application defined (ADR 0016). Nothing to do for a backend without
+    /// it.
+    fn group_defined(&self, group: &GroupId, members: &[Destination]) {
+        let _ = (group, members);
+    }
+
+    /// The application forgot `group`, and any keys for it go too.
+    fn group_forgotten(&self, group: &GroupId) {
+        let _ = group;
+    }
 
     /// Recent round-trip time and loss to `peer`, if a link is open (D14).
     fn link_quality(&self, peer: &IdentityHash) -> Option<LinkQuality>;

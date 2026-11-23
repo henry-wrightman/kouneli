@@ -1443,6 +1443,59 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   2. group packets, proofs in slots and fallback copies, measured over LoRa in the simulator with nodes.
 - **Revisit when:** item 16 shows whether members hear a packet end within the slot guard of each other; if not, replies spread at random (ADR 0016's alternative) replace slots.
 
+### D88. How stage 2's keys move (ADR 0016 part 1)
+
+- **Why:** building the key exchange into the engine, and running it in the simulator with a LoRa committee, settled details ADR 0016 left open.
+- **Choices:**
+  - **A sequence, not a random nonce.** It increases with every key message a sender sends, and the acceptance echoes it.
+    - The sender counts only the echo of the last one it sent that member, so a recorded acceptance can't be replayed.
+    - A member answers a key it already holds only under a higher sequence (`Refusal::Answered` otherwise), so a recorded key message can't make it transmit again.
+  - **Key messages spread out at random:**
+    - a group's first key within 10 minutes;
+    - a rotated key within 2 hours;
+    - a resend between 60 and 70 minutes after the last send.
+
+    In the simulator, eight nodes that defined a group together all transmitted at once, and nearly every key message was lost.
+  - **Paths asked for:**
+    - a node asks for a path to a member it knows no identity for, and to a member's `ami.node` it has no path to (ADR 0013);
+    - an answer with no path is lost, and the sender's resend completes the exchange.
+
+    In the simulator, an eight-node committee had exchanged every key after 70 to 73 minutes, one resend round.
+  - **Signature checks on `ami.node` spend the proofs budgets** (the interface's and the node's) rather than budgets of their own.
+    - A message spends one only once its fields show it is for this node: the recipient or the key's sender, a group it defined or keys, its length.
+    - Junk addressed to `ami.node` still costs a decryption, as any single packet does, but no signature check.
+  - **The application's groups reach the engine** through two `Backend` calls, `group_defined` and `group_forgotten`, with defaults that do nothing.
+    - The engine keeps the definitions whether Ami mode is on or not.
+    - Turning Ami mode off forgets every key and what peers offer.
+  - **The key message is 260 bytes and the acceptance 188,** header included.
+  - **Key messages go in `sync` for a group's first key, and in `bulk` for a rotation.** An acceptance goes in `sync` when it takes the first key the member holds from that sender, and in `bulk` otherwise.
+- **Left for later, and known:**
+  - **Keys go to members over any path,** not only a direct one on LoRa (ADR 0016 decision 1). Which members are expected matters only once group packets go, in part 2, which restricts them.
+  - **Every member keys each group it is in,** whether or not it ever sends to it. In Kizuna every member sends.
+  - **A member with several destinations in a group** gets a key message for each. It answers each message once per destination, and only one answer counts each time. If the messages cross, a destination can wait an hour for the resend. ADR 0016 expects a node to rank once.
+  - **Staleness is judged from the peer table.** That table is emptied when Ami mode turns off, and forgets its oldest entries. A key replayed from a sender not in it is judged by counter and sequence alone.
+  - **Any announce offering `groups` runs the send check:** at most 1,024 members due, with no signature.
+- **Revisit when:**
+  - ADR 0013's own budgets and bounded queue for `ami.node` messages are built;
+  - an answer held until its path arrives would shorten the first exchange from an hour to minutes;
+  - item 16 measures key exchange on real radios.
+
+### D89. Line budgets for `ami-node` and `ami-mode` raised for group delivery's stage 2
+
+- **Why:** both crates are at their spec §3 budgets, which count tests as well as source, with stage 2 half built (D87, D88).
+  - **`ami-node`:** 4,313 lines of source and 5,684 of tests, at 9,997 of 10,000.
+    - Part 1's engine wiring (`group_keys`) fits, but the tests that would catch its mutants don't. Those tests cover the path requests, admission before signature checks, and the drop while *groups* isn't offered. `cargo mutants` runs `ami-node`'s mutants against its own tests only, so the simulator's tests don't count.
+  - **`ami-mode`:** 1,555 of source and 1,196 of tests, at 2,751 of 3,000.
+  - **Part 2 adds to both:**
+    - in `ami-mode`, the group packet's token contents and the proof tracking, with fuzz targets;
+    - in `ami-node`, sending the group packet, the sender's silence until the deadline, proofs in slots, fallback copies and the proof budget.
+- **Choice (the human's):** `ami-node` 10,000 to 12,000, `ami-mode` 3,000 to 4,500.
+  - **`ami-mode` takes stage 2's logic** where it can: state machines with no I/O, as `Exchange` is. So it gets the larger share.
+  - **`ami-node` keeps only the wiring.**
+  - **`ami-node` is raised, not split,** as in D84. Its source is still under half its budget, and a split would mostly move tests.
+- **What it doesn't do:** change how budgets are counted (D84's note stands).
+- **Revisit when:** part 2 lands, if either crate is within 500 lines of its budget again, or a crate's source alone nears it.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

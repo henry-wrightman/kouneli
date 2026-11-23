@@ -57,7 +57,7 @@ impl Engine {
             Ok(announce) if announce.identity_hash() == self.identity => {}
             Ok(announce) => {
                 let outcome = self.router.on_announce(&announce, interface, now);
-                self.observe_capabilities(&announce);
+                self.observe_capabilities(&announce, now);
                 let to = announce.destination();
                 self.answer_waiting(&to, now);
                 self.release_held(&to, (outcome, announce.emission_time()), now);
@@ -95,7 +95,7 @@ impl Engine {
         };
         // Messages to ami.node never reach an application stream (ADR 0013).
         if self.is_ami_node(&packet.destination) {
-            self.take_ami_message(payload);
+            self.take_ami_message(payload, interface, now);
             return;
         }
         if self
