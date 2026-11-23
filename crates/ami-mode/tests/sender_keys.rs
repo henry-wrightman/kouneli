@@ -310,4 +310,10 @@ fn key_messages_spread_and_the_next_due_is_after_the_time_given() {
     let early = keys.due(FIRST_SPREAD_MS / 2).len();
     assert!(early > 0 && early < 64, "{early} of 64 in the first half");
     assert_eq!(keys.due(FIRST_SPREAD_MS).len(), 64);
+    // A member due at exactly the time given is the caller's, not a wake.
+    let mut keys = SenderKeys::new(SENDER);
+    keys.define(GROUP, &many[..1], (1, 0)).unwrap();
+    let at = keys.next_due(0).unwrap();
+    assert_eq!(keys.due(at).len(), 1);
+    assert_eq!(keys.next_due(at), None);
 }
