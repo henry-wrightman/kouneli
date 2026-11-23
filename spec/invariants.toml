@@ -136,6 +136,11 @@ tests = [
     "ami-route::reverse::res_1_removed_entries_leave_both_limits_whole",
     "ami-route::reverse::res_1_the_table_stays_within_its_limit_and_the_fastest_full_share_pays",
     "ami-iface::driver::res_1_has_room_until_the_outbound_queue_is_full",
+    "ami-mode::member_keys::res_1_a_member_holds_keys_for_at_most_held_max_senders_and_groups",
+    "ami-mode::sender_keys::res_1_a_sender_keeps_keys_for_at_most_its_groups_and_their_members",
+    "ami-mode::capabilities::res_1_the_peer_table_forgets_the_least_recently_heard_first",
+    "ami-mode::capabilities::res_1_the_default_bound_is_one_per_known_destination",
+    "ami-mode::exchange::nothing_not_for_this_node_spends_a_signature_check",
 ]
 
 [[invariant]]
@@ -211,6 +216,19 @@ text = "A group send tries every member but the node's own destinations, one cop
 tests = [
     "ami-core::groups::group_1_one_members_failure_never_stops_the_others",
     "ami-core::groups::group_1_the_nodes_own_destinations_are_left_out_of_the_send",
+]
+
+[[invariant]]
+id = "GROUP-2"
+text = "A member accepts a group key only for a group its own application defined, only from the identity behind one of that group's member destinations, never one older than a key it holds, and never from a key message meant for another member; it answers a key it already holds only under a higher sequence than any it answered."
+tests = [
+    "ami-mode::member_keys::group_2_a_member_takes_a_key_from_a_member_of_a_group_it_defined",
+    "ami-mode::member_keys::group_2_a_key_for_another_member_a_group_not_defined_or_a_non_member_is_refused",
+    "ami-mode::member_keys::group_2_a_newer_key_replaces_the_current_one_which_is_kept_and_an_older_one_is_refused",
+    "ami-mode::member_keys::group_2_the_current_key_resent_under_any_counter_changes_nothing",
+    "ami-mode::member_keys::group_2_a_key_message_far_older_than_the_senders_newest_announce_is_refused",
+    "ami-mode::exchange::nothing_is_keyed_or_answered_for_a_group_the_node_isnt_in_or_didnt_define",
+    "ami-node::group_keys::two_members_that_offer_groups_give_and_accept_each_others_keys",
 ]
 
 [[invariant]]
