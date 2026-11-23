@@ -12,6 +12,7 @@ use ami_types::limits::MTU;
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 
+use crate::radio::{AirtimeLimit, LoraParams};
 use crate::{IfaceError, InterfaceKind};
 
 /// Packets each queue holds (*provisional*).
@@ -32,6 +33,9 @@ pub struct Interface {
     encryption: bool,
     /// The bitrate the node's announce budget should assume.
     bitrate_bps: u64,
+    /// A radio's LoRa settings and airtime limit, for its timing (D90),
+    /// boxed so an interface handed back in an error stays small.
+    air: Option<Box<(LoraParams, Option<AirtimeLimit>)>>,
 }
 
 /// What an interface has dropped so far.
@@ -111,6 +115,7 @@ impl Interface {
             tasks: Vec::new(),
             encryption: true,
             bitrate_bps: kind.default_bitrate_bps(),
+            air: None,
         };
         let uplink = Uplink {
             incoming: incoming_tx,
@@ -132,6 +137,19 @@ impl Interface {
     /// Sets the bitrate the node's announce budget should assume.
     pub(crate) const fn set_bitrate_bps(&mut self, bitrate_bps: u64) {
         self.bitrate_bps = bitrate_bps;
+    }
+
+    /// Records a radio's LoRa settings and its region's airtime limit.
+    pub(crate) fn set_air(&mut self, lora: LoraParams, limit: Option<AirtimeLimit>) {
+        self.air = Some(Box::new((lora, limit)));
+    }
+
+    /// A LoRa radio's settings and its region's airtime limit, if any, from
+    /// which the node's driver works out the interface's timing (D90).
+    /// `None` for anything but a LoRa radio.
+    #[must_use]
+    pub fn air(&self) -> Option<(LoraParams, Option<AirtimeLimit>)> {
+        self.air.as_deref().copied()
     }
 
     /// The bitrate the node's announce budget should assume (D21): the

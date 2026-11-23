@@ -6,6 +6,7 @@
 //! State machines with no I/O and no engine, as in `ami-delivery`:
 //! `ami-node` wires them in. Everything is bounded (spec §2).
 
+mod air;
 mod capabilities;
 mod header;
 mod keys;
@@ -13,6 +14,7 @@ mod peers;
 
 use core::time::Duration;
 
+pub use air::{AirTiming, AirTimingError, BACKOFF_MAX, GROUP_PROOF_LEN, SLOT_GUARD};
 pub use capabilities::{Capabilities, FIELD_LEN, VERSION, field, read_field};
 pub use header::{
     HEADER_LEN, Header, HeaderError, KEY_ACCEPTED, KEY_MESSAGE, MESSAGE_VERSION, MessageKind,

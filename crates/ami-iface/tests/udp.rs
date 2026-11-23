@@ -31,6 +31,7 @@ fn datagrams_carry_one_packet_each_way() {
             .await
             .unwrap();
         assert_eq!(a.kind(), InterfaceKind::Udp);
+        assert_eq!(a.air(), None, "only a LoRa radio has air settings");
         a.send(vec![7; MTU]).unwrap();
         let mut buf = vec![0; MTU + 1];
         let (len, _) = timeout(Duration::from_secs(5), peer.recv_from(&mut buf))

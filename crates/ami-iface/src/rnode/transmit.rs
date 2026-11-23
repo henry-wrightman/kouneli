@@ -34,6 +34,12 @@ pub const PREAMBLE_ALLOWANCE: u16 = 20;
 /// it, such as to check the channel is clear. *Hardware*, so *provisional*.
 pub const DEVICE_DELAY_ALLOWANCE: Duration = Duration::from_millis(50);
 
+/// The longest an RNode waits, listening first, once the channel clears
+/// before it transmits: the access rule's backoff that a group packet's
+/// deadline allows for (ADR 0016 decision 5, *provisional* until real
+/// radios are measured, Phase 3 item 16).
+pub const LISTEN_BACKOFF_MAX: Duration = Duration::from_millis(1_600);
+
 /// The furthest ahead of now a frame may be booked (*provisional*), so the
 /// driver never holds more than this much waiting.
 pub const MAX_BACKLOG: Duration = Duration::from_secs(30);
@@ -209,6 +215,14 @@ pub fn packet_airtime(lora: &LoraParams, len: usize) -> Result<Duration, Refusal
             return Ok(total);
         }
     }
+}
+
+/// The longest an RNode takes to start transmitting a packet of `len` bytes
+/// once it is handed over: the serial write and the device's delay. A
+/// group packet's reply slot allows for it (D90).
+#[must_use]
+pub fn start_delay(len: usize) -> Duration {
+    serial_time(len).saturating_add(DEVICE_DELAY_ALLOWANCE)
 }
 
 /// The longest it takes to write a packet of `len` bytes to the device: KISS

@@ -15,7 +15,7 @@ use std::time::Instant;
 
 use core::time::Duration;
 
-use ami_iface::radio::{Bandwidth, Channel, CodingRate, Region, SpreadingFactor};
+use ami_iface::radio::{Bandwidth, Channel, CodingRate, LoraParams, Region, SpreadingFactor};
 use ami_iface::rnode::{RnodeConfig, TransmitGate, open_port, start};
 use ami_iface::{FrameDecoder, Framing, Interface, InterfaceId, InterfaceKind};
 use ami_types::Destination;
@@ -268,6 +268,27 @@ fn radio_1_a_frame_over_the_airtime_limit_is_refused_body() {
     });
     let next = device.frames.recv_timeout(Duration::from_millis(300));
     assert_eq!(next.err(), Some(RecvTimeoutError::Timeout));
+}
+
+#[test]
+fn an_rnodes_interface_carries_its_lora_settings_and_its_regions_airtime_limit() {
+    within(an_rnodes_interface_carries_its_lora_settings_and_its_regions_airtime_limit_body);
+}
+
+fn an_rnodes_interface_carries_its_lora_settings_and_its_regions_airtime_limit_body() {
+    let eu = config(Region::Eu868, 868_100_000, Bandwidth::Khz125, 10);
+    let (port, _device) = device(true);
+    let interface = start(ID, port, eu).unwrap();
+    let (lora, limit) = interface.air().unwrap();
+    let sf10 = SpreadingFactor::new(10).unwrap();
+    let expected = LoraParams::new(sf10, Bandwidth::Khz125, CodingRate::Cr4_5);
+    assert_eq!(lora, expected);
+    assert_eq!(lora.nominal_bit_rate_bps(), interface.bitrate_bps());
+    assert_eq!(limit.unwrap().per_hour(), Duration::from_millis(3_600));
+    // US 915 MHz at 500 kHz has no airtime limit.
+    let (port, _device) = device(true);
+    let interface = start(ID, port, us()).unwrap();
+    assert_eq!(interface.air().map(|(_, limit)| limit), Some(None));
 }
 
 #[test]

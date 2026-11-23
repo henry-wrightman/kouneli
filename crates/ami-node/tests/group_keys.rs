@@ -15,12 +15,12 @@ use ami_core::Backend;
 use ami_mode::{
     Capabilities, FIRST_SPREAD_MS, KEY_MESSAGE, MESSAGE_VERSION, RESEND_JITTER_MS, RESEND_MS,
 };
-use ami_node::{ANNOUNCE_INTERVAL, Engine, NodeBackend};
+use ami_node::{ANNOUNCE_INTERVAL, AirTiming, Engine, NodeBackend};
 use ami_route::{AdmissionConfig, Millis, Rate, RouterConfig};
 use ami_types::limits::MTU;
 use ami_types::{Destination, GroupId, Priority};
 use ami_wire::Packet;
-use common::{NOW, aspect, engine, engine_with};
+use common::{LINK, NOW, aspect, engine, engine_with};
 
 const GROUP: GroupId = GroupId::from_bytes([7; 16]);
 
@@ -230,4 +230,27 @@ fn the_backend_tells_the_driver_of_each_group_defined_and_forgets_each_forgotten
     assert!(backend.engine().next_wake() < SPREAD);
     backend.group_forgotten(&GROUP);
     assert!(backend.engine().next_wake() >= SPREAD);
+}
+
+#[test]
+fn an_open_interface_keeps_its_air_timing_until_it_closes() {
+    let (mut a, _) = engine(1);
+    let ms = core::time::Duration::from_millis;
+    let timing = AirTiming::new(ms(1_250), ms(50), ms(1_600), None).unwrap();
+    assert!(!a.set_air_timing(ami_types::InterfaceId::new(9), timing));
+    assert_eq!(a.air_timing(LINK), None);
+    assert!(a.set_air_timing(LINK, timing));
+    assert_eq!(a.air_timing(LINK), Some(timing));
+    // Ami mode's state goes when it's turned off; the interface's doesn't.
+    a.set_ami_mode(Capabilities::GROUPS, NOW);
+    a.set_ami_mode(Capabilities::NONE, NOW);
+    assert_eq!(a.air_timing(LINK), Some(timing));
+    a.close_interface(LINK);
+    assert_eq!(a.air_timing(LINK), None);
+    assert!(a.open_interface(LINK, 10_000_000, true, NOW));
+    assert_eq!(
+        a.air_timing(LINK),
+        None,
+        "a reopened interface starts without"
+    );
 }

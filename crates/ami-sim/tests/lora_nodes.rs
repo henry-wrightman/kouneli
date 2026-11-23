@@ -8,9 +8,11 @@
 use std::time::Duration;
 
 use ami_core::{Aspect, Delivery, Inbound, InboundConfig, Network, Priority, SendReceipt};
+use ami_iface::rnode::packet_airtime;
+use ami_node::GROUP_PROOF_LEN;
 use ami_sim::{
-    Access, AirConfig, AirId, AirRadioConfig, Bandwidth, CodingRate, ConnectError, LoraParams, Ppm,
-    SimNet, SimNode, SpreadingFactor,
+    Access, AirConfig, AirId, AirRadioConfig, Bandwidth, CodingRate, ConnectError, DutyCycleLimit,
+    LoraParams, Ppm, SimNet, SimNode, SpreadingFactor,
 };
 use bytes::Bytes;
 
@@ -188,4 +190,37 @@ fn a_range_set_after_joining_applies_at_once() {
     assert!(net.set_air_range(air, &a, &b, None));
     net.run_for(Duration::from_secs(11 * 60));
     assert_eq!(heard(&net), before);
+}
+
+#[test]
+fn a_radio_on_a_channel_gives_its_node_the_channels_timing() {
+    let mut net = SimNet::new(9);
+    let air = channel(&mut net);
+    let (a, b) = (
+        net.add_node(InboundConfig::default()).unwrap(),
+        net.add_node(InboundConfig::default()).unwrap(),
+    );
+    let mut limited = AirRadioConfig::rnode(32, 32);
+    limited.turnaround = Duration::from_millis(30);
+    limited.duty_cycle = Some(DutyCycleLimit {
+        window: Duration::from_secs(3_600),
+        max_share: Ppm::new(10_000).unwrap(),
+        history_capacity: 1_024,
+    });
+    net.join_air(&a, air, AirRadioConfig::rnode(32, 32))
+        .unwrap();
+    net.join_air(&b, air, limited).unwrap();
+    let timing = |node: &SimNode| {
+        let engine = node.network().backend().engine();
+        engine.air_timing(ami_types::InterfaceId::new(1)).unwrap()
+    };
+    let expected = packet_airtime(&lora(), GROUP_PROOF_LEN).unwrap();
+    let a = timing(&a);
+    assert_eq!(a.proof_airtime(), expected);
+    assert_eq!(a.turnaround(), Duration::from_millis(50));
+    assert_eq!(a.max_backoff(), Duration::from_millis(25 * 32));
+    assert_eq!(a.hourly_allowance(), None);
+    let b = timing(&b);
+    assert_eq!(b.hourly_allowance(), Some(Duration::from_secs(36)));
+    assert_eq!(b.turnaround(), Duration::from_millis(30), "the radio's own");
 }

@@ -26,6 +26,18 @@ pub struct AirtimeLimit {
     pub max_share_ppm: u32,
 }
 
+impl AirtimeLimit {
+    /// The airtime the limit allows in an hour, at most the hour itself.
+    #[must_use]
+    pub fn per_hour(&self) -> Duration {
+        let hour = Duration::from_secs(3_600);
+        let share = self.max_share_ppm.min(PPM_SCALE);
+        hour.checked_mul(share)
+            .and_then(|scaled| scaled.checked_div(PPM_SCALE))
+            .unwrap_or(hour)
+    }
+}
+
 /// Why a limiter couldn't be made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LimitError {

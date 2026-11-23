@@ -18,9 +18,10 @@ use std::thread;
 use std::time::Duration;
 
 use ami_core::InboundConfig;
-use ami_iface::radio::{Bandwidth, Channel, CodingRate, Region, SpreadingFactor};
-use ami_iface::rnode::{Rnode, RnodeConfig};
+use ami_iface::radio::{Bandwidth, Channel, CodingRate, LoraParams, Region, SpreadingFactor};
+use ami_iface::rnode::{Rnode, RnodeConfig, packet_airtime, start_delay};
 use ami_iface::{FrameDecoder, Framing, InterfaceId};
+use ami_node::GROUP_PROOF_LEN;
 use ami_runner::{Node, NodeOptions};
 use tokio::time::{Instant, sleep};
 
@@ -87,13 +88,17 @@ impl Write for Device {
 }
 
 fn rnode(region: Region, frequency_hz: u64) -> Rnode {
+    rnode_at(region, frequency_hz, 7)
+}
+
+fn rnode_at(region: Region, frequency_hz: u64, sf: u8) -> Rnode {
     Rnode::new(RnodeConfig {
         region,
         channel: Channel {
             frequency_hz,
             bandwidth: Bandwidth::Khz125,
         },
-        spreading_factor: SpreadingFactor::new(7).unwrap(),
+        spreading_factor: SpreadingFactor::new(sf).unwrap(),
         coding_rate: CodingRate::Cr4_5,
         tx_power_dbm: 10,
     })
@@ -133,6 +138,62 @@ fn an_ism_rnode_carries_encryption() {
         node.open_rnode(rnode(Region::Eu868, 868_100_000), || Ok(Device::new(false)));
         soon(Duration::from_secs(5), || node.interfaces() == 1).await;
         assert!(node.inspect(|engine| engine.encryption_allowed(InterfaceId::new(1))));
+    });
+}
+
+#[test]
+fn an_rnodes_air_timing_reaches_the_node_from_its_settings_and_region() {
+    run(async {
+        let node = node();
+        node.open_rnode(rnode(Region::Eu868, 868_100_000), || Ok(Device::new(false)));
+        soon(Duration::from_secs(5), || node.interfaces() == 1).await;
+        let timing = node.inspect(|engine| engine.air_timing(InterfaceId::new(1)));
+        let timing = timing.unwrap();
+        // 84 bytes at SF7 and 125 kHz, the serial write and RNode's delay,
+        // its backoff, and 0.1% of an hour at 868.1 MHz.
+        let lora = LoraParams::new(
+            SpreadingFactor::new(7).unwrap(),
+            Bandwidth::Khz125,
+            CodingRate::Cr4_5,
+        );
+        let proof = packet_airtime(&lora, GROUP_PROOF_LEN).unwrap();
+        assert_eq!(timing.proof_airtime(), proof);
+        assert_eq!(timing.turnaround(), start_delay(GROUP_PROOF_LEN));
+        assert!(timing.turnaround() > Duration::from_millis(50));
+        assert_eq!(timing.max_backoff(), Duration::from_millis(1_600));
+        assert_eq!(
+            timing.hourly_allowance(),
+            Some(Duration::from_millis(3_600))
+        );
+        // An amateur channel gets its timing too: the engine sends group
+        // packets only where encryption is allowed.
+        let other = node_amateur_timing().await;
+        assert!(other.is_some());
+    });
+}
+
+/// The timing a node gives an amateur RNode's interface.
+async fn node_amateur_timing() -> Option<ami_node::AirTiming> {
+    let node = node();
+    node.open_rnode(rnode(Region::Amateur, 433_775_000), || {
+        Ok(Device::new(false))
+    });
+    soon(Duration::from_secs(5), || node.interfaces() == 1).await;
+    node.inspect(|engine| engine.air_timing(InterfaceId::new(1)))
+}
+
+#[test]
+fn an_rnode_whose_regions_allowance_cant_pay_for_a_proof_gets_no_timing() {
+    run(async {
+        // At SF10, a proof takes about a second; 0.1% of an hour gives proofs
+        // 0.9 s.
+        let node = node();
+        let slow = rnode_at(Region::Eu868, 868_100_000, 10);
+        node.open_rnode(slow, || Ok(Device::new(false)));
+        soon(Duration::from_secs(5), || node.interfaces() == 1).await;
+        let id = InterfaceId::new(1);
+        assert!(node.inspect(|engine| engine.encryption_allowed(id)));
+        assert_eq!(node.inspect(|engine| engine.air_timing(id)), None);
     });
 }
 

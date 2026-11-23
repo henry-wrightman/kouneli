@@ -118,6 +118,13 @@ impl Rnode {
             interface.refuse_encryption();
         }
         interface.set_bitrate_bps(self.bitrate_bps());
+        let config = self.config;
+        let lora = LoraParams::new(
+            config.spreading_factor,
+            config.channel.bandwidth,
+            config.coding_rate,
+        );
+        interface.set_air(lora, session.rules().airtime);
         let mut driver = Driver {
             port,
             session,

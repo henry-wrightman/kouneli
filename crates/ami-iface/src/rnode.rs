@@ -28,8 +28,8 @@ pub use session::{
 };
 pub use thread::{Rnode, start};
 pub use transmit::{
-    DEVICE_DELAY_ALLOWANCE, MAX_BACKLOG, PART_HEADER_ALLOWANCE, PREAMBLE_ALLOWANCE, Refusal, Slot,
-    TransmitGate, packet_airtime,
+    DEVICE_DELAY_ALLOWANCE, LISTEN_BACKOFF_MAX, MAX_BACKLOG, PART_HEADER_ALLOWANCE,
+    PREAMBLE_ALLOWANCE, Refusal, Slot, TransmitGate, packet_airtime, start_delay,
 };
 
 const DATA: u8 = 0x00;

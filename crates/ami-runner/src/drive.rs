@@ -16,7 +16,7 @@ use tokio::sync::{Notify, mpsc};
 use tokio::time::{Instant, sleep_until};
 
 use crate::node::{Backend, Shared};
-use crate::{clock, emission};
+use crate::{clock, emission, radio};
 
 /// How soon to look again when frames wait for a full interface.
 const RETRY: Duration = Duration::from_millis(5);
@@ -187,6 +187,11 @@ fn apply(network: &Ami<Backend>, shared: &Shared, interfaces: &mut Vec<Interface
             // Marked before the driver takes any frame: only the node's own
             // announces are queued by then (D65).
             if interface.encryption_allowed() || engine.set_encryption_allowed(id, false) {
+                let air = interface.air();
+                if let Some(timing) = air.and_then(|(lora, limit)| radio::air_timing(&lora, limit))
+                {
+                    let _ = engine.set_air_timing(id, timing);
+                }
                 interfaces.push(interface);
             } else {
                 engine.close_interface(id);

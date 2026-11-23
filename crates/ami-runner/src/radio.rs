@@ -7,7 +7,9 @@
 use std::io::{self, Read, Write};
 use std::sync::Arc;
 
-use ami_iface::rnode::Rnode;
+use ami_iface::radio::{AirtimeLimit, LoraParams};
+use ami_iface::rnode::{LISTEN_BACKOFF_MAX, Rnode, packet_airtime, start_delay};
+use ami_node::{AirTiming, GROUP_PROOF_LEN};
 use tokio::task::spawn_blocking;
 use tokio::time::{Instant, sleep};
 
@@ -68,4 +70,16 @@ where
         }
         wait = backoff(wait);
     }
+}
+
+/// The engine's timing for a LoRa radio's interface (D90): a group proof's
+/// airtime at its settings, how long the RNode takes to start sending one
+/// (the serial write and the device's delay), its longest backoff, and the
+/// airtime its region allows in an hour. `None` where a proof can't be sent
+/// there, or the region's allowance can't pay for one (D90).
+pub(crate) fn air_timing(lora: &LoraParams, limit: Option<AirtimeLimit>) -> Option<AirTiming> {
+    let proof = packet_airtime(lora, GROUP_PROOF_LEN).ok()?;
+    let allowance = limit.map(|limit| limit.per_hour());
+    let turnaround = start_delay(GROUP_PROOF_LEN);
+    AirTiming::new(proof, turnaround, LISTEN_BACKOFF_MAX, allowance).ok()
 }
