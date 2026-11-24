@@ -1706,6 +1706,19 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Reporting refusals:** the RNode's airtime gate and the simulator's channel know when they refuse a frame. Reporting that would let its wait fall back to D61's at once, rather than after the bound.
 - **Revisit when:** item 16 measures real radios, or Kizuna's committee rate is known.
 
+### D98. Line budgets for `ami-node` and `amid` raised
+
+- **Why:** both crates are at their spec §3 budgets, which count tests as well as source.
+  - **`ami-node`:** 12,000 of 12,000, with 5,071 of source and 6,929 of tests. Group delivery's stage 2 (D88 to D97) took the room D89 gave it.
+  - **`amid`:** 4,998 of 5,000, with 2,372 of source and 2,610 of tests. 1,759 of those tests are the interop suite and its rig, which grows with each thing the reference must be checked against (D96).
+- **Choice (the human's):** `ami-node` 12,000 to 14,000, `amid` 5,000 to 6,000.
+  - **Raised, not split,** as D84 and D89 did. `ami-node`'s source is still under half its budget, and a split would mostly move tests.
+  - **The seam for a later split:** the outbound scheduler (`outbound`, `class_shares` and `budget`) depends on nothing in the engine. It is 428 lines of source and 388 of tests, and D84 named it first. The path machinery (`path_waits`, `path_requests`, `relay_links`) is next, at about 650.
+- **What it doesn't do:** change how budgets are counted (D84's note stands).
+- **Revisit when:**
+  - either crate is within 500 lines of its budget again;
+  - `ami-node`'s source alone passes half its budget, when the scheduler moves to a crate of its own.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
