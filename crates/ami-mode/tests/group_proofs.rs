@@ -110,6 +110,18 @@ fn a_proof_after_the_deadline_counts_for_nothing() {
 }
 
 #[test]
+fn a_deadline_set_once_the_packet_has_left_replaces_the_first() {
+    let (keys, expected) = three();
+    let mut wait = ProofWait::new([7; 32], 30_000, expected).unwrap();
+    wait.set_deadline(50_000);
+    assert_eq!(wait.deadline(), 50_000);
+    assert!(wait.take(40_000, &prove(&keys[0], &[7; 32], 0)).is_some());
+    wait.set_deadline(10_000);
+    assert_eq!(wait.take(20_000, &prove(&keys[1], &[7; 32], 1)), None);
+    assert!(wait.take(10_000, &prove(&keys[1], &[7; 32], 1)).is_some());
+}
+
+#[test]
 fn a_wait_needs_members_in_ascending_order_and_each_identity_once() {
     let (_, expected) = three();
     let mut reversed = expected.clone();
