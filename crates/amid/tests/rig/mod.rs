@@ -120,6 +120,14 @@ pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+/// A TCP port on 127.0.0.1 that was free a moment ago. Another program
+/// could take it before the reference binds it, which fails the test at
+/// startup, never silently.
+pub fn free_port() -> u16 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.local_addr().unwrap().port()
+}
+
 /// Held while UDP tests pick ports and start both sides, so parallel tests
 /// can't take each other's ports between the pick and the bind.
 pub static UDP_PORTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -144,7 +152,7 @@ pub struct Reference {
     pub destination: String,
     pub events: Receiver<String>,
     stdin: ChildStdin,
-    _config: Dir,
+    config: Dir,
 }
 
 impl Reference {
@@ -194,9 +202,14 @@ impl Reference {
             destination: field(&ready, "destination"),
             events,
             stdin: process.0.stdin.take().unwrap(),
-            _config: config,
+            config,
             _process: process,
         }
+    }
+
+    /// The reference's own log so far: Reticulum logs its exceptions there.
+    pub fn log(&self) -> String {
+        fs::read_to_string(self.config.0.join("logfile")).unwrap_or_default()
     }
 
     pub fn command(&mut self, json: &str) {

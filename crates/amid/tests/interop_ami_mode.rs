@@ -6,8 +6,9 @@
 //!   field, with stamping on, and `ami.node`'s too.
 //! - A reference transport node carries `ami.node`'s announce and the key
 //!   messages between two Ami nodes.
-//! - The reference ignores a group packet and a group proof: nothing reaches
-//!   its application and nothing is passed on.
+//! - The reference ignores a group packet addressed to its own destination
+//!   and a group proof: nothing reaches its application, and it logs no
+//!   exception and goes on answering.
 //!
 //! The tests need the reference installed by `interop/setup.sh`, so they are
 //! ignored by default:
@@ -26,17 +27,17 @@
 mod rig;
 
 use std::future::Future;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ami_core::{Aspect, Destination, InboundConfig, Network, Priority, SendError};
-use ami_iface::{TcpConfig, encode_frame};
+use ami_iface::{FrameDecoder, TcpConfig, encode_frame};
 use ami_node::{IdentityKeys, Millis};
 use ami_runner::emission::EmissionStore;
 use ami_runner::{Node, NodeOptions};
 use bytes::Bytes;
-use rig::{Amid, Dir, Reference, WAIT, field, wait_within};
+use rig::{Amid, Dir, Reference, WAIT, field, free_port, wait_within};
 use tokio::time::sleep;
 
 /// The field an announce opens with while the node offers *groups*: a zero
@@ -96,12 +97,6 @@ fn local() -> Local {
     Local { node, _dir: dir }
 }
 
-/// A TCP port on 127.0.0.1 that was free a moment ago.
-fn free_port() -> u16 {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.local_addr().unwrap().port()
-}
-
 fn aspect() -> Aspect {
     Aspect::new("kizuna.zone").unwrap()
 }
@@ -137,10 +132,10 @@ fn compat_1_a_reference_transport_node_carries_ami_node_and_group_keys() {
 }
 
 /// A group packet as Ami sends one: header type 1, broadcast, destination
-/// type *group*, data (spec §6, ADR 0016), to an address no one has.
-fn group_packet() -> Vec<u8> {
+/// type *group*, data (spec §6, ADR 0016), addressed to `to`.
+fn group_packet(to: &[u8; 16]) -> Vec<u8> {
     let mut packet = vec![0b0000_0100, 0];
-    packet.extend_from_slice(&[0x5a; 16]);
+    packet.extend_from_slice(to);
     packet.push(0);
     packet.extend(std::iter::repeat_n(0xa5, 448));
     packet
@@ -154,6 +149,54 @@ fn group_proof() -> Vec<u8> {
     packet.push(0);
     packet.extend(std::iter::repeat_n(0x11, 65));
     packet
+}
+
+/// `rnstransport.path.request`'s plain destination
+/// (`ami_wire::path_request_destination`, D44).
+const PATH_REQUEST: &str = "6b9f66014d9853faab220fba47d02761";
+
+/// A path request for `wanted`, from a node that doesn't relay: a plain
+/// broadcast with the destination wanted and a tag.
+fn path_request(wanted: &Destination) -> Vec<u8> {
+    let mut packet = vec![0b0000_1000, 0];
+    packet.extend_from_slice(&unhex(PATH_REQUEST));
+    packet.push(0);
+    packet.extend_from_slice(wanted.as_bytes());
+    packet.extend_from_slice(&[0x77; 16]);
+    packet
+}
+
+/// Whether a path answer for `of` comes back on `stream` within [`WAIT`]:
+/// an announce of it with the path-response context, 0x0B (D44), which
+/// the rebroadcasts of its announce don't carry.
+fn path_answer_comes_back(stream: &mut TcpStream, of: &Destination) -> bool {
+    stream
+        .set_read_timeout(Some(Duration::from_millis(100)))
+        .unwrap();
+    let mut frames = FrameDecoder::new(600);
+    let mut buf = [0; 1_024];
+    let until = Instant::now().checked_add(WAIT).unwrap();
+    while Instant::now() < until {
+        let Ok(read) = stream.read(&mut buf) else {
+            continue;
+        };
+        if frames.push(&buf[..read]).iter().any(|f| path_answer(f, of)) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether `frame` is an announce of `of` answering a path request: its
+/// destination and context follow the flags and hops, after a transport ID
+/// with header type 2.
+fn path_answer(frame: &[u8], of: &Destination) -> bool {
+    let (destination, context) = if frame[0] & 0b0100_0000 == 0 {
+        (&frame[2..18], frame[18])
+    } else {
+        (&frame[18..34], frame[34])
+    };
+    frame[0] & 0b11 == 1 && destination == of.as_bytes() && context == 0x0B
 }
 
 /// Sends to `to` once a path is known, for at most [`WAIT`].
@@ -171,49 +214,62 @@ async fn send_when_known(from: &Node, to: &Destination, payload: &'static [u8]) 
 
 #[test]
 #[ignore = "needs the reference: AMI_INTEROP_PYTHON=$(interop/setup.sh)"]
-fn compat_1_the_reference_ignores_group_packets_and_proofs_and_passes_none_on() {
+fn compat_1_the_reference_ignores_a_group_packet_to_its_own_address_and_a_group_proof() {
     let port = free_port();
     let mut reference = Reference::start_transport_server(port);
     run(async {
         let b = local();
-        b.node.register(&aspect());
+        let at_b = b.node.register(&aspect());
         b.node
             .dial(([127, 0, 0, 1], port).into(), TcpConfig::default());
-        sleep(Duration::from_secs(3)).await;
-        let received = b.node.traffic().1;
+        let b_hex = at_b.to_string();
+        next_event(&reference, "announce", |l| field(l, "destination") == b_hex).await;
+        // Straight to the reference, on a connection of their own: a group
+        // packet to the address of its own destination, which is a single
+        // one, and a group proof.
+        let own = unhex(&reference.destination);
         let mut injector = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        for packet in [group_packet(), group_proof()] {
+        for packet in [group_packet(&own), group_proof()] {
             injector.write_all(&encode_frame(&packet)).unwrap();
         }
-        sleep(Duration::from_secs(3)).await;
-        assert_eq!(b.node.traffic().1, received, "passed on to another node");
+        // It read them: it answers a path request sent after them.
+        injector
+            .write_all(&encode_frame(&path_request(&at_b)))
+            .unwrap();
+        assert!(
+            path_answer_comes_back(&mut injector, &at_b),
+            "no path answer"
+        );
         for line in reference.events.try_iter() {
             assert!(!line.contains("\"event\": \"packet\""), "{line}");
-            assert!(!line.contains("\"event\": \"error\""), "{line}");
         }
-        // And it still works: a single packet from Ami reaches it.
+        let log = reference.log();
+        assert!(!log.contains("Traceback"), "{log}");
+        // And a single packet from Ami still reaches it.
         reference.command(r#"{"cmd": "announce"}"#);
-        let to = Destination::from_bytes(unhex(&reference.destination));
+        let to = Destination::from_bytes(own);
         send_when_known(&b.node, &to, b"after").await;
-        let got = next_packet(&reference).await;
+        let got = next_event(&reference, "packet", |_| true).await;
         assert!(field(&got, "data").ends_with(&rig::hex(b"after")), "{got}");
     });
 }
 
-/// The reference's next `packet` event, within [`WAIT`]. It polls rather
-/// than blocks, so the node's driver, on this runtime, keeps running.
-async fn next_packet(reference: &Reference) -> String {
+/// The reference's next `event` that `wanted` accepts, within [`WAIT`]. It
+/// polls rather than blocks, so the node's driver, on this runtime, keeps
+/// running.
+async fn next_event(reference: &Reference, event: &str, wanted: impl Fn(&str) -> bool) -> String {
+    let tag = format!("\"event\": \"{event}\"");
     for _ in 0..(WAIT.as_millis() / 10) {
         let line = reference
             .events
             .try_iter()
-            .find(|l| l.contains("\"event\": \"packet\""));
+            .find(|l| l.contains(&tag) && wanted(l));
         if let Some(line) = line {
             return line;
         }
         sleep(Duration::from_millis(10)).await;
     }
-    panic!("nothing reached the reference");
+    panic!("no {event} at the reference");
 }
 
 fn unhex(text: &str) -> [u8; 16] {

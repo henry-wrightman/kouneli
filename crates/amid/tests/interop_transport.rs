@@ -19,7 +19,7 @@ mod rig;
 
 use std::time::Duration;
 
-use rig::{Amid, Reference, wait_for};
+use rig::{Amid, Reference, free_port, wait_for};
 
 #[test]
 #[ignore = "needs the reference: AMI_INTEROP_PYTHON=$(interop/setup.sh)"]
@@ -37,14 +37,6 @@ fn compat_1_the_reference_takes_each_fresh_announce_from_a_restarted_amid() {
         // interface, so only the announce's contents decide.
         reference.hears(&amid);
     }
-}
-
-/// A TCP port on 127.0.0.1 that was free a moment ago. Another program
-/// could take it before the reference binds it, which fails the test at
-/// startup, never silently.
-fn free_port() -> u16 {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.local_addr().unwrap().port()
 }
 
 #[test]

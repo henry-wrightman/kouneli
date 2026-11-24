@@ -4,15 +4,15 @@ What changed in the public API (spec §12), in the vectors (`spec/vectors/`), an
 
 ## Since `fe86421`
 
-Group delivery's stage 2 (ADR 0016, D87 to D95), and the option that turns it on. The commit to move to is named once these changes merge.
+Group delivery's stage 2 (ADR 0016, D87 to D96), and the option that turns it on. The commit to move to is named once these changes merge.
 
 ### What breaks the build
 
-- **Nothing.**
+- **Nothing in Kotlin or in `ami-runner`.**
   - `NodeOptions` is `#[non_exhaustive]`, so its new field breaks no one.
-  - The Kotlin `AmiOptions` gains `amiMode`, which has a default, so `AmiOptions()` is unchanged.
-  - `AmiNodeStatus` gains `amiMode` at the end.
+  - The Kotlin `AmiOptions` and `AmiNodeStatus` each gain `amiMode`, with a default of `false`, so code that builds either without it is unchanged.
   - §12 and the vectors are unchanged.
+- **Rust code that builds `ami_ffi::AmiOptions` with a struct literal** must add `ami_mode`, or use `..` from another value.
 
 ### What's new
 
@@ -22,9 +22,9 @@ Group delivery's stage 2 (ADR 0016, D87 to D95), and the option that turns it on
   - `amid run --ami-mode`.
 
   `NodeThread::offers_ami_mode` and `AmiNodeStatus.amiMode` say whether it's on, and `amid status` shows `ami_mode` and `ami_node`.
-- **With it on, at a node and at the members it sends to:**
+- **At a node with it on:**
   - announces open with a 7-byte field saying what the node offers;
-  - the node announces `ami.node` every 6 hours;
+  - the node announces `ami.node` on the first interface to open, then every 6 hours on all of them; peers on its other interfaces find it by path request until then;
   - it exchanges a key with each member of each group defined at it whose node offers *groups* too.
 - **A group send on LoRa:**
   - **One packet:** members an RNode reaches directly, and whose keys are exchanged, get one packet. Each proves it in a slot of its own. A member that misses its slot gets a copy, which settles its receipt.
@@ -43,11 +43,13 @@ From the simulator's committees (D95; *simulated, provisional* until real radios
 - **Keys take time.**
   - **The first key:** a node sends each member's first key at a random time within 10 minutes (D88).
   - **On a busy channel:** a committee of 21 at SF10 took 3 to 4 hours to exchange every key. Until then, sends go partly or wholly as copies.
-- **The proof wait must allow for copies:** set `NodeOptions::proof_wait` to 120 s on LoRa.
-  - A copy's wait counts from when the copy is handed to the radio, and copies to several members are handed over together.
-  - At SF10 each copy is 4.3 s on the air.
+- **The proof wait must allow for copies.** A copy's wait counts from when the copy is handed to the radio, and copies to several members are handed over together, so the last copy's wait must cover every copy ahead of it on the air.
+  - At SF10 each copy is 4.3 s on the air, so copies to 20 members take about 87 s.
+  - The simulator's committees used 120 s, as D85 measured.
 - **Timeouts for a send must allow the deadline and a copy.** The deadline counts from the end of the packet: about 22 s at SF10 with 20 members, and 6 s at SF7. A missed member's copy then takes 4.3 s on the air at SF10, plus its proof.
-- **Members can prove only so many packets an hour.** A member's group proofs get 9 s of airtime an hour, from every sender together: about 10 at SF10 and 58 at SF7. Past that, members get copies, and their keys are sent again, which costs more than stage 1.
+- **Members can prove only so many packets an hour,** from every sender together.
+  - **The budget:** a quarter of the region's hourly airtime allowance, or 9 s where the region sets no limit (D90, D92). At 1% that is also 9 s; at 0.1%, 0.9 s.
+  - **At 9 s an hour:** about 10 proofs at SF10 and 58 at SF7. Past that, members get copies, and their keys are sent again, which costs more than stage 1.
 - **Regions:** where a region's airtime limit can't pay for one proof, as at 0.1% from SF10 up, an interface carries no group packets and every member gets a copy (D90).
 
 ## From `011926f` to `fe86421`

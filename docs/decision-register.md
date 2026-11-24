@@ -1647,10 +1647,15 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **What the reference does** (`amid/tests/interop_ami_mode.rs`, against the pinned reference):
   - **The field:** with stamping on, it takes Ami's announce opening with the field, and `ami.node`'s announce, and hands both to its application with the field in their app data.
   - **Through a transport node:** a reference transport node carried `ami.node`'s announce and the key messages and acceptances between two Ami nodes. Each ended holding the other's key and expecting it, in about 7 minutes, most of it the random spread before each first key (D88).
-  - **Group packets and proofs:** a group packet and a group proof sent straight to a reference transport node reached neither its application nor another node on it. The node then took a single packet as usual.
+  - **Group packets and proofs:** these were sent straight to a reference transport node:
+    - a group packet addressed to its own single destination;
+    - a group proof.
+
+    Neither reached its application, and it logged no exception. It then answered a path request sent after them on the same connection, which shows it had read them, and it took a single packet from an Ami node as usual.
+  - **What this doesn't show:** whether a reference node passes a group packet on. It forwards only by header type 2 and by its tables, which these packets don't touch, and Ami sends group packets only to members heard directly.
 - **Not verified:**
   - **On air:** a reference node on the same LoRa channel as a group packet, since the rig has no radios (item 16).
-  - **Header type 2:** a group packet addressed through a reference transport node. Ami never sends one, since group packets go only to members heard directly.
+  - **`ami.node` on several interfaces:** a node announces `ami.node` on the first interface to open, and on all of them only at the next 6-hourly announce. Peers on the others find it by path request until then, as D88's key exchange does.
 - **Revisit when:** the reference's release is moved, or Ami mode gains a second capability.
 
 ## Deferred past the MVP

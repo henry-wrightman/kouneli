@@ -58,6 +58,7 @@ pub struct AmiNodeStatus {
     /// Nothing waiting to be sent, and no link waiting on an acknowledgement.
     pub idle: bool,
     /// Whether the node offers Ami mode.
+    #[uniffi(default = false)]
     pub ami_mode: bool,
 }
 

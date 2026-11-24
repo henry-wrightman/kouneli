@@ -111,8 +111,9 @@ impl Engine {
     ///   `ami.node`'s answers are always signed afresh, so the copies kept
     ///   of its announces are never sent again.
     ///
-    /// A node offers a capability only once it implements it, so until group
-    /// delivery's stage 2 is built only tests turn this on (D87).
+    /// A node offers a capability only once it implements it (ADR 0013).
+    /// Outside tests a node turns this on through its options, which
+    /// requires stored emission times (D90, D96).
     pub fn set_ami_mode(&mut self, offered: Capabilities, now: Millis) {
         let Some((destination, name)) = self.ami_mode.node else {
             return;
