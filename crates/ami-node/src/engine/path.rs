@@ -31,11 +31,12 @@ const PASSED_ON_ROOM: usize = PATH_REQUEST_ROOM / 2;
 
 impl Engine {
     /// Forgets what `interface` kept: the announces last sent there, the
-    /// path requests waiting on it, and its air timing.
+    /// path requests waiting on it, its air timing and its air reports.
     pub(super) fn forget_announced_waits_and_air(&mut self, interface: InterfaceId) {
         self.announced.retain(|(_, on), _| *on != interface);
         self.path_waits.forget(interface);
         self.ami_mode.airs.remove(&interface);
+        self.receipts.closed(interface);
         self.ami_mode.proof_budgets.remove(&interface);
         self.ami_mode
             .slot_proofs

@@ -70,8 +70,10 @@ impl Engine {
     /// Notes that `frame`, handed to `interface`'s driver, ended on the air
     /// at `ended`, by the engine's clock. A driver of an interface with LoRa
     /// timing (D90) reports each frame so; a group packet's deadline counts
-    /// from then (D93). Any other frame is ignored.
+    /// from then (D93), and a single packet's proof wait (D97). Any other
+    /// frame is ignored.
     pub fn frame_sent(&mut self, interface: InterfaceId, frame: &[u8], ended: Millis) {
+        self.receipts.aired(interface, frame, ended);
         let Some(wait) = self.ami_mode.group_waits.get_mut(&interface) else {
             return;
         };
