@@ -1633,6 +1633,31 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **The budget's size:** whether 9 s an hour where there is no limit is enough for committee traffic. It is *provisional*, D92.
 - **Revisit when:** item 16 measures real radios, or Kizuna's committee rate is known.
 
+### D96. Ami mode as an option, and what the reference does with it (ADR 0016 part 2, PR 6)
+
+- **Why:** D90's third choice. Ami mode turns on outside tests once interop tests show the reference copes, as ADR 0013 and ADR 0016 left unverified.
+- **Choices:**
+  - **An option, off by default:**
+    - `NodeOptions::ami_mode` in `ami-runner`;
+    - `AmiOptions.amiMode` in the bindings, whose status says whether it's on;
+    - `amid run --ami-mode`, whose status shows `ami_mode` and `ami_node`.
+
+    It offers *groups*, the one capability so far.
+  - **Stored emission times are met by construction.** Every node `ami-runner` starts keeps an emission-time file, so key counters keep rising across restarts. The engine doesn't check it, so the simulator's and the engine's tests still turn Ami mode on without one.
+- **What the reference does** (`amid/tests/interop_ami_mode.rs`, against the pinned reference):
+  - **The field:** with stamping on, it takes Ami's announce opening with the field, and `ami.node`'s announce, and hands both to its application with the field in their app data.
+  - **Through a transport node:** a reference transport node carried `ami.node`'s announce and the key messages and acceptances between two Ami nodes. Each ended holding the other's key and expecting it, in about 7 minutes, most of it the random spread before each first key (D88).
+  - **Group packets and proofs:** these were sent straight to a reference transport node:
+    - a group packet addressed to its own single destination;
+    - a group proof.
+
+    Neither reached its application, and it logged no exception. It then answered a path request sent after them on the same connection, which shows it had read them, and it took a single packet from an Ami node as usual.
+  - **What this doesn't show:** whether a reference node passes a group packet on. It forwards only by header type 2 and by its tables, which these packets don't touch, and Ami sends group packets only to members heard directly.
+- **Not verified:**
+  - **On air:** a reference node on the same LoRa channel as a group packet, since the rig has no radios (item 16).
+  - **`ami.node` on several interfaces:** a node announces `ami.node` on the first interface to open, and on all of them only at the next 6-hourly announce. Peers on the others find it by path request until then, as D88's key exchange does.
+- **Revisit when:** the reference's release is moved, or Ami mode gains a second capability.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

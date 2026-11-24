@@ -46,6 +46,8 @@ pub struct RunConfig {
     pub skip_proofs: bool,
     /// Don't open links: send every message as a single packet (D31, D85).
     pub skip_links: bool,
+    /// Offer Ami mode's *groups* (ADR 0013, ADR 0016, D90).
+    pub ami_mode: bool,
     /// How much the node's inbound streams hold (spec §12, D8).
     pub inbound: InboundConfig,
     /// An RNode's serial port and radio settings (D68).
@@ -55,7 +57,8 @@ pub struct RunConfig {
 /// The usage text.
 pub const USAGE: &str = "usage: amid run --data DIR [--listen ADDR]... [--connect ADDR]...
                 [--udp BIND,BROADCAST]... [--aspect NAME]... [--transport]
-                [--no-prove-deliveries] [--no-links] [--inbound-messages N] [--inbound-bytes N]
+                [--no-prove-deliveries] [--no-links] [--ami-mode]
+                [--inbound-messages N] [--inbound-bytes N]
                 [--aspect-messages NAME=N]...
                 [--rnode PORT --region REGION --frequency HZ --bandwidth HZ
                  --spreading-factor SF --coding-rate 5-8 --tx-power DBM]
@@ -116,6 +119,10 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunConfig, ArgsEr
         }
         if flag == "--no-links" {
             config.skip_links = true;
+            continue;
+        }
+        if flag == "--ami-mode" {
+            config.ami_mode = true;
             continue;
         }
         let name = flag_name(&flag)?;
@@ -278,19 +285,21 @@ mod tests {
     }
 
     #[test]
-    fn links_are_on_unless_turned_off_and_the_flag_takes_no_value() {
-        for (line, skip) in [
-            ("run --data d", false),
-            ("run --no-links --data d", true),
-            ("run --data d --no-links --transport", true),
+    fn links_are_on_and_ami_mode_off_unless_set_and_neither_flag_takes_a_value() {
+        for (line, flags) in [
+            ("run --data d", (false, false)),
+            ("run --no-links --data d", (true, false)),
+            ("run --data d --ami-mode --transport", (false, true)),
+            ("run --ami-mode --data d --no-links", (true, true)),
         ] {
             let Ok(Command::Run(config)) = parse(args(line)) else {
                 panic!("{line} should parse");
             };
-            assert_eq!(config.skip_links, skip, "{line}");
+            assert_eq!((config.skip_links, config.ami_mode), flags, "{line}");
         }
-        let line = "run --data d --no-links yes";
-        assert_eq!(parse(args(line)), Err(ArgsError::Unknown("yes".into())));
+        for line in ["run --data d --no-links yes", "run --data d --ami-mode yes"] {
+            assert_eq!(parse(args(line)), Err(ArgsError::Unknown("yes".into())));
+        }
     }
 
     #[test]

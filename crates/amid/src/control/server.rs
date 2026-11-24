@@ -12,6 +12,7 @@ use std::task::Poll;
 use std::time::Duration;
 
 use ami_core::{Aspect, Inbound, Network};
+use ami_node::Capabilities;
 use ami_runner::{NetworkHandle, Node, NodeWatch, keys};
 use tokio::io::AsyncReadExt;
 use tokio::net::unix::OwnedReadHalf;
@@ -226,6 +227,15 @@ async fn next_message(
     .await
 }
 
+/// What the node offers in Ami mode, by name, or `off`.
+fn offered_names(offered: Capabilities) -> &'static str {
+    if offered.contains(Capabilities::GROUPS) {
+        "groups"
+    } else {
+        "off"
+    }
+}
+
 /// The status, one `name value` pair a line.
 fn status(context: &Context) -> String {
     let watch = &context.watch;
@@ -240,6 +250,7 @@ fn status(context: &Context) -> String {
             engine.deliveries_proven(),
         )
     });
+    let (offered, ami_node) = watch.inspect(|engine| (engine.ami_mode(), engine.ami_node()));
     let mut lines = vec![
         format!("identity {:?}", context.network.local_identity()),
         format!("interfaces {}", watch.interfaces()),
@@ -256,6 +267,8 @@ fn status(context: &Context) -> String {
     lines.push(format!("forwarded_remembered {forwarded}"));
     lines.push(format!("relays_waiting {relays}"));
     lines.push(format!("deliveries_proven {proven}"));
+    lines.push(format!("ami_mode {}", offered_names(offered)));
+    lines.extend(ami_node.map(|node| format!("ami_node {node}")));
     lines.push(format!("interfaces_refused {}", watch.interfaces_refused()));
     lines.push(format!("frames_dropped {}", watch.frames_dropped()));
     lines.push(format!(

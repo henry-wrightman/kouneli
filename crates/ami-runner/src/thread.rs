@@ -186,6 +186,12 @@ impl NodeThread {
             .inspect(|engine| engine.queued() == 0 && !engine.links_busy())
     }
 
+    /// Whether the node offers Ami mode ([`NodeOptions::ami_mode`]).
+    #[must_use]
+    pub fn offers_ami_mode(&self) -> bool {
+        self.node.inspect(|engine| !engine.ami_mode().is_empty())
+    }
+
     /// Whether the node relays and forwards for others.
     #[must_use]
     pub fn is_transport(&self) -> bool {

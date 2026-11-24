@@ -81,7 +81,8 @@ pub async fn start(config: &RunConfig) -> Result<Node, RunError> {
     let options = NodeOptions::default()
         .transport(config.transport)
         .prove_deliveries(!config.skip_proofs)
-        .open_links(!config.skip_links);
+        .open_links(!config.skip_links)
+        .ami_mode(config.ami_mode);
     let store = EmissionStore::open(&config.data).map_err(RunError::Emission)?;
     let node =
         Node::start_with(keys, config.inbound.clone(), options, store).map_err(RunError::Node)?;
@@ -93,6 +94,9 @@ pub async fn start(config: &RunConfig) -> Result<Node, RunError> {
     }
     if config.skip_links {
         log("not opening links");
+    }
+    if config.ami_mode {
+        log("offering Ami mode: groups");
     }
     crate::control::serve(&config.data, &node).map_err(RunError::Control)?;
     for aspect in &config.aspects {

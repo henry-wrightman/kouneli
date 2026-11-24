@@ -85,6 +85,23 @@ fn status_names_the_node_and_its_interfaces() {
         assert!(status.contains("forwarded_remembered 0"), "{status}");
         assert!(status.contains("relays_waiting 0"), "{status}");
         assert!(status.contains("\ndeliveries_proven 0\n"), "{status}");
+        assert!(status.contains("\nami_mode off\n"), "{status}");
+        assert!(!status.contains("ami_node"), "{status}");
+    });
+}
+
+#[test]
+fn status_says_when_the_node_offers_ami_mode_and_names_ami_node() {
+    run(async {
+        let data = Data::new("ami-mode");
+        let node = daemon(&data, "--ami-mode").await;
+        let ami_node = node.inspect(|engine| engine.ami_node()).unwrap();
+        let status = control::status(&data.0).await.unwrap();
+        assert!(status.contains("\nami_mode groups\n"), "{status}");
+        assert!(
+            status.contains(&format!("\nami_node {ami_node}\n")),
+            "{status}"
+        );
     });
 }
 
