@@ -211,7 +211,7 @@ fn send_and_wait(c: &mut Committee) -> (u64, (usize, usize)) {
 }
 
 #[test]
-fn group_3_one_transmission_reaches_committees_of_4_8_and_21_and_each_proves_it() {
+fn group_1_one_transmission_reaches_committees_of_4_8_and_21_and_each_proves_it() {
     for sf in [7, 10] {
         for size in SIZES {
             let mut c = Committee::new(size, sf, 42);
