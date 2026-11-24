@@ -2,9 +2,11 @@
 
 What changed in the public API (spec §12), in the vectors (`spec/vectors/`), and in the other Ami items an application such as Kizuna links in (`ami-runner`, `ami-iface`, `ami-wire`, `ami-types::limits`), between the commits an application pins. Newest first. An application pins Ami by commit; each section names the commit to move to.
 
-## Since `fe86421`
+## From `fe86421` to `4d84530`
 
-Group delivery's stage 2 (ADR 0016, D87 to D96), and the option that turns it on. The commit to move to is named once these changes merge.
+`4d84530` is the merge of PR 149: group delivery's stage 2 (ADR 0016, D87 to D96), the option that turns it on, and the spec as built. An application pinned to `fcd8657`, as Kizuna is, applies this section and the three below it.
+
+The spec's §11 now gives the group packet's and group proof's layouts, and the invariants gain GROUP-2 to GROUP-5. Neither changes what an application calls.
 
 ### What breaks the build
 
