@@ -111,7 +111,7 @@ impl Receipts {
     /// any other frame apart.
     pub fn left(&mut self, frame: &[u8], reports: Option<InterfaceId>, now: Millis) {
         let left = Stage::left(reports, now, self.wait);
-        if self.pending.queued > 0 {
+        if self.pending.queued != 0 {
             self.restage(frame, |stage| (stage == Stage::Queued).then_some(left));
         }
     }
@@ -121,7 +121,7 @@ impl Receipts {
     /// wait still running then on that interface: the node's own frames
     /// kept the channel busy, so a proof couldn't come back meanwhile.
     pub fn aired(&mut self, interface: InterfaceId, frame: &[u8], ended: Millis) {
-        if self.pending.unaired > 0 {
+        if self.pending.unaired != 0 {
             self.restage(frame, |stage| stage.reported(interface, ended));
         }
         for awaiting in self.awaiting.values_mut() {
@@ -282,5 +282,49 @@ mod tests {
             (0, Delivery::Unconfirmed)
         );
         assert_eq!(receipts.pending.queued, 0);
+    }
+
+    /// The frame of a single packet carrying `body`, awaited by `receipts`.
+    fn sent(receipts: &mut Receipts, body: &[u8]) -> Vec<u8> {
+        use ami_wire::{DestinationType, Flags, Packet, PacketType, Propagation};
+        let flags = Flags {
+            context_flag: false,
+            propagation: Propagation::Broadcast,
+            destination_type: DestinationType::Single,
+            packet_type: PacketType::Data,
+        };
+        let destination = ami_types::Destination::from_bytes([3; 16]);
+        let (transport_id, context, payload) = (None, 0, body);
+        let packet = Packet {
+            flags,
+            hops: 0,
+            transport_id,
+            destination,
+            context,
+            payload,
+        };
+        let signer = IdentityKeys::generate().unwrap().public();
+        let (_, resolver) = SendReceipt::tracked();
+        receipts.expect(super::packet_hash(&packet), signer, resolver, Millis(0));
+        packet.encode(super::MTU).unwrap()
+    }
+
+    #[test]
+    fn the_pending_counts_follow_each_packet_through_its_stages() {
+        let mut receipts = Receipts::default();
+        let air = super::InterfaceId::new(1);
+        let (first, second) = (sent(&mut receipts, b"1"), sent(&mut receipts, b"2"));
+        let counts = |r: &Receipts| (r.pending.queued, r.pending.unaired);
+        assert_eq!(counts(&receipts), (2, 0));
+        receipts.left(&first, Some(air), Millis(1));
+        assert_eq!(counts(&receipts), (1, 1));
+        receipts.left(&second, None, Millis(1));
+        assert_eq!(counts(&receipts), (0, 1));
+        // Awaited again, the packet is queued again.
+        let _ = sent(&mut receipts, b"1");
+        assert_eq!(counts(&receipts), (1, 0));
+        receipts.left(&first, Some(air), Millis(2));
+        receipts.aired(air, &first, Millis(3));
+        assert_eq!(counts(&receipts), (0, 0));
     }
 }
