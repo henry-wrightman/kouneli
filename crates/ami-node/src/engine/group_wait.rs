@@ -78,8 +78,12 @@ impl Engine {
         if wait.deadline.is_some() || frame != wait.bytes.as_slice() {
             return;
         }
+        // No later than a queue wait after the handover, so a report from a
+        // clock gone wrong can't keep the interface silent for good.
+        let since = wait.handed_at.unwrap_or(wait.queued_at);
+        let ended = ended.0.min(since.saturating_add(QUEUE_WAIT_MAX.0));
         let air = &wait.air;
-        let at = deadline(ended.0, air.slot_ms(), wait.expected, air.max_backoff());
+        let at = deadline(ended, air.slot_ms(), wait.expected, air.max_backoff());
         wait.deadline = Some(at);
         wait.proofs.set_deadline(at);
     }

@@ -12,11 +12,12 @@
 //! Every other member gets a copy at once. With no such interface, the send
 //! is left to one copy each.
 //!
-//! **Silence and proofs.** Once the packet leaves, the interface stays
-//! silent until the deadline: the packet's end, bounded from above, then a
-//! slot per expected member, the longest backoff and one more slot. Each
-//! proof is checked within the proofs' signature budget, and settles its
-//! member's receipt.
+//! **Silence and proofs.** Once the packet goes to the driver, the
+//! interface stays silent until the deadline, which counts from when the
+//! driver reports the packet ended on the air: a slot per expected member,
+//! the longest backoff and one more slot (`group_wait`). Each proof is
+//! checked within the interface's inbound budget and the proofs' signature
+//! budget, and settles its member's receipt.
 //!
 //! **At the deadline.** Each expected member not proven is marked missed,
 //! so it is due the key again, and gets a copy that settles its receipt.

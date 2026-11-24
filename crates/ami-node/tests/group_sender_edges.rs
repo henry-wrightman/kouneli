@@ -273,3 +273,54 @@ fn the_backend_hands_a_group_send_to_the_engine_and_tells_the_driver() {
     assert_eq!(results.map(|r| r.len()), Some(2));
     assert_eq!(told.load(Ordering::Relaxed), 1);
 }
+
+#[test]
+fn the_queue_wait_counts_from_the_handover_and_a_report_only_from_the_packet() {
+    let mut bus = Bus::new();
+    let receipts = receipts(bus.send(READY).unwrap());
+    // Not handed over until half a minute on: the wait counts from then.
+    assert!(bus.nodes[0].next_frame_where(READY, |_| false).is_none());
+    let handed = Millis(READY.0 + 30_000);
+    let packet = bus.nodes[0].next_frame(handed).unwrap().1;
+    bus.nodes[0].tick(Millis(READY.0 + QUEUE_WAIT_MAX.0));
+    assert!(bus.send(handed).is_none(), "still waiting");
+    // A report of anything else starts no deadline: still silent.
+    let one = bus.own(1);
+    let _ = bus.nodes[0].send(&one, Priority::Consensus, b"later", handed);
+    bus.nodes[0].frame_sent(LINK, b"another frame", handed);
+    assert!(bus.nodes[0].next_frame(Millis(handed.0 + 5_000)).is_none());
+    // The packet's report starts it: three slots of 130 ms and 800 ms.
+    let reported = Millis(handed.0 + 5_000);
+    bus.nodes[0].frame_sent(LINK, &packet, reported);
+    // A second report changes nothing.
+    bus.nodes[0].frame_sent(LINK, &packet, Millis(reported.0 + 30_000));
+    let deadline = reported.0 + 3 * 130 + 800;
+    assert!(
+        bus.nodes[0].next_frame(Millis(deadline - 1)).is_none(),
+        "silent"
+    );
+    assert!(
+        bus.nodes[0].next_frame(Millis(deadline)).is_some(),
+        "spoken"
+    );
+    bus.nodes[0].tick(Millis(deadline));
+    bus.settle(Millis(deadline));
+    assert!(
+        receipts
+            .iter()
+            .all(|(_, r)| r.delivery() == Delivery::Delivered)
+    );
+}
+
+#[test]
+fn a_report_from_a_clock_gone_wrong_waits_no_longer_than_the_queue_wait() {
+    let mut bus = Bus::new();
+    let _ = receipts(bus.send(READY).unwrap());
+    let packet = bus.nodes[0].next_frame(READY).unwrap().1;
+    bus.nodes[0].frame_sent(LINK, &packet, Millis(u64::MAX));
+    let end = READY.0 + QUEUE_WAIT_MAX.0 + 3 * 130 + 800;
+    assert!(bus.nodes[0].next_wake().0 <= end);
+    assert!(bus.nodes[0].next_frame(Millis(end - 1)).is_none(), "silent");
+    bus.nodes[0].tick(Millis(end));
+    assert!(bus.nodes[0].next_frame(Millis(end)).is_some(), "copies go");
+}

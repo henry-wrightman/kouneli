@@ -299,7 +299,7 @@ fn the_driver_reports_each_packet_it_writes_with_when_it_ends_on_the_air() {
 fn the_driver_reports_each_packet_it_writes_with_when_it_ends_on_the_air_body() {
     let (port, device) = device(true);
     let written = Instant::now();
-    let interface = start(ID, port, us()).unwrap();
+    let mut interface = start(ID, port, us()).unwrap();
     device.configured();
     assert!(interface.try_sent().is_none());
     let sent = packet(DestinationType::Single, 60);

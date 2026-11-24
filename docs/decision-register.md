@@ -1565,7 +1565,10 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Reporting:** a driver of an interface with LoRa timing reports each frame as it ends (`Engine::frame_sent`):
     - `ami-runner` from the RNode's transmit gate, whose end covers the serial write, the device's delay and the time on air;
     - the simulator from its channel.
-  - **A packet never reported within the queue wait** didn't go out: the gate refused it, say. Its members get copies, and aren't marked missed.
+  - **Reports reach the runner as events,** like received packets, so a report wakes it and the deadline starts on time.
+  - **An RNode reports the later of two ends:** its gate's planned end, and the moment the write finished plus the device's delay and the airtime.
+  - **A reported deadline is capped** at the queue wait after the handover.
+  - **A packet never reported within the queue wait** didn't go out: the gate refused it, say. Its members get copies, and aren't marked missed. The interface stays silent until then, as nothing reports a refusal.
 - **Left for a follow-up:**
   - D91's early rotation, when most expected members suddenly miss;
   - copies to members whose wait ended when an interface closed;
