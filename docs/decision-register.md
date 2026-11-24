@@ -1575,6 +1575,64 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - a signature budget of group proofs' own, so proofs passed back on another interface can't spend it.
 - **Revisit when:** part 2's simulator committees (PR 5) measure the sender's airtime, how long it is silent, and how often the last ranks miss.
 
+### D94. `ami-sim`'s line budget raised for group delivery's committees
+
+- **Why:** `ami-sim` is at 5,890 of its 6,000 lines (spec §3), 2,516 of source and 3,374 of tests, and part 2's PR 5 is to be built there (D90's fourth choice). That PR runs committees over the shared LoRa channel (D85) with Ami mode on. It measures, against stage 1's copy per member:
+  - the sender's airtime, and how long its interface is silent;
+  - how often the last ranks miss their slots;
+  - fallback copies, and receipts settled.
+
+  It needs a node setup with Ami mode and group keys, and air reports from the channel (D93), as well as the tests. Item 9's committee tests and item 16's comparison with real radios come after it.
+- **Choice (the human's):** `ami-sim` 6,000 to 8,000.
+  - **Raised, not split,** as in D84. The simulator is dev-only and never ships, and most of what it gains is tests.
+- **What it doesn't do:** change how budgets are counted (D84's note stands).
+- **Revisit when:** `ami-sim` is within 500 lines of its budget again, or its source alone nears half of it.
+
+### D95. What group packets cost on a shared LoRa channel (ADR 0016 part 2, PR 5)
+
+- **Why:** part 2's simulator committees (`ami-sim/tests/group_committees.rs`) run real nodes with Ami mode on, on one shared channel. Every node is in range of every other, links are off (D85), and radios have no duty-cycle limit, so proofs get `NO_LIMIT_PROOF_BUDGET` (9 s an hour). The proof wait is D85's 120 s. One seed per case.
+- **What they show:**
+  - **One transmission per send.**
+    - Committees of 4, 8 and 21, at SF7 and SF10, each get one group packet: 0.75 s of the sender's airtime at SF7, 4.3 s at SF10.
+    - Every member proves it by the deadline, so no copy is sent.
+    - Stage 1 sent a copy per member: about 87 s at SF10 for 21 (ADR 0011).
+  - **Slots and deadlines:**
+    - A slot is 224 ms at SF7 and 974 ms at SF10.
+    - With 20 expected members, the deadline is 6.3 s after the packet ends at SF7, and 22 s at SF10.
+    - A copy to a member that missed goes out at that deadline, counted from the channel's report of when the packet ended (D93), and the sender transmits nothing before it.
+  - **Keys come first, and slowly at SF10.**
+    - Checked hourly, every node held every other's key within 2 hours, except a committee of 21 at SF10, which took between 3 and 4 hours.
+    - That is 420 key messages of 2.6 s and 420 acceptances of 1.8 s: about half an hour of airtime on one channel.
+    - Until then fewer members are expected, and the rest get copies.
+  - **A member that misses gets a copy, and the key again.**
+    - Out of range of the packet, it gets the copy once.
+    - If its proof is lost, it gets the message twice, as decision 7 allows.
+    - Either way it is marked missed, so it isn't expected until it takes the key again (D88), which it does before the next packet.
+  - **The proof budget caps honest senders too, across every sender.**
+    - A member proves at most 9 s of proofs an hour, whoever sends: about 58 proofs at SF7 (154 ms each) and 10 at SF10 (903 ms each).
+    - With two senders taking turns every two and a half minutes at SF10, the members proved 16 packets in 42 minutes. Then both missed the same packet, and each got a copy, so the message twice.
+    - So past about 10 group packets an hour at SF10, each further packet costs:
+      - the packet itself;
+      - a copy per member that missed;
+      - the key sent again to each of them, and their acceptances.
+
+      That is more than stage 1.
+  - **Copies need a proof wait that covers the copies ahead of them.** A single packet's proof wait counts from when the engine hands it to the driver. The copies leave together, and at SF10 each is 4.3 s on the air. With the default 10 s, three copies at SF10 all ended unconfirmed although every member had the message: the third ends about 13 s after it left. This was seen while building the tests, not pinned by one. For 20 copies the last ends about 87 s later.
+- **For Kizuna:**
+  - set a proof wait on LoRa that covers a copy per member: 120 s at SF10 for 21;
+  - keep group sends on a channel within the proof budget's rate (about 10 an hour at SF10);
+  - expect a new committee at SF10 to take hours before its sends are single transmissions.
+- **Not verified:**
+  - **Duty-cycle limits:** keys and copies under the region's limits, which would slow both.
+  - **Range:** members out of range of each other.
+  - **Contention:** busy channels, where listen-first backoff can push a proof towards the end of its slot.
+  - **Real radios** (item 16).
+- **Follow-ups:**
+  - **Proof waits from the air report:** a single packet's proof wait could count from the driver's report that it ended on the air (D93's `frame_sent`), as a group packet's deadline does, so copies queued together don't time out.
+  - **Budget-aware sending:** the sender could leave a member out of the expected map once that member's proof budget would be spent. The sender knows the member's timing and its own packets, but not other senders'.
+  - **The budget's size:** whether 9 s an hour where there is no limit is enough for committee traffic. It is *provisional*, D92.
+- **Revisit when:** item 16 measures real radios, or Kizuna's committee rate is known.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
