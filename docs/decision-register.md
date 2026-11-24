@@ -1575,6 +1575,19 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - a signature budget of group proofs' own, so proofs passed back on another interface can't spend it.
 - **Revisit when:** part 2's simulator committees (PR 5) measure the sender's airtime, how long it is silent, and how often the last ranks miss.
 
+### D94. `ami-sim`'s line budget raised for group delivery's committees
+
+- **Why:** `ami-sim` is at 5,890 of its 6,000 lines (spec §3), 2,516 of source and 3,374 of tests, and part 2's PR 5 is to be built there (D90's fourth choice). That PR runs committees over the shared LoRa channel (D85) with Ami mode on. It measures, against stage 1's copy per member:
+  - the sender's airtime, and how long its interface is silent;
+  - how often the last ranks miss their slots;
+  - fallback copies, and receipts settled.
+
+  It needs a node setup with Ami mode and group keys, and air reports from the channel (D93), as well as the tests. Item 9's committee tests and item 16's comparison with real radios come after it.
+- **Choice (the human's):** `ami-sim` 6,000 to 8,000.
+  - **Raised, not split,** as in D84. The simulator is dev-only and never ships, and most of what it gains is tests.
+- **What it doesn't do:** change how budgets are counted (D84's note stands).
+- **Revisit when:** `ami-sim` is within 500 lines of its budget again, or its source alone nears half of it.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
