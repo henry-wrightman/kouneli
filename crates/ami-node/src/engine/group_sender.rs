@@ -93,7 +93,10 @@ impl Engine {
         now: Millis,
     ) -> Option<(InterfaceId, Vec<(Destination, IdentityPublic)>)> {
         let all = self.ami_mode.exchange.members(group)?;
-        let accepted = self.ami_mode.exchange.expected(group, now.0);
+        // In ascending order of destination, the order ranks follow, so the
+        // first of a node's destinations met is its lowest-ranked one.
+        let mut accepted = self.ami_mode.exchange.expected(group, now.0);
+        accepted.sort();
         let mut plans: BTreeMap<InterfaceId, BTreeMap<_, (usize, Destination, IdentityPublic)>> =
             BTreeMap::new();
         for member in accepted.iter().filter(|m| members.contains(m)) {
@@ -106,10 +109,7 @@ impl Engine {
             let entry = (index, *member, identity);
             let by_node = plans.entry(interface).or_default();
             // A node counts once, under its lowest-ranked destination.
-            let lowest = by_node.entry(identity.hash()).or_insert(entry);
-            if index < lowest.0 {
-                *lowest = entry;
-            }
+            by_node.entry(identity.hash()).or_insert(entry);
         }
         let (interface, by_node) = plans
             .into_iter()
