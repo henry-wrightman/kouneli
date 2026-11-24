@@ -187,7 +187,11 @@ These are versioned and negotiated per peer. A peer that doesn't support them st
 - **Priority classes:** `control`, `consensus`, `payment`, `sync`, `bulk`, from highest to lowest. `control` is always sent first. Under sustained load, the other classes share each interface's sending by weight, 8, 4, 2 and 1 from `consensus` down, so higher classes send most and lower classes still move; a class with nothing waiting leaves its share to the others.
 - **Group delivery:** efficient delivery to a fixed membership list, such as a Kizuna zone's validators, without flooding the whole mesh. Each member's application defines the list, and it never leaves the node (ADR 0011, ADR 0016).
   - **One copy per member** over ordinary single packets is the base, and needs no negotiation.
-  - **One transmission to the members in range** is the `groups` capability, bit 0 of Ami mode's version 1. On a LoRa interface that allows encryption, a sender sends one group packet to the members it *expects* there, when it expects at least two: members with a direct path on that interface whose node offers the capability and has accepted the sender's current key. Every other member gets a copy.
+  - **One transmission to the members in range** is the `groups` capability, bit 0 of Ami mode's version 1. A sender sends one group packet on the LoRa interface where it *expects* the most members, when that is at least two and at most 63. The interface must allow encryption, and its driver must give the node its LoRa timing (D90).
+    - **A member is expected** when it has a direct path on that interface, its node offers the capability, and it has accepted the key the sender's packets go under now: the current key, or during a rotation the previous one (D93).
+    - **A node with several destinations in the group** is expected once, under its lowest-ranked one. Its others get copies too, so they get the message twice.
+    - **Every other member gets a copy,** sent first. So do the expected members if the packet can't be made or queued.
+    - **One group packet waits on an interface at a time.** While one does, no member is expected there, and those members get copies.
   - **Keys.** Each sender has its own key per group, at most a current and a previous one, and gives it to each capable member over `ami.node` in a key message. The message carries the sender's emission counter when it made the key, and a sequence that increases with every key message the sender sends.
     - **A member accepts a key** only for a group its own application defined, only from the identity behind one of that group's member destinations, only when it is the recipient, and never one older than a key it holds.
     - **It answers with a signed key-accepted message** that echoes the sequence, whatever its node does about proving single packets. It answers a key it already holds only under a higher sequence than any it answered, so a recorded key message can't make it transmit.
@@ -198,8 +202,34 @@ These are versioned and negotiated per peer. A peer that doesn't support them st
     - a resend an hour after the last send, plus up to 10 minutes, for a day at most.
 
     A node asks for a path to a member it can't reach, or to that member's `ami.node`. Signature checks on these messages come from the proofs' per-interface and node-wide budgets (§8). A message spends one only once its fields show it is meant for this node.
-  - **The group packet** has destination type *group*, the group's id as its address, and is never forwarded. Inside a token encrypted with the sender's key it carries a per-key counter, which members keep a replay window of; the map of expected members; the reply slot length; the class; and the message.
-  - **Proofs in slots.** Each expected member proves the packet, as a single packet is proven, and adds its rank among the expected members. It sends the proof in the slot of that rank after the packet ends, listening first, and gives up a slot that has passed. The sender sets the slot length, and stays silent on that interface until its deadline: the packet's end, a slot per expected member, the access rule's longest backoff and one more slot. An expected member not proven by then gets a copy. A member spends at most a quarter of its hourly airtime allowance on group proofs.
+  - **The group packet** has destination type *group*, the group's id as its address, and is never forwarded. Inside a token encrypted with the sender's key it carries:
+    - a per-key counter;
+    - the map of expected members;
+    - the reply slot length;
+    - the class;
+    - the message, no longer than a single packet's, so a copy can carry it.
+
+    A member handles it in three steps:
+    - **It takes the packet only directly:** no hops, no transport ID, context 0, on an interface it has LoRa timing for that allows encryption.
+    - **It opens it** by trying the keys it holds for the group, at most a current and a previous one from each sender.
+      - Each MAC check spends one of the arrival interface's inbound budget (§13).
+      - A copy of a packet it already opened spends none.
+      - It refuses contents with no member expected, a slot of zero or an unknown class.
+    - **It keeps a replay window of 64 counters for each key.** A packet opens only through the window of the key that opened it, so a member delivers it at most once under one key and counter. It delivers only when the bit of one of its destinations is set, and then to each of its destinations in the group.
+  - **Proofs in slots.** Each expected member proves the packet, as a single packet is proven, and adds its rank: how many expected members come before its lowest-ranked destination in the map.
+    - **When it proves:** in the slot of that rank after it heard the packet end, listening first. It drops a proof whose slot has passed.
+    - **Only plausible slots:** it proves only when the slot length is plausible for its own interface, from its own proof's airtime plus its radio's turnaround to four times that, each rounded up to whole milliseconds (D90).
+    - **The slot length** is the proof's airtime, the radio's turnaround and a 20 ms guard (*provisional*, D90), in whole milliseconds up to 65,535.
+    - **The sender's silence:** it hands out nothing on that interface from handing the packet to its driver until the packet's deadline, or, if the driver never reports it, until a queue wait (60 s) after the handover.
+    - **The deadline:** the packet's end as its driver reports it, no later than a queue wait after the handover. Then a slot per expected member, one more slot, and the access rule's longest backoff (D93).
+    - **Checking a proof:** a group proof addressed to the packet waiting on its arrival interface spends one of that interface's inbound budget, then, if admitted, a check from the proofs' signature budgets (§8). Only then is it checked against the identity of the member with its rank.
+    - **At the deadline,** each expected member not proven gets a copy, whose proof settles its receipt. It is also marked missed: it isn't expected again until it accepts the key again.
+    - **A packet never reported:** if its driver doesn't report it as sent within the queue wait, every expected member gets a copy, and none is marked missed.
+    - **Ending a wait early:** an interface closing, the node stopping or Ami mode turning off ends it, and its receipts are unconfirmed.
+    - **The proof budget:** a member's group proofs on an interface, from every sender together, draw on a bucket.
+      - **Its size:** a quarter of the interface's hourly airtime allowance, or 9 s where the region sets none (*provisional*, D92).
+      - **How it fills:** it starts full and refills at that much an hour. So proofs average at most that an hour, and spend at most twice it in any one hour.
+      - **Past it:** a member doesn't send a proof the bucket can't pay for, and the sender's copy follows. The radio's own airtime limit (§7) still holds over everything it sends.
   - **Layouts.** Both key messages follow Ami mode's 2-byte header, version 1. Numbers are big-endian, and a message of any other length is refused. A public key is 64 bytes: the X25519 key, then the Ed25519 key. Each signature is Ed25519 over an ASCII domain string, then every field after the header and before the signature, with the key itself replaced by its SHA-256 hash.
     - **Key message,** type 1, 260 bytes in all:
       - group id (16);
@@ -219,7 +249,31 @@ These are versioned and negotiated per peer. A peer that doesn't support them st
       - member's public key (64);
       - the name hash of the member's destination (10);
       - signature (64) over `ami.group.accepted`.
-    - **The group packet and group proof layouts** are fixed when part 2 builds them. Deterministic slots follow Kagai et al. 2026, which kept a 4-node consensus group collision-free at SF10 (about 1.44 s per slot for 120-byte packets).
+    - **Group packet,** an ordinary packet (§6):
+      - the header: header type 1, broadcast, destination type *group*, data;
+      - hops 0;
+      - the group's id (16);
+      - context 0;
+      - a token (§9) under the sender's group key.
+
+      The token's plaintext, in order, with numbers big-endian:
+      - counter (8);
+      - expected-member map (8): bit *i*, counted from the least significant, is set when the group's *i*th member, its destinations in ascending order, is expected;
+      - slot length in milliseconds (2);
+      - class (1), the byte a single packet's message starts with;
+      - message, at most 382 bytes.
+
+      A 380-byte message makes a 467-byte packet.
+    - **Group proof,** 84 bytes in all: a proof packet (§6), with:
+      - header type 1, broadcast, destination type *single*;
+      - hops 0;
+      - the group packet's hash (§6) cut to 16 bytes as its address;
+      - context 0;
+      - the member's Ed25519 signature over that full hash (64);
+      - its rank (1).
+
+      The rank isn't signed: the sender checks the signature against the identity of the member with that rank, so a wrong rank proves nothing.
+    - **Deterministic slots** follow Kagai et al. 2026, which kept a 4-node consensus group collision-free at SF10 (about 1.44 s per slot for 120-byte packets).
 - **Frame-sized messages:** on LoRa, losses rise sharply above about 124 bytes per frame (as cited in that paper). Ami reports the largest single-frame payload per interface so applications can keep frequent messages within one frame.
 - **Link quality reports:** recent loss, latency and capacity per peer, exposed to applications.
 
