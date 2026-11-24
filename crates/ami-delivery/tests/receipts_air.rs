@@ -179,6 +179,30 @@ fn a_wait_counts_from_the_interfaces_later_frames_while_it_runs() {
     assert_eq!(second.receipt.delivery(), Delivery::Unconfirmed);
 }
 
+#[test]
+fn once_its_interface_closes_a_wait_counts_from_its_last_report_or_its_handover() {
+    let mut receipts = Receipts::default();
+    let unreported = sent(&mut receipts, b"unreported");
+    let reported = sent(&mut receipts, b"reported");
+    let elsewhere = sent(&mut receipts, b"elsewhere");
+    let other = InterfaceId::new(2);
+    receipts.left(&unreported.frame, Some(AIR), HANDED);
+    receipts.left(&reported.frame, Some(AIR), HANDED);
+    receipts.left(&elsewhere.frame, Some(other), HANDED);
+    receipts.aired(AIR, &reported.frame, at(13_000));
+    receipts.closed(AIR);
+    // Nothing more counts from the closed interface.
+    receipts.aired(AIR, &unreported.frame, at(14_000));
+    let wait = |s: &Sent, ms| receipts.awaits(&s.proof.destination(), at(ms));
+    assert!(
+        wait(&unreported, PROOF_WAIT.0.checked_sub(1).unwrap()) && !wait(&unreported, PROOF_WAIT.0)
+    );
+    assert!(wait(&reported, 22_999) && !wait(&reported, 23_000));
+    assert!(wait(&elsewhere, 60_000), "still awaiting its report");
+    receipts.aired(other, &elsewhere.frame, at(2_000));
+    assert_eq!(receipts.next_expiry(), Some(at(PROOF_WAIT.0)));
+}
+
 /// Another awaited packet's frame, still queued.
 fn sent_queued(receipts: &mut Receipts) -> Vec<u8> {
     sent(receipts, b"queued").frame

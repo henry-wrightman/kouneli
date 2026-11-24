@@ -58,32 +58,33 @@ fn sent(timed: bool, ended: Option<u64>) -> SendReceipt {
 }
 
 #[test]
-fn on_a_timed_interface_the_proof_wait_counts_from_the_air_report() {
+fn on_a_timed_interface_the_proof_wait_counts_from_the_air_report_within_a_bound() {
     let ended = PROOF_WAIT.0.checked_add(2_000).unwrap();
     assert_eq!(sent(true, Some(ended)).delivery(), Delivery::Delivered);
     // Elsewhere it counts from the handover, and the report is ignored.
     assert_eq!(sent(false, Some(ended)).delivery(), Delivery::Unconfirmed);
-}
-
-#[test]
-fn a_report_is_taken_no_later_than_a_queue_wait_after_the_handover() {
+    // A report counts as no later than a queue wait after the handover.
     let last = bound().checked_sub(2_000).unwrap();
     assert_eq!(sent(true, Some(last)).delivery(), Delivery::Delivered);
-    let beyond = bound();
-    assert_eq!(sent(true, Some(beyond)).delivery(), Delivery::Unconfirmed);
+    assert_eq!(sent(true, Some(bound())).delivery(), Delivery::Unconfirmed);
 }
 
 #[test]
-fn an_unreported_packet_is_unconfirmed_a_queue_wait_and_a_proof_wait_after_handover() {
-    let (mut a, _b, to, _stream) = pair(true);
-    let receipt = a.send(&to, Priority::Bulk, b"m", NOW).unwrap();
-    assert!(a.next_frame(NOW).is_some());
-    let bound = later(bound());
-    a.tick(Millis(bound.0.checked_sub(1).unwrap()));
-    assert_eq!(receipt.delivery(), Delivery::Pending);
-    assert!(a.next_wake() <= bound);
-    a.tick(bound);
-    assert_eq!(receipt.delivery(), Delivery::Unconfirmed);
+fn an_unreported_packet_waits_the_bound_unless_its_interface_closes() {
+    for closes in [false, true] {
+        let (mut a, _b, to, _stream) = pair(true);
+        let receipt = a.send(&to, Priority::Bulk, b"m", NOW).unwrap();
+        assert!(a.next_frame(NOW).is_some());
+        if closes {
+            a.close_interface(LINK);
+        }
+        let bound = later(if closes { PROOF_WAIT.0 } else { bound() });
+        a.tick(Millis(bound.0.checked_sub(1).unwrap()));
+        assert_eq!(receipt.delivery(), Delivery::Pending, "closes: {closes}");
+        assert!(a.next_wake() <= bound);
+        a.tick(bound);
+        assert_eq!(receipt.delivery(), Delivery::Unconfirmed);
+    }
 }
 
 #[test]

@@ -1670,10 +1670,11 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
     - its own report;
     - each later report of this node's frames there that ends while its wait still runs.
 
-    A report doesn't revive a wait that has already ended.
-  - **Elsewhere** it counts from the handover, as D61 has it. `Receipts` learns which applies from the engine: `left` for the handover, `left_unaired` for a reporting driver, then `aired` for each report.
+    A report doesn't extend a wait that had ended by the time its frame ended. The engine takes no time with a report, so one processed late can still extend a wait that ended in between, if no tick has yet settled it.
+  - **Elsewhere** it counts from the handover, as D61 has it. `Receipts` learns which applies from the engine: `left` takes the interface whose driver reports, if it does, and `aired` takes each report.
+  - **When the interface closes,** no more reports come. A packet handed there waits from its last report, or else from its handover, as D61 has it, rather than for the whole bound.
   - **The bound:** an awaited packet's last report counts as no later than a queue wait (60 s) after the handover, as a group packet's deadline does (D93). So the node's own continuous sending, a missing report or a clock gone wrong holds a receipt at most a queue wait and a proof wait after the handover: 70 s by default. A report also counts as no earlier than the handover, so a wait never ends sooner than D61's.
-  - **An unreported packet waits that whole bound.** It may still have gone with its report lost, so it isn't cut short. One the radio's airtime gate refused stays `Pending` up to 70 s rather than 10 s.
+  - **An unreported packet waits that whole bound.** It may still have gone with its report lost, so it isn't cut short. One the radio's airtime gate refused stays `Pending` up to 70 s rather than 10 s, and holds one of `RECEIPTS_MAX`'s places meanwhile.
   - **The proof wait in force at the handover** is the one used, as `set_wait` already promised.
   - **Link messages aren't affected:** a link's acknowledgements and retries keep their own timing. **Held messages aren't either:** their proofs count while the hold lasts (ADR 0012).
   - **No spec change:** §12 sets the proof wait's default, not when it starts.
@@ -1702,6 +1703,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Duty-cycle limits,** which space a sender's copies and so the proofs between them.
 - **Follow-ups:**
   - **Spreading proofs:** members proving copies sent together could spread their proofs, or a sender could space its copies, so their proofs don't collide.
+  - **Reporting refusals:** the RNode's airtime gate and the simulator's channel know when they refuse a frame. Reporting that would let its wait fall back to D61's at once, rather than after the bound.
 - **Revisit when:** item 16 measures real radios, or Kizuna's committee rate is known.
 
 ## Deferred past the MVP

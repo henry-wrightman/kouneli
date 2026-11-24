@@ -59,6 +59,31 @@ impl Stage {
             _ => None,
         }
     }
+
+    /// Its stage once `interface` closed, no more reports coming from it:
+    /// one handed there waits from its last report, or else from its
+    /// handover, as one sent elsewhere does.
+    pub(super) fn closed(self, interface: InterfaceId) -> Self {
+        match self {
+            Self::OnAir {
+                interface: on,
+                at,
+                wait,
+                ended,
+            } if on == interface => Self::Until(on_air_until(at, wait, ended.or(Some(at)))),
+            _ => self,
+        }
+    }
+}
+
+/// When the wait of a packet handed `at` then ends: `wait` after its
+/// interface's frames last `ended`, which counts as no earlier than the
+/// handover, and no later than a queue limit after it, as for a packet still
+/// unreported.
+fn on_air_until(at: Millis, wait: Millis, ended: Option<Millis>) -> Millis {
+    let latest = at.saturating_add(QUEUE_WAIT_MAX);
+    let ended = ended.map_or(latest, |ended| ended.max(at).min(latest));
+    ended.saturating_add(wait)
 }
 
 #[derive(Debug)]
@@ -75,19 +100,13 @@ pub(super) struct Awaiting {
 impl Awaiting {
     /// When the wait runs out: the queue limit after it was queued while it
     /// hasn't left, and otherwise its proof wait after it left or after its
-    /// interface's frames last ended. Those count as no earlier than the
-    /// handover, and no later than a queue limit after it, which an
-    /// unreported packet waits for.
+    /// interface's frames last ended.
     pub(super) fn deadline(&self) -> Millis {
         match self.stage {
             Stage::Queued => self.queued.saturating_add(QUEUE_WAIT_MAX),
             Stage::OnAir {
                 at, wait, ended, ..
-            } => {
-                let latest = at.saturating_add(QUEUE_WAIT_MAX);
-                let ended = ended.map_or(latest, |ended| ended.max(at).min(latest));
-                ended.saturating_add(wait)
-            }
+            } => on_air_until(at, wait, ended),
             Stage::Until(until) => until,
         }
     }

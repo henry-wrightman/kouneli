@@ -129,6 +129,16 @@ impl Receipts {
         }
     }
 
+    /// Notes that `interface` closed: the waits of packets handed there
+    /// count from their last report, or else from their handover (D61),
+    /// as no more reports will come.
+    pub fn closed(&mut self, interface: InterfaceId) {
+        for awaiting in self.awaiting.values_mut() {
+            awaiting.stage = awaiting.stage.closed(interface);
+        }
+        self.pending = Pending::of(self.awaiting.values());
+    }
+
     /// Moves the packet awaited in `frame`, if any, to the stage `next`
     /// gives for its current one, if it gives one.
     fn restage(&mut self, frame: &[u8], next: impl FnOnce(Stage) -> Option<Stage>) {
