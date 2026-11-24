@@ -55,6 +55,7 @@ tests = [
     "ami-node::plain_interfaces::crypto_1_a_relay_drops_encrypted_packets_for_a_plain_interface",
     "ami-node::plain_interfaces::crypto_1_a_relay_passes_no_ratchet_announce_to_a_plain_interface",
     "ami-node::plain_interfaces::crypto_1_no_link_is_answered_and_no_delivery_proved_on_a_plain_interface",
+    "ami-node::group_sender_edges::crypto_1_no_group_packet_goes_on_an_interface_that_refuses_encryption",
 ]
 
 [[invariant]]
@@ -141,6 +142,9 @@ tests = [
     "ami-mode::capabilities::res_1_the_peer_table_forgets_the_least_recently_heard_first",
     "ami-mode::capabilities::res_1_the_default_bound_is_one_per_known_destination",
     "ami-mode::exchange::nothing_not_for_this_node_spends_a_signature_check",
+    "ami-mode::group_packets::the_replay_window_takes_new_counters_within_64_and_refuses_the_rest",
+    "ami-mode::group_proofs::res_1_a_wait_holds_at_most_63_members",
+    "ami-node::group_member::res_1_proofs_waiting_for_their_slots_are_bounded",
 ]
 
 [[invariant]]
@@ -212,10 +216,16 @@ tests = [
 
 [[invariant]]
 id = "GROUP-1"
-text = "A group send tries every member but the node's own destinations, one copy each in stage 1, and one member's failure never stops the others."
+text = "A group send tries every member but the node's own destinations: by one group packet to the members it expects on an interface, a copy to each other member, and a copy to each expected member that doesn't prove the packet by the deadline; and one member's failure never stops the others."
 tests = [
     "ami-core::groups::group_1_one_members_failure_never_stops_the_others",
     "ami-core::groups::group_1_the_nodes_own_destinations_are_left_out_of_the_send",
+    "ami-core::groups::a_backend_that_takes_group_sends_gets_the_members_in_turn_and_its_results_count",
+    "ami-node::group_sender::one_packet_reaches_both_members_whose_proofs_settle_their_receipts",
+    "ami-node::group_sender::without_two_expected_members_or_groups_the_send_is_left_to_copies",
+    "ami-node::group_sender::the_sender_is_silent_until_the_deadline_then_copies_go_to_whoever_missed",
+    "ami-node::group_sender_edges::a_node_with_two_destinations_is_expected_under_its_lowest_and_copied_at_the_other",
+    "ami-sim::group_committees::group_1_one_transmission_reaches_committees_of_4_8_and_21_and_each_proves_it",
 ]
 
 [[invariant]]
@@ -229,6 +239,47 @@ tests = [
     "ami-mode::member_keys::group_2_a_key_message_far_older_than_the_senders_newest_announce_is_refused",
     "ami-mode::exchange::nothing_is_keyed_or_answered_for_a_group_the_node_isnt_in_or_didnt_define",
     "ami-node::group_keys::two_members_that_offer_groups_give_and_accept_each_others_keys",
+]
+
+[[invariant]]
+id = "GROUP-3"
+text = "An expected member that doesn't prove a group packet by its deadline is marked missed and gets a copy, whose proof settles its receipt; a packet its driver never reports as sent within the queue wait gives every expected member a copy."
+tests = [
+    "ami-node::group_sender::the_sender_is_silent_until_the_deadline_then_copies_go_to_whoever_missed",
+    "ami-node::group_sender_edges::a_packet_handed_over_but_never_reported_ends_with_copies_and_no_miss",
+    "ami-node::group_sender_edges::a_packet_that_never_leaves_ends_after_the_queue_wait_with_copies_and_no_miss",
+    "ami-node::group_sender_edges::a_copy_that_cant_be_sent_leaves_its_receipt_unconfirmed",
+    "ami-mode::group_proofs::a_proof_after_the_deadline_counts_for_nothing",
+    "ami-mode::group_proofs::a_proof_counts_once_and_only_from_the_member_with_its_rank",
+    "ami-sim::group_committees::a_member_out_of_range_of_the_packet_gets_a_copy_at_the_deadline_and_the_key_again",
+    "ami-sim::group_committees::a_member_whose_proof_is_lost_gets_a_copy_and_the_message_twice",
+]
+
+[[invariant]]
+id = "GROUP-4"
+text = "A group packet is never forwarded, never sent on an interface that refuses encryption, taken only when heard directly, and delivered at most once under one key and counter."
+tests = [
+    "ami-node::forwarding::other_kinds_of_packet_are_not_forwarded",
+    "ami-node::group_sender_edges::crypto_1_no_group_packet_goes_on_an_interface_that_refuses_encryption",
+    "ami-node::group_member::only_direct_group_packets_on_a_timed_encrypting_interface_are_taken",
+    "ami-node::group_member::an_expected_member_delivers_once_and_proves_in_its_slot_alone",
+    "ami-node::group_member::each_mac_check_spends_the_inbound_budget_and_a_duplicate_none",
+    "ami-mode::group_packets::a_member_opens_a_packet_under_a_key_it_holds_once",
+    "ami-mode::group_packets::a_member_opens_under_the_previous_key_and_keeps_its_window",
+    "ami-mode::group_packets::the_replay_window_takes_new_counters_within_64_and_refuses_the_rest",
+]
+
+[[invariant]]
+id = "GROUP-5"
+text = "A sender hands out nothing on an interface from handing a group packet to its driver until that packet's deadline, and a member's group proofs on an interface, across every sender, draw on a bucket that holds a quarter of its hourly airtime allowance, or 9 s where there is none, and refills at that much an hour."
+tests = [
+    "ami-node::group_sender::the_sender_is_silent_until_the_deadline_then_copies_go_to_whoever_missed",
+    "ami-node::group_sender_edges::silence_starts_at_the_handover_and_the_deadline_at_the_air_report",
+    "ami-sim::group_committees::a_member_out_of_range_of_the_packet_gets_a_copy_at_the_deadline_and_the_key_again",
+    "ami-mode::air::group_proofs_may_spend_a_quarter_of_the_hourly_allowance",
+    "ami-mode::group_proofs::group_proofs_spend_at_most_their_budget_an_hour",
+    "ami-node::group_member::a_slot_implausible_and_a_spent_budget_send_no_proof",
+    "ami-sim::group_committees::a_members_proof_budget_is_shared_by_every_sender_and_past_it_it_gets_copies",
 ]
 
 [[invariant]]

@@ -174,6 +174,8 @@ fn other_kinds_of_packet_are_not_forwarded() {
         (DestinationType::Single, PacketType::Proof),
         (DestinationType::Link, PacketType::Data),
         (DestinationType::Plain, PacketType::Data),
+        // Group packets go only to members heard directly (ADR 0016).
+        (DestinationType::Group, PacketType::Data),
     ];
     for (destination_type, packet_type) in kinds {
         let mut packet = parse(&data);

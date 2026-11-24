@@ -51,7 +51,10 @@ fn a_member_heard_through_a_relay_or_off_groups_isnt_expected() {
     bus.nodes[2].set_ami_mode(Capabilities::from_bits(2), READY);
     bus.settle(READY);
     assert!(bus.send(READY).is_none());
-    // An interface that refuses encryption carries no group packet.
+}
+
+#[test]
+fn crypto_1_no_group_packet_goes_on_an_interface_that_refuses_encryption() {
     let mut bus = Bus::new();
     assert!(bus.nodes[0].set_encryption_allowed(LINK, false));
     assert!(bus.send(READY).is_none());
