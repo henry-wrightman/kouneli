@@ -6,8 +6,12 @@
 //! block. Each waits the proof wait ([`PROOF_WAIT`] by default) from when
 //! its frame leaves the queue, so time spent queued behind a slow link
 //! doesn't count; one that never leaves waits [`QUEUE_WAIT_MAX`] from when
-//! it was queued. A proof settles the receipt as delivered; one that
-//! expires or is pushed out leaves it unconfirmed.
+//! it was queued. Where the driver reports when each frame ended on the air
+//! (D93), the wait counts from that report instead, so time queued in the
+//! driver doesn't count either (D97). A proof settles the receipt as
+//! delivered; one that expires or is pushed out leaves it unconfirmed.
+
+mod stage;
 
 use std::collections::BTreeMap;
 
@@ -15,8 +19,9 @@ use ami_crypto::SHA256_LEN;
 use ami_link::ProofPacket;
 use ami_route::Millis;
 use ami_types::limits::MTU;
-use ami_types::{Destination, ReceiptResolver, TRUNCATED_HASH_LEN};
+use ami_types::{Destination, InterfaceId, ReceiptResolver, TRUNCATED_HASH_LEN};
 use ami_wire::{IdentityPublic, Packet, packet_hash};
+use stage::{Awaiting, Pending, Stage};
 
 /// Single packets awaiting their proofs at once (*provisional*).
 pub const RECEIPTS_MAX: usize = 1_024;
@@ -28,31 +33,6 @@ pub const PROOF_WAIT: Millis = Millis(10_000);
 /// receipt is unconfirmed (*provisional*, D61): the frame was lost with its
 /// interface, or a slow link never got to it.
 pub const QUEUE_WAIT_MAX: Millis = Millis(60_000);
-
-#[derive(Debug)]
-struct Awaiting {
-    hash: [u8; SHA256_LEN],
-    signer: IdentityPublic,
-    /// When it was queued.
-    queued: Millis,
-    /// When the wait for its proof runs out, once its frame has left.
-    until: Option<Millis>,
-    /// Settles the send's receipt; dropped unresolved, it is unconfirmed.
-    resolver: ReceiptResolver,
-}
-
-impl Awaiting {
-    /// When the wait runs out: the proof wait after the frame left, or the
-    /// queue limit after it was queued while it hasn't.
-    fn deadline(&self) -> Millis {
-        self.until
-            .unwrap_or_else(|| self.queued.saturating_add(QUEUE_WAIT_MAX))
-    }
-
-    fn is_live(&self, now: Millis) -> bool {
-        now < self.deadline()
-    }
-}
 
 /// Where a proof of the packet with `hash` is addressed.
 pub(crate) fn proof_destination(hash: &[u8; SHA256_LEN]) -> Destination {
@@ -66,8 +46,7 @@ pub(crate) fn proof_destination(hash: &[u8; SHA256_LEN]) -> Destination {
 #[derive(Debug)]
 pub struct Receipts {
     awaiting: BTreeMap<Destination, Awaiting>,
-    /// Entries whose frame hasn't left yet.
-    unsent: usize,
+    pending: Pending,
     proven: u64,
     wait: Millis,
 }
@@ -76,7 +55,7 @@ impl Default for Receipts {
     fn default() -> Self {
         Self {
             awaiting: BTreeMap::new(),
-            unsent: 0,
+            pending: Pending::default(),
             proven: 0,
             wait: PROOF_WAIT,
         }
@@ -115,41 +94,62 @@ impl Receipts {
             hash,
             signer,
             queued: now,
-            until: None,
+            stage: Stage::Queued,
             resolver,
         };
         let key = proof_destination(&hash);
         self.remove(&key);
         self.awaiting.insert(key, awaiting);
-        self.unsent = self.unsent.saturating_add(1);
+        self.pending.add(Stage::Queued);
     }
 
     /// Starts the proof wait of the packet in `frame`, which left at `now`,
-    /// if it is one awaited and its wait hasn't started. Frames are hashed
-    /// only while some awaited packet hasn't left; the hash tells any other
-    /// frame apart.
-    pub fn left(&mut self, frame: &[u8], now: Millis) {
-        if self.unsent == 0 {
-            return;
+    /// if it is one awaited and its wait hasn't started: from now, or, if
+    /// it was handed to `reports`' driver, which reports when each frame
+    /// ends on the air, from that report ([`Receipts::aired`], D97). Frames
+    /// are hashed only while some awaited packet hasn't left; the hash tells
+    /// any other frame apart.
+    pub fn left(&mut self, frame: &[u8], reports: Option<InterfaceId>, now: Millis) {
+        let left = Stage::left(reports, now, self.wait);
+        if self.pending.queued > 0 {
+            self.restage(frame, |stage| (stage == Stage::Queued).then_some(left));
         }
+    }
+
+    /// Notes that `frame` ended on `interface`'s air at `ended`. Its packet's
+    /// proof wait, if it awaits this report, counts from then. So does each
+    /// wait still running then on that interface: the node's own frames
+    /// kept the channel busy, so a proof couldn't come back meanwhile.
+    pub fn aired(&mut self, interface: InterfaceId, frame: &[u8], ended: Millis) {
+        if self.pending.unaired > 0 {
+            self.restage(frame, |stage| stage.reported(interface, ended));
+        }
+        for awaiting in self.awaiting.values_mut() {
+            awaiting.extend(interface, ended);
+        }
+    }
+
+    /// Moves the packet awaited in `frame`, if any, to the stage `next`
+    /// gives for its current one, if it gives one.
+    fn restage(&mut self, frame: &[u8], next: impl FnOnce(Stage) -> Option<Stage>) {
         let Ok(packet) = Packet::parse(frame, MTU) else {
             return;
         };
         let key = proof_destination(&packet_hash(&packet));
-        if let Some(awaiting) = self.awaiting.get_mut(&key)
-            && awaiting.until.is_none()
-        {
-            awaiting.until = Some(now.saturating_add(self.wait));
-            self.unsent = self.unsent.saturating_sub(1);
+        let Some(awaiting) = self.awaiting.get_mut(&key) else {
+            return;
+        };
+        if let Some(stage) = next(awaiting.stage) {
+            let was = core::mem::replace(&mut awaiting.stage, stage);
+            self.pending.remove(was);
+            self.pending.add(stage);
         }
     }
 
-    /// Forgets the packet awaited at `key`, keeping the count of unsent ones.
+    /// Forgets the packet awaited at `key`, keeping the pending counts.
     fn remove(&mut self, key: &Destination) -> Option<Awaiting> {
         let awaiting = self.awaiting.remove(key)?;
-        if awaiting.until.is_none() {
-            self.unsent = self.unsent.saturating_sub(1);
-        }
+        self.pending.remove(awaiting.stage);
         Some(awaiting)
     }
 
@@ -189,18 +189,14 @@ impl Receipts {
     /// receipts unconfirmed.
     pub fn expire(&mut self, now: Millis) {
         self.awaiting.retain(|_, awaiting| awaiting.is_live(now));
-        self.unsent = self
-            .awaiting
-            .values()
-            .filter(|awaiting| awaiting.until.is_none())
-            .count();
+        self.pending = Pending::of(self.awaiting.values());
     }
 
     /// Forgets every awaited packet, leaving their receipts unconfirmed, as
     /// when the node stops.
     pub fn clear(&mut self) {
         self.awaiting.clear();
-        self.unsent = 0;
+        self.pending = Pending::default();
     }
 
     /// When the next wait runs out, if any packet is awaited.
@@ -275,6 +271,6 @@ mod tests {
             (receipts.len(), unsent.delivery()),
             (0, Delivery::Unconfirmed)
         );
-        assert_eq!(receipts.unsent, 0);
+        assert_eq!(receipts.pending.queued, 0);
     }
 }

@@ -161,9 +161,11 @@ impl Engine {
             return Some((proof.interface, proof.frame));
         }
         if let Some(frame) = self.outbound.pop_where(ready) {
-            // A single packet's proof wait starts as it leaves (D61), and a
+            // A single packet's proof wait starts as it leaves (D61), or at
+            // its air report where the driver reports one (D97), and a
             // group packet's deadline.
-            self.receipts.left(&frame.1, now);
+            let reports = self.ami_mode.airs.contains_key(&frame.0).then_some(frame.0);
+            self.receipts.left(&frame.1, reports, now);
             self.group_frame_left(frame.0, &frame.1, now);
             return Some(frame);
         }

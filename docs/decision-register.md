@@ -1628,7 +1628,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Contention:** busy channels, where listen-first backoff can push a proof towards the end of its slot.
   - **Real radios** (item 16).
 - **Follow-ups:**
-  - **Proof waits from the air report:** a single packet's proof wait could count from the driver's report that it ended on the air (D93's `frame_sent`), as a group packet's deadline does, so copies queued together don't time out.
+  - **Proof waits from the air report:** a single packet's proof wait could count from the driver's report that it ended on the air (D93's `frame_sent`), as a group packet's deadline does, so copies queued together don't time out. *Done in D97.* The advice for Kizuna above changes: at SF10 the default 10 s now covers copies to 7 members, 30 s to 13, and 60 s to 20, where this measured 120 s.
   - **Budget-aware sending:** the sender could leave a member out of the expected map once that member's proof budget would be spent. The sender knows the member's timing and its own packets, but not other senders'.
   - **The budget's size:** whether 9 s an hour where there is no limit is enough for committee traffic. It is *provisional*, D92.
 - **Revisit when:** item 16 measures real radios, or Kizuna's committee rate is known.
@@ -1657,6 +1657,52 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **On air:** a reference node on the same LoRa channel as a group packet, since the rig has no radios (item 16).
   - **`ami.node` on several interfaces:** a node announces `ami.node` on the first interface to open, and on all of them only at the next 6-hourly announce. Peers on the others find it by path request until then, as D88's key exchange does.
 - **Revisit when:** the reference's release is moved, or Ami mode gains a second capability.
+
+### D97. A single packet's proof wait from the air report (D95's follow-up)
+
+- **Why:** D95 found that copies handed to a LoRa radio together time out before their proofs can come back. A single packet's proof wait counted from the handover (D61), so at SF10 three copies all ended `Unconfirmed` with the default 10 s although every member had the message.
+- **What the simulator showed first:** counting each copy's wait from its own air report isn't enough.
+  - A member can't send its proof while the sender is still transmitting the copies after its own, and the proofs only go once the channel is free.
+  - So the first of three copies at SF10 ends about 4.4 s after the handover, and its wait ends at 14.4 s. The channel is busy until 13.3 s, and its proof then takes about a second, plus listen-first backoff.
+  - With waits from each copy's own report, none of the three was proven on the seed tried.
+- **Choices:**
+  - **On an interface with LoRa timing (D90),** whose driver reports each frame as it ends (D93), a single packet's proof wait counts from the latest of:
+    - its own report;
+    - each later report of this node's frames there that ends while its wait still runs.
+
+    A report doesn't revive a wait that has already ended.
+  - **Elsewhere** it counts from the handover, as D61 has it. `Receipts` learns which applies from the engine: `left` for the handover, `left_unaired` for a reporting driver, then `aired` for each report.
+  - **The bound:** an awaited packet's last report counts as no later than a queue wait (60 s) after the handover, as a group packet's deadline does (D93). So the node's own continuous sending, a missing report or a clock gone wrong holds a receipt at most a queue wait and a proof wait after the handover: 70 s by default. A report also counts as no earlier than the handover, so a wait never ends sooner than D61's.
+  - **An unreported packet waits that whole bound.** It may still have gone with its report lost, so it isn't cut short. One the radio's airtime gate refused stays `Pending` up to 70 s rather than 10 s.
+  - **The proof wait in force at the handover** is the one used, as `set_wait` already promised.
+  - **Link messages aren't affected:** a link's acknowledgements and retries keep their own timing. **Held messages aren't either:** their proofs count while the hold lasts (ADR 0012).
+  - **No spec change:** §12 sets the proof wait's default, not when it starts.
+- **What it shows** (`ami-sim/tests/copy_proof_waits.rs`): stage-1 copies at SF10, every node in range, links off, with seeds 1 to 5 for each committee:
+
+  | Committee | Copies | Proof wait needed before | Now |
+  | --- | --- | --- | --- |
+  | 4 | 3 | 30 s | 10 s |
+  | 8 | 7 | 60 s | 10 s |
+  | 14 | 13 | 120 s | 30 s |
+  | 21 | 20 | 120 s | 60 s |
+
+  "Needed" is the shortest of 10, 30, 60 and 120 s past which a longer wait proved no more. For three copies with the default wait, 38 of seeds 1 to 40 proved all three, and none did before.
+  - **Past a minute of copies,** about 13 at SF10, the bound starts to bite. Copies to 20 members take about 87 s on the air, so the earliest copies' waits are capped and must cover the rest.
+- **Proofs collide, whatever the wait.** Once the copies end, every member's proof contends for the channel at once, and a single packet's proof isn't sent again.
+  - At 3 copies, two proofs collided on 2 of 40 seeds.
+  - At 7, two were lost on 3 of 5 seeds; at 20, between 4 and 10.
+
+  Those receipts end `Unconfirmed` although the message arrived.
+- **For Kizuna:**
+  - at SF10 a proof wait of 60 s covers copies to 20 members, where D95 advised 120 s;
+  - expect some proofs of copies sent together to be lost, so treat `Unconfirmed` as "not known";
+  - for a member that must be confirmed, send again, as D85's committees did.
+- **Not verified:**
+  - **Real radios** (item 16): the RNode's reports and its listen-first timing on the air.
+  - **Duty-cycle limits,** which space a sender's copies and so the proofs between them.
+- **Follow-ups:**
+  - **Spreading proofs:** members proving copies sent together could spread their proofs, or a sender could space its copies, so their proofs don't collide.
+- **Revisit when:** item 16 measures real radios, or Kizuna's committee rate is known.
 
 ## Deferred past the MVP
 

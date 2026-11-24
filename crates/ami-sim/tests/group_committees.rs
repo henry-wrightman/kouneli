@@ -25,9 +25,9 @@ const SIZES: [usize; 3] = [4, 8, 21];
 /// Long enough for a packet's deadline and a copy's proof at SF10.
 const SEND_WAIT: Duration = Duration::from_secs(150);
 const KEYS_HOURS_MAX: u32 = 8;
-/// A copy's proof wait on LoRa, as D85 measured: the default 10 s counts
-/// from when a copy leaves the engine, and at SF10 a copy queued behind
-/// two others ends 13 s after that.
+/// A copy's proof wait on LoRa, as D85 measured. Since D97 it counts from
+/// when the sender's frames last ended on the air, and 60 s would cover a
+/// copy to each member at SF10.
 const PROOF_WAIT: Millis = Millis(120_000);
 /// Steps of a run watched as it goes.
 const STEP: Duration = Duration::from_millis(10);
