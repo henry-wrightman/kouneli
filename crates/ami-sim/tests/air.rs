@@ -305,3 +305,29 @@ fn a_channel_holds_at_most_max_radios() {
     let over = air.add_radio(AirRadioConfig::new(1, 1));
     assert_eq!(over, Err(AirError::TooManyRadios));
 }
+
+#[test]
+fn a_radio_reports_each_frame_it_put_on_the_air_as_it_ends() {
+    let mut air = air(Access::Aloha, 1);
+    let ids = radios(&mut air, 2);
+    let [a, b] = ids[..] else { panic!() };
+    mesh(&mut air, &[a, b]);
+    send(&mut air, a, 0, 7);
+    let end = after(1);
+    assert_eq!(air.poll_sent(a, at_ms(0)).unwrap(), None, "not ended yet");
+    let (frame, ended) = air.poll_sent(a, end).unwrap().unwrap();
+    assert_eq!((frame, ended), (vec![7; FRAME], end));
+    assert_eq!(air.poll_sent(a, end).unwrap(), None, "once");
+    assert_eq!(air.poll_sent(b, end).unwrap(), None, "only by its sender");
+    // Unpolled, they wait up to the radio's queue length, the oldest going.
+    for (i, byte) in (1..=40_u8).enumerate() {
+        let at = after(u32::try_from(i).unwrap() + 1);
+        air.send(a, at, vec![byte; FRAME]).unwrap();
+    }
+    let late = after(50);
+    let kept: Vec<u8> = std::iter::from_fn(|| air.poll_sent(a, late).unwrap())
+        .map(|(frame, _)| frame[0])
+        .collect();
+    assert!(!kept.is_empty() && kept.len() < 40, "{} kept", kept.len());
+    assert_eq!(kept.last(), Some(&40));
+}

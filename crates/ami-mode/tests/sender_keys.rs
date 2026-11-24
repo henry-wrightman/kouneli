@@ -211,6 +211,22 @@ fn a_rotation_sends_under_the_previous_key_until_the_expected_members_accept_the
 }
 
 #[test]
+fn each_group_packet_counts_higher_than_the_last_across_a_rotation() {
+    let (_, members) = members();
+    let mut keys = SenderKeys::new(SENDER);
+    assert_eq!(keys.next_packet(&GROUP), None, "no such group");
+    keys.define(GROUP, &members, (0, 0)).unwrap();
+    let mut counters = vec![keys.next_packet(&GROUP).unwrap()];
+    counters.push(keys.next_packet(&GROUP).unwrap());
+    keys.rotate_due(ROTATION_MS, 1);
+    counters.push(keys.next_packet(&GROUP).unwrap());
+    assert!(
+        counters.windows(2).all(|pair| pair[0] < pair[1]),
+        "{counters:?}"
+    );
+}
+
+#[test]
 fn after_a_day_the_new_key_is_used_and_members_that_never_accepted_it_stop_being_expected() {
     let (ids, members) = members();
     let mut keys = SenderKeys::new(SENDER);

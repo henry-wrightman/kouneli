@@ -98,10 +98,11 @@ impl SimNet {
         moved
     }
 
-    /// Hands every frame a node's radio heard by now to that node.
+    /// Hands every frame a node's radio heard by now to that node, once
+    /// each node has been told which of its own frames ended on the air.
     fn hear(&mut self, now: Millis) -> bool {
         let at = self.clock.now();
-        let mut moved = false;
+        let mut moved = self.report_sent(at);
         for shared in &mut self.airs {
             for tuned in &shared.tuned {
                 while let Ok(Some(heard)) = shared.air.poll(tuned.radio, at) {
@@ -109,6 +110,25 @@ impl SimNet {
                     if let Some(node) = self.nodes.get(tuned.node) {
                         let mut engine = node.network.backend().engine();
                         engine.receive(tuned.interface, &heard.frame, now);
+                    }
+                }
+            }
+        }
+        moved
+    }
+
+    /// Tells each node when each frame its radio put on the air ended there,
+    /// as a radio's driver does (D93).
+    fn report_sent(&mut self, at: SimInstant) -> bool {
+        let mut moved = false;
+        for shared in &mut self.airs {
+            for tuned in &shared.tuned {
+                while let Ok(Some((frame, ended))) = shared.air.poll_sent(tuned.radio, at) {
+                    moved = true;
+                    let ms = u64::try_from(ended.since_start().as_millis()).unwrap_or(u64::MAX);
+                    if let Some(node) = self.nodes.get(tuned.node) {
+                        let mut engine = node.network.backend().engine();
+                        engine.frame_sent(tuned.interface, &frame, Millis(ms));
                     }
                 }
             }

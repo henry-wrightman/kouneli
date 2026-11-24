@@ -1546,6 +1546,35 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **Not verified:** a slot is timed from when the engine receives the packet. That includes the RNode's serial read, or BLE's, which could move members apart by more than the 20 ms guard (item 16). A driver could pass the time the packet ended on the air instead.
 - **Revisit when:** item 16 measures receive-to-engine delay and reply timing on real radios.
 
+### D93. How a sender sends a group packet (ADR 0016 part 2, PR 4)
+
+- **Why:** building the sender side, and reviewing it, settled details ADR 0016 left open.
+- **Choices:**
+  - **A group send reaches the node through `Backend::send_group`** (D90). It returns each member's result, or `None`, and then `ami-core` sends a copy to each member as before. §12 doesn't change.
+  - **One interface, one packet.** The LoRa interface with the most expected members gets the group packet, if it has two at least. Every other member gets a copy, queued first so it goes at once rather than after the packet's deadline. If the packet can't be queued, the expected members get copies too.
+  - **One wait per interface.** While a packet waits there to leave, or for its proofs, a further group send gets no packet on that interface, so its members get copies.
+  - **Expected means "accepted the key packets go under now".** During a rotation that is the previous key. §11's "the sender's current key" should say so in the spec patch.
+  - **Silence covers every frame the engine hands out on that interface:** queued frames, the node's own proofs, and relayed announces.
+  - **A proof spends one of the arrival interface's inbound budget, then one check from the proofs' signature budgets,** before it is verified (D62).
+  - **At the deadline,** each expected member not proven is marked missed and gets a copy. The copy's proof settles the member's original receipt. With no way to send the copy, the receipt is unconfirmed.
+  - **A packet still queued after the queue wait** (60 s) ends as one never reported does.
+  - **Closing the interface, stopping the node, or turning Ami mode off** ends a wait, and its receipts are unconfirmed, with no copies.
+  - **A node with several destinations in the group** is expected under its lowest-ranked one, and its others get copies. It delivers the group packet to all of its streams in the group, so they get the message twice, as decision 7 allows.
+- **The deadline counts from when the packet ended on the air,** as its driver reports it, not from when the engine handed it over. Members time their slots from when they heard it, so the two agree whatever the driver held ahead of it.
+  - **The interface is silent from the handover.**
+  - **Reporting:** a driver of an interface with LoRa timing reports each frame as it ends (`Engine::frame_sent`):
+    - `ami-runner` from the RNode's transmit gate, whose end covers the serial write, the device's delay and the time on air;
+    - the simulator from its channel.
+  - **Reports reach the runner as events,** like received packets, so a report wakes it and the deadline starts on time.
+  - **An RNode reports the later of two ends:** its gate's planned end, and the moment the write finished plus the device's delay and the airtime.
+  - **A reported deadline is capped** at the queue wait after the handover.
+  - **A packet never reported within the queue wait** didn't go out: the gate refused it, say. Its members get copies, and aren't marked missed. The interface stays silent until then, as nothing reports a refusal.
+- **Left for a follow-up:**
+  - D91's early rotation, when most expected members suddenly miss;
+  - copies to members whose wait ended when an interface closed;
+  - a signature budget of group proofs' own, so proofs passed back on another interface can't spend it.
+- **Revisit when:** part 2's simulator committees (PR 5) measure the sender's airtime, how long it is silent, and how often the last ranks miss.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

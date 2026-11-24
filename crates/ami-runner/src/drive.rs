@@ -25,6 +25,8 @@ const RETRY: Duration = Duration::from_millis(5);
 #[derive(Debug, Default)]
 struct Events {
     packets: Vec<(InterfaceId, Vec<u8>)>,
+    /// Packets on the air and when each ended, which wake the driver (D93).
+    sent: Vec<(InterfaceId, Vec<u8>, std::time::Instant)>,
     closed: Vec<InterfaceId>,
     added: Vec<Interface>,
     /// The node was dropped without shutting down.
@@ -144,6 +146,10 @@ async fn wait(
         ready |= !events.added.is_empty() || events.dropped;
         for interface in interfaces.iter_mut() {
             let id = interface.id();
+            if let Poll::Ready(Some((packet, ended))) = pin!(interface.sent()).poll(cx) {
+                events.sent.push((id, packet, ended));
+                ready = true;
+            }
             match pin!(interface.recv()).poll(cx) {
                 Poll::Ready(Some(packet)) => events.packets.push((id, packet)),
                 Poll::Ready(None) => events.closed.push(id),
@@ -165,6 +171,8 @@ async fn wait(
 fn apply(network: &Ami<Backend>, shared: &Shared, interfaces: &mut Vec<Interface>, events: Events) {
     let now = clock::now();
     let mut engine = network.backend().engine();
+    // A packet's proofs may be among what arrived: its report goes first.
+    radio::report_sent(&mut engine, &events.sent);
     for (id, packet) in &events.packets {
         engine.receive(*id, packet, now);
     }

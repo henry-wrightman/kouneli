@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
 
 use ami_types::InterfaceId;
 use ami_types::limits::MTU;
@@ -33,6 +34,8 @@ pub struct Interface {
     encryption: bool,
     /// The bitrate the node's announce budget should assume.
     bitrate_bps: u64,
+    /// Packets reported as gone on the air, with when each ended.
+    sent: mpsc::Receiver<(Vec<u8>, Instant)>,
     /// A radio's LoRa settings and airtime limit, for its timing (D90),
     /// boxed so an interface handed back in an error stays small.
     air: Option<Box<(LoraParams, Option<AirtimeLimit>)>>,
@@ -67,6 +70,8 @@ struct Counters {
 pub(crate) struct Uplink {
     incoming: mpsc::Sender<Vec<u8>>,
     counters: Arc<Counters>,
+    /// Packets that went on the air, and when each ended.
+    sent: mpsc::Sender<(Vec<u8>, Instant)>,
 }
 
 impl Uplink {
@@ -78,6 +83,12 @@ impl Uplink {
     /// Counts a packet a radio's limits refused.
     pub(crate) fn refused_radio(&self) {
         self.counters.refused_radio.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Reports `packet` as on the air until `ended`. With the report queue
+    /// full, it is dropped: the node then treats the packet as never sent.
+    pub(crate) fn sent(&self, packet: Vec<u8>, ended: Instant) {
+        let _ = self.sent.try_send((packet, ended));
     }
 
     /// Hands a received packet up. Returns false once the interface is gone.
@@ -105,6 +116,7 @@ impl Interface {
         let (incoming_tx, incoming) = mpsc::channel(QUEUE_LEN);
         let (outgoing, outgoing_rx) = mpsc::channel(QUEUE_LEN);
         let counters = Arc::new(Counters::default());
+        let (sent_tx, sent) = mpsc::channel(QUEUE_LEN);
         let interface = Self {
             id,
             kind,
@@ -116,10 +128,12 @@ impl Interface {
             encryption: true,
             bitrate_bps: kind.default_bitrate_bps(),
             air: None,
+            sent,
         };
         let uplink = Uplink {
             incoming: incoming_tx,
             counters,
+            sent: sent_tx,
         };
         (interface, uplink, outgoing_rx)
     }
@@ -204,6 +218,20 @@ impl Interface {
             }
             mpsc::error::TrySendError::Closed(_) => IfaceError::Closed,
         })
+    }
+
+    /// The next packet the driver reports as having gone on the air, and
+    /// when it ended there: a radio's driver reports each one, so the node
+    /// can time what follows from it (D93). Other drivers report none.
+    pub fn try_sent(&mut self) -> Option<(Vec<u8>, Instant)> {
+        self.sent.try_recv().ok()
+    }
+
+    /// As [`Interface::try_sent`], waiting for the next report: `None` once
+    /// the driver can send no more, which a driver that never reports, or
+    /// one that has stopped, never does.
+    pub async fn sent(&mut self) -> Option<(Vec<u8>, Instant)> {
+        self.sent.recv().await
     }
 
     /// The next packet received, without waiting.

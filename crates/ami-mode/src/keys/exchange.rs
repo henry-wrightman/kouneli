@@ -12,9 +12,11 @@
 use std::collections::BTreeMap;
 
 use ami_types::{Destination, GroupId, IdentityHash, Priority};
-use ami_wire::{IdentityKeys, NameHash};
+use ami_wire::{IdentityKeys, IdentityPublic, NameHash};
 
-use super::{Acceptance, GROUPS_MAX, KeyAccepted, KeyMessage, MEMBERS_MAX, MemberKeys, SenderKeys};
+use super::{
+    Acceptance, GROUPS_MAX, GroupKey, KeyAccepted, KeyMessage, MEMBERS_MAX, MemberKeys, SenderKeys,
+};
 use crate::group::GroupContents;
 use crate::header::{Header, KEY_ACCEPTED, KEY_MESSAGE};
 
@@ -272,6 +274,25 @@ impl Exchange {
         admit: impl FnMut() -> bool,
     ) -> Option<(IdentityHash, GroupContents)> {
         self.member.open(group, token, admit)
+    }
+
+    /// The key `group`'s packets go under at `now`, and the next packet's
+    /// counter, if the node keys the group.
+    pub fn next_packet(&mut self, group: &GroupId, now: u64) -> Option<(GroupKey, u64)> {
+        let key = self.sender.sending_key(group, now)?.clone();
+        Some((key, self.sender.next_packet(group)?))
+    }
+
+    /// The identity `member` of `group` proved by accepting this node's key.
+    #[must_use]
+    pub fn identity(&self, group: &GroupId, member: &Destination) -> Option<IdentityPublic> {
+        self.sender.identity(group, member)
+    }
+
+    /// Records that `member` missed a group packet's deadline: it stops being
+    /// expected until it accepts again, and is due the key again.
+    pub fn missed(&mut self, group: &GroupId, member: &Destination, now: u64) {
+        self.sender.missed(group, member, now);
     }
 
     /// Keys held for `group`, from every other member.

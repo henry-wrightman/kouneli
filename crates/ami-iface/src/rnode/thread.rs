@@ -24,7 +24,10 @@ use ami_types::InterfaceId;
 use tokio::sync::mpsc::{self, error::TryRecvError};
 
 use super::drive::{READ_LEN, retried};
-use super::{ConfigError, Event, Output, RnodeConfig, Session, TransmitGate, encode_packet};
+use super::{
+    ConfigError, DEVICE_DELAY_ALLOWANCE, Event, Output, RnodeConfig, Session, TransmitGate,
+    encode_packet,
+};
 use crate::driver::Uplink;
 use crate::radio::LoraParams;
 use crate::{Interface, InterfaceKind};
@@ -252,12 +255,22 @@ impl<P: Read + Write> Driver<P> {
                     Err(TryRecvError::Empty) => return Ok(true),
                     Err(TryRecvError::Disconnected) => return Ok(false),
                 };
-                encode_packet(&packet)
-                    .ok()
-                    .filter(|_| gate.admit(&packet, now).is_ok())
+                let frame = encode_packet(&packet).ok();
+                let slot = frame.as_ref().and_then(|_| gate.admit(&packet, now).ok());
+                frame.zip(slot).map(|(frame, slot)| (packet, frame, slot))
             };
             match next {
-                Some(frame) => self.write(&frame)?,
+                Some((packet, frame, slot)) => {
+                    self.write(&frame)?;
+                    // The gate's end, or later if the write took longer than
+                    // it allowed: through the device's delay and the airtime.
+                    let planned = self.epoch.checked_add(slot.end);
+                    let written = Instant::now()
+                        .checked_add(DEVICE_DELAY_ALLOWANCE)
+                        .and_then(|at| at.checked_add(slot.airtime));
+                    let ended = planned.max(written).unwrap_or_else(Instant::now);
+                    self.uplink.sent(packet, ended);
+                }
                 None => self.uplink.refused_radio(),
             }
         }

@@ -59,6 +59,9 @@ pub(super) struct AmiMode {
     pub(super) proof_budgets: BTreeMap<InterfaceId, ProofBudget>,
     /// Group proofs waiting for their slots.
     pub(super) slot_proofs: Vec<super::group_member::SlotProof>,
+    /// The group packet waiting to leave, or for its proofs, on each LoRa
+    /// interface: one at a time, as the sender is silent until its deadline.
+    pub(super) group_waits: BTreeMap<InterfaceId, super::group_wait::GroupWait>,
 }
 
 impl AmiMode {
@@ -79,6 +82,7 @@ impl AmiMode {
             airs: BTreeMap::new(),
             proof_budgets: BTreeMap::new(),
             slot_proofs: Vec::new(),
+            group_waits: BTreeMap::new(),
         }
     }
 }
@@ -235,6 +239,7 @@ impl Engine {
         let Some((_, name)) = self.ami_mode.node.filter(|_| self.ami_mode.on) else {
             return;
         };
+        self.settle_group_waits(now);
         self.send_keys(now);
         let first = self.ami_mode.announce_pending && !self.interfaces.is_empty();
         if !first && now < self.ami_mode.next_node_announce {
@@ -265,6 +270,7 @@ impl Engine {
             .0
             .min(keys)
             .min(self.group_proofs_wake())
+            .min(self.group_waits_wake())
     }
 
     /// Whether `destination` is `ami.node`, which only Ami mode takes

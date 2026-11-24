@@ -292,6 +292,30 @@ fn an_rnodes_interface_carries_its_lora_settings_and_its_regions_airtime_limit_b
 }
 
 #[test]
+fn the_driver_reports_each_packet_it_writes_with_when_it_ends_on_the_air() {
+    within(the_driver_reports_each_packet_it_writes_with_when_it_ends_on_the_air_body);
+}
+
+fn the_driver_reports_each_packet_it_writes_with_when_it_ends_on_the_air_body() {
+    let (port, device) = device(true);
+    let written = Instant::now();
+    let mut interface = start(ID, port, us()).unwrap();
+    device.configured();
+    assert!(interface.try_sent().is_none());
+    let sent = packet(DestinationType::Single, 60);
+    interface.send(sent.clone()).unwrap();
+    let mut report = None;
+    soon(Duration::from_secs(2), || {
+        report = interface.try_sent();
+        report.is_some()
+    });
+    let (packet, ended) = report.unwrap();
+    assert_eq!(packet, sent);
+    assert!(ended > written, "it ends after it was written");
+    assert!(interface.try_sent().is_none(), "once");
+}
+
+#[test]
 fn a_device_that_never_answers_closes_the_interface() {
     within(a_device_that_never_answers_closes_the_interface_body);
 }

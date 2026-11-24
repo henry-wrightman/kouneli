@@ -17,6 +17,13 @@ pub(crate) fn now() -> Millis {
     Millis(u64::try_from(start().elapsed().as_millis()).unwrap_or(u64::MAX))
 }
 
+/// The time `at` falls on, by the node's clock: before the clock started,
+/// its start.
+pub(crate) fn at(at: Instant) -> Millis {
+    let since = at.saturating_duration_since(start());
+    Millis(u64::try_from(since.as_millis()).unwrap_or(u64::MAX))
+}
+
 /// Unix time in seconds, or `None` if the system clock is before 1970.
 pub(crate) fn unix_now() -> Option<u64> {
     SystemTime::now()

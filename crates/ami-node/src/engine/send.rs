@@ -91,9 +91,27 @@ impl Engine {
                 max: SINGLE_PAYLOAD_MAX,
             });
         }
+        let route = self.usable_route(to, class, now)?;
+        let (interface, next_hop) = route;
+        if let Some(receipt) = self.send_on_link(to, route, class, payload, now) {
+            return Ok(Sent::Link(receipt));
+        }
+        let identity = self.router.identity(to).ok_or(SendError::NoPath)?;
+        let hash = self.send_single(to, &identity, next_hop, class, payload, interface)?;
+        Ok(Sent::Single(hash, Box::new(identity), route))
+    }
+
+    /// `to`'s path, if it is on an open interface that may carry encrypted
+    /// traffic and has room in `class`'s queue.
+    pub(super) fn usable_route(
+        &self,
+        to: &Destination,
+        class: Priority,
+        now: Millis,
+    ) -> Result<Route, SendError> {
         let path = self.router.path(to, now).ok_or(SendError::NoPath)?;
         let route = (path.interface(), path.next_hop());
-        let (interface, next_hop) = route;
+        let interface = route.0;
         // Routing keeps paths through a closed interface until they expire.
         if !self.interfaces.contains(&interface) {
             return Err(SendError::NoPath);
@@ -106,12 +124,7 @@ impl Engine {
         if !self.outbound.has_room(class, interface) {
             return Err(SendError::QueueFull { class });
         }
-        if let Some(receipt) = self.send_on_link(to, route, class, payload, now) {
-            return Ok(Sent::Link(receipt));
-        }
-        let identity = self.router.identity(to).ok_or(SendError::NoPath)?;
-        let hash = self.send_single(to, &identity, next_hop, class, payload, interface)?;
-        Ok(Sent::Single(hash, Box::new(identity), route))
+        Ok(route)
     }
 
     /// Sends on the link this node started to `to`, if it is open, still on
@@ -188,7 +201,7 @@ impl Engine {
         }
     }
 
-    fn send_single(
+    pub(super) fn send_single(
         &mut self,
         to: &Destination,
         identity: &IdentityPublic,

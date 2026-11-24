@@ -94,6 +94,12 @@ impl ProofWait {
         &self.hash
     }
 
+    /// Sets when it stops waiting: when the packet has left, and its end and
+    /// the slots are known.
+    pub fn set_deadline(&mut self, deadline: u64) {
+        self.deadline = deadline;
+    }
+
     /// When it stops waiting.
     #[must_use]
     pub const fn deadline(&self) -> u64 {

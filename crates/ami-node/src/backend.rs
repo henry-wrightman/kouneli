@@ -123,6 +123,27 @@ impl<C: Fn() -> Millis + Send + Sync> Backend for NodeBackend<C> {
         self.engine().abandon_held();
     }
 
+    /// One group packet to the members expected on a LoRa interface and a
+    /// copy to every other, or `None` to leave it to one copy each.
+    fn send_group(
+        &self,
+        group: &GroupId,
+        members: &[Destination],
+        class: Priority,
+        payload: &Bytes,
+    ) -> Option<Vec<(Destination, Result<SendReceipt, SendError>)>> {
+        let now = (self.clock)();
+        let mut engine = self.engine();
+        let before = engine.queued();
+        let results = engine.send_group(group, members, class, payload, now);
+        let queued = engine.queued() != before;
+        drop(engine);
+        if queued {
+            self.notify();
+        }
+        results
+    }
+
     /// The engine keeps the group. The driver is told even if nothing was
     /// queued: keys made now fall due later, so its next wake moved.
     fn group_defined(&self, group: &GroupId, members: &[Destination]) {
