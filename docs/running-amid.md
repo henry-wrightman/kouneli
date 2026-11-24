@@ -4,7 +4,7 @@
 
 ```
 amid run --data DIR [--listen ADDR]... [--connect ADDR]... [--udp BIND,BROADCAST]... [--aspect NAME]...
-         [--transport] [--no-prove-deliveries] [--no-links]
+         [--transport] [--no-prove-deliveries] [--no-links] [--ami-mode]
          [--inbound-messages N] [--inbound-bytes N] [--aspect-messages NAME=N]...
          [--rnode PORT --region REGION --frequency HZ --bandwidth HZ
           --spreading-factor SF --coding-rate 5-8 --tx-power DBM]
@@ -26,6 +26,17 @@ The node signs a delivery proof for each single packet it hands to a stream, and
 - **Proof form:** proofs are implicit, the signature alone, as the reference sends them.
 - **Reading proofs:** whether or not the flag is set, the node reads proofs of the single packets it sent, in either form. `status` counts them as `deliveries_proven`: single packets this node sent whose delivery proofs verified. It shows this line whether or not the node relays.
 - **Applications:** a send's `SendReceipt` reports `Delivered` when its proof arrives, or `Unconfirmed` if none comes within the proof wait (spec §12, D61).
+
+## Ami mode
+
+`--ami-mode` makes the node offer Ami mode's *groups* (ADR 0013, ADR 0016). It is off by default.
+
+- **Announces:** every announce's app data opens with a 7-byte field saying what the node offers, and the node announces `ami.node`, its destination for messages between Ami nodes, every 6 hours. The reference takes both (`interop_ami_mode`).
+- **Group keys:** the node exchanges a key with each member of each group defined at it whose node offers *groups* too.
+- **Group sends:** a group send goes to the members an RNode reaches directly as one LoRa packet, which each proves in a slot of its own; the others, and any that miss it, get a copy.
+- **Status:** `ami_mode groups` and `ami_node` with its destination while it's on, `ami_mode off` otherwise.
+
+On LoRa, D95 has what group packets cost, including how long keys take and how many packets an hour members can prove.
 
 ## Inbound streams
 

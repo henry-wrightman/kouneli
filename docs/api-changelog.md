@@ -2,6 +2,54 @@
 
 What changed in the public API (spec §12), in the vectors (`spec/vectors/`), and in the other Ami items an application such as Kizuna links in (`ami-runner`, `ami-iface`, `ami-wire`, `ami-types::limits`), between the commits an application pins. Newest first. An application pins Ami by commit; each section names the commit to move to.
 
+## Since `fe86421`
+
+Group delivery's stage 2 (ADR 0016, D87 to D95), and the option that turns it on. The commit to move to is named once these changes merge.
+
+### What breaks the build
+
+- **Nothing.**
+  - `NodeOptions` is `#[non_exhaustive]`, so its new field breaks no one.
+  - The Kotlin `AmiOptions` gains `amiMode`, which has a default, so `AmiOptions()` is unchanged.
+  - `AmiNodeStatus` gains `amiMode` at the end.
+  - §12 and the vectors are unchanged.
+
+### What's new
+
+- **Ami mode's *groups*,** off by default:
+  - `NodeOptions::ami_mode(true)` in `ami-runner`;
+  - `AmiOptions.amiMode` in Kotlin;
+  - `amid run --ami-mode`.
+
+  `NodeThread::offers_ami_mode` and `AmiNodeStatus.amiMode` say whether it's on, and `amid status` shows `ami_mode` and `ami_node`.
+- **With it on, at a node and at the members it sends to:**
+  - announces open with a 7-byte field saying what the node offers;
+  - the node announces `ami.node` every 6 hours;
+  - it exchanges a key with each member of each group defined at it whose node offers *groups* too.
+- **A group send on LoRa:**
+  - **One packet:** members an RNode reaches directly, and whose keys are exchanged, get one packet. Each proves it in a slot of its own. A member that misses its slot gets a copy, which settles its receipt.
+  - **Copies:** everyone else gets a copy, as before.
+  - **The API:** `send_group` and `GroupReceipt` are the same either way.
+  - **Proofs:** members prove group packets even with `prove_deliveries(false)` (ADR 0016).
+- **`ami-iface`:**
+  - `Interface::sent` and `try_sent` report when each frame an RNode sent ended on the air;
+  - `rnode::start_delay` and `LISTEN_BACKOFF_MAX` give an RNode's timing.
+
+### Before turning Ami mode on
+
+From the simulator's committees (D95; *simulated, provisional* until real radios are measured) and the interop rig (`interop_ami_mode`):
+
+- **Every committee node turns it on,** or its members get copies as before. Nodes that don't offer it, Ami or reference, take the field and `ami.node`'s announce as ordinary announces, and ignore group packets. The interop tests check this against the reference.
+- **Keys take time.**
+  - **The first key:** a node sends each member's first key at a random time within 10 minutes (D88).
+  - **On a busy channel:** a committee of 21 at SF10 took 3 to 4 hours to exchange every key. Until then, sends go partly or wholly as copies.
+- **The proof wait must allow for copies:** set `NodeOptions::proof_wait` to 120 s on LoRa.
+  - A copy's wait counts from when the copy is handed to the radio, and copies to several members are handed over together.
+  - At SF10 each copy is 4.3 s on the air.
+- **Timeouts for a send must allow the deadline and a copy.** The deadline counts from the end of the packet: about 22 s at SF10 with 20 members, and 6 s at SF7. A missed member's copy then takes 4.3 s on the air at SF10, plus its proof.
+- **Members can prove only so many packets an hour.** A member's group proofs get 9 s of airtime an hour, from every sender together: about 10 at SF10 and 58 at SF7. Past that, members get copies, and their keys are sent again, which costs more than stage 1.
+- **Regions:** where a region's airtime limit can't pay for one proof, as at 0.1% from SF10 up, an interface carries no group packets and every member gets a copy (D90).
+
 ## From `011926f` to `fe86421`
 
 `fe86421` is the merge of PR 134. An application pinned to `fcd8657`, as Kizuna is, applies this section and the two below it.

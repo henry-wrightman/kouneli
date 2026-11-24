@@ -240,6 +240,7 @@ fn status(context: &Context) -> String {
             engine.deliveries_proven(),
         )
     });
+    let ami_node = watch.inspect(|engine| engine.ami_node());
     let mut lines = vec![
         format!("identity {:?}", context.network.local_identity()),
         format!("interfaces {}", watch.interfaces()),
@@ -256,6 +257,10 @@ fn status(context: &Context) -> String {
     lines.push(format!("forwarded_remembered {forwarded}"));
     lines.push(format!("relays_waiting {relays}"));
     lines.push(format!("deliveries_proven {proven}"));
+    match ami_node {
+        Some(node) => lines.extend(["ami_mode groups".into(), format!("ami_node {node}")]),
+        None => lines.push("ami_mode off".into()),
+    }
     lines.push(format!("interfaces_refused {}", watch.interfaces_refused()));
     lines.push(format!("frames_dropped {}", watch.frames_dropped()));
     lines.push(format!(

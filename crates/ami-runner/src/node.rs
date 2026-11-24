@@ -11,7 +11,7 @@ use std::task::Poll;
 use ami_core::Backend as _;
 use ami_core::{Ami, Aspect, Destination, InboundConfig, Inboxes};
 use ami_iface::{Interface, InterfaceId};
-use ami_node::{Engine, IdentityKeys, Millis, NodeBackend, NodeError, RouterConfig};
+use ami_node::{Capabilities, Engine, IdentityKeys, Millis, NodeBackend, NodeError, RouterConfig};
 use tokio::sync::{Notify, mpsc};
 
 use crate::emission::EmissionStore;
@@ -202,6 +202,9 @@ impl Node {
             engine.set_unix_time(clock::now(), unix);
         }
         engine.keep_emission_times(store.last());
+        if options.ami_mode {
+            engine.set_ami_mode(Capabilities::GROUPS, clock::now());
+        }
         let shared = Arc::new(Shared {
             emission: Mutex::new(Some(store)),
             ..Shared::default()

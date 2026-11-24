@@ -37,6 +37,11 @@ pub struct AmiOptions {
     /// message is a single packet settled by the recipient's proof.
     #[uniffi(default = true)]
     pub open_links: bool,
+    /// Offer Ami mode's *groups*: exchange group keys with members that
+    /// offer it too, and send a group on LoRa as one packet where it can
+    /// (ADR 0016). Off by default.
+    #[uniffi(default = false)]
+    pub ami_mode: bool,
 }
 
 /// What a node is doing, for status screens and tests: its interfaces, the
@@ -52,6 +57,8 @@ pub struct AmiNodeStatus {
     pub deliveries_proven: u64,
     /// Nothing waiting to be sent, and no link waiting on an acknowledgement.
     pub idle: bool,
+    /// Whether the node offers Ami mode.
+    pub ami_mode: bool,
 }
 
 /// A running node. Dropping the last reference shuts it down.
@@ -79,7 +86,8 @@ impl AmiNode {
             .transport(options.transport)
             .prove_deliveries(options.prove_deliveries)
             .proof_wait(Duration::from_millis(options.proof_wait_ms))
-            .open_links(options.open_links);
+            .open_links(options.open_links)
+            .ami_mode(options.ami_mode);
         let inbound = inbound(capacity);
         let node = NodeThread::start(keys, inbound, options, store).map_err(io)?;
         Ok(Arc::new(Self(node)))
@@ -180,6 +188,7 @@ impl AmiNode {
             frames_received,
             deliveries_proven: self.0.deliveries_proven(),
             idle: self.0.is_idle(),
+            ami_mode: self.0.offers_ami_mode(),
         }
     }
 

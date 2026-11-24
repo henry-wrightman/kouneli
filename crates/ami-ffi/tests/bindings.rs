@@ -76,6 +76,7 @@ const DEFAULTS: AmiOptions = AmiOptions {
     proof_wait_ms: 10_000,
     inbound_capacity: None,
     open_links: true,
+    ami_mode: false,
 };
 
 fn start(dir: &Dir) -> Arc<AmiNode> {
@@ -385,4 +386,15 @@ fn links_can_be_turned_off_through_the_bindings() {
     let receipt = send_when_reachable(&b, &to_a, b"single");
     assert_eq!(block_on(receipt.delivered()), AmiDelivery::Delivered);
     assert_eq!(b.status().links, 0);
+}
+
+#[test]
+fn ami_mode_is_off_by_default_and_can_be_turned_on_through_the_bindings() {
+    let (dir_a, dir_b) = (Dir::new(0o700), Dir::new(0o700));
+    assert!(!start(&dir_a).status().ami_mode);
+    let on = AmiOptions {
+        ami_mode: true,
+        ..DEFAULTS
+    };
+    assert!(AmiNode::start(dir_b.path(), on).unwrap().status().ami_mode);
 }

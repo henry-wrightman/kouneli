@@ -25,6 +25,14 @@ pub struct NodeOptions {
     /// suits only recipients that prove deliveries; `link_quality` then has
     /// no link to report. On LoRa a link's handshake is costly (D85).
     pub open_links: bool,
+    /// Offer Ami mode's *groups* (ADR 0013, ADR 0016, D90): announce
+    /// `ami.node` and the capability field, exchange group keys with the
+    /// members of each group the application defines that offer it too, and
+    /// send a group to the members a LoRa radio reaches as one packet, with
+    /// a copy for the rest. Off by default. The node's emission times are
+    /// stored, as every node this crate starts stores them, so the keys'
+    /// counters keep rising across restarts.
+    pub ami_mode: bool,
 }
 
 impl Default for NodeOptions {
@@ -34,6 +42,7 @@ impl Default for NodeOptions {
             prove_deliveries: true,
             proof_wait: Duration::from_secs(10),
             open_links: true,
+            ami_mode: false,
         }
     }
 }
@@ -64,6 +73,13 @@ impl NodeOptions {
     #[must_use]
     pub const fn open_links(mut self, on: bool) -> Self {
         self.open_links = on;
+        self
+    }
+
+    /// These options, offering Ami mode's *groups* if `on`.
+    #[must_use]
+    pub const fn ami_mode(mut self, on: bool) -> Self {
+        self.ami_mode = on;
         self
     }
 }
