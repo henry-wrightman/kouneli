@@ -61,7 +61,7 @@ pub(super) struct AmiMode {
     pub(super) slot_proofs: Vec<super::group_member::SlotProof>,
     /// The group packet waiting to leave, or for its proofs, on each LoRa
     /// interface: one at a time, as the sender is silent until its deadline.
-    pub(super) group_waits: BTreeMap<InterfaceId, super::group_sender::GroupWait>,
+    pub(super) group_waits: BTreeMap<InterfaceId, super::group_wait::GroupWait>,
 }
 
 impl AmiMode {

@@ -26,10 +26,6 @@ pub const NO_LIMIT_PROOF_BUDGET: Duration = Duration::from_secs(9);
 
 const HOUR: Duration = Duration::from_secs(3_600);
 
-/// Proofs whose airtime bounds a packet's: the MTU over a proof's length,
-/// rounded up.
-const PACKET_PROOFS: u32 = 6;
-
 /// Why a timing was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AirTimingError {
@@ -142,15 +138,6 @@ impl AirTiming {
     #[must_use]
     pub const fn hourly_allowance(&self) -> Option<Duration> {
         self.hourly_allowance
-    }
-
-    /// An upper bound on a group packet's airtime: a packet of up to the MTU
-    /// takes no longer than six proofs of 84 bytes, each with its preamble.
-    /// The sender's deadline counts from when the packet left plus this, as
-    /// the engine can't see when it ends on the air (D93).
-    #[must_use]
-    pub fn packet_airtime_bound(&self) -> Duration {
-        self.proof_airtime.saturating_mul(PACKET_PROOFS)
     }
 
     /// The reply slot this node sets as a sender, in whole milliseconds: a

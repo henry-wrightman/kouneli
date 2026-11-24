@@ -1557,12 +1557,16 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Silence covers every frame the engine hands out on that interface:** queued frames, the node's own proofs, and relayed announces.
   - **A proof spends one of the arrival interface's inbound budget, then one check from the proofs' signature budgets,** before it is verified (D62).
   - **At the deadline,** each expected member not proven is marked missed and gets a copy. The copy's proof settles the member's original receipt. With no way to send the copy, the receipt is unconfirmed.
-  - **A packet that hasn't left within the queue wait** (60 s) ends. Its members get copies, and aren't marked missed.
+  - **A packet still queued after the queue wait** (60 s) ends as one never reported does.
   - **Closing the interface, stopping the node, or turning Ami mode off** ends a wait, and its receipts are unconfirmed, with no copies.
   - **A node with several destinations in the group** is expected under its lowest-ranked one, and its others get copies. It delivers the group packet to all of its streams in the group, so they get the message twice, as decision 7 allows.
-- **Known, and not fixed here:** the deadline counts from when the engine hands the packet to its driver, plus an upper bound on its airtime: six proofs of 84 bytes. A driver may still hold frames ahead of it. An RNode's airtime gate may hold it for seconds. Members time their slots from when they hear it. So the last ranks' proofs can come after the deadline, and those members are marked missed and get copies: duplicates and resent keys, not lost messages. The fix is for drivers to tell the engine when each frame ended on the air.
+- **The deadline counts from when the packet ended on the air,** as its driver reports it, not from when the engine handed it over. Members time their slots from when they heard it, so the two agree whatever the driver held ahead of it.
+  - **The interface is silent from the handover.**
+  - **Reporting:** a driver of an interface with LoRa timing reports each frame as it ends (`Engine::frame_sent`):
+    - `ami-runner` from the RNode's transmit gate, whose end covers the serial write, the device's delay and the time on air;
+    - the simulator from its channel.
+  - **A packet never reported within the queue wait** didn't go out: the gate refused it, say. Its members get copies, and aren't marked missed.
 - **Left for a follow-up:**
-  - drivers reporting when a frame ended on the air, so the deadline starts then;
   - D91's early rotation, when most expected members suddenly miss;
   - copies to members whose wait ended when an interface closed;
   - a signature budget of group proofs' own, so proofs passed back on another interface can't spend it.

@@ -76,6 +76,7 @@ fn prepare(
     if let Some(unix) = clock::unix_now() {
         engine.set_unix_time(now, unix);
     }
+    radio::report_sent(&mut engine, interfaces);
     if now >= engine.next_wake() {
         engine.tick(now);
     }
@@ -165,6 +166,8 @@ async fn wait(
 fn apply(network: &Ami<Backend>, shared: &Shared, interfaces: &mut Vec<Interface>, events: Events) {
     let now = clock::now();
     let mut engine = network.backend().engine();
+    // A packet's proofs may be among what arrived: its report goes first.
+    radio::report_sent(&mut engine, interfaces);
     for (id, packet) in &events.packets {
         engine.receive(*id, packet, now);
     }

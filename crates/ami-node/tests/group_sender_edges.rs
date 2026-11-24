@@ -22,7 +22,7 @@ use ami_types::{Aspect, Delivery, Destination, Priority};
 use ami_wire::{DestinationType, Packet, PacketType};
 use bytes::Bytes;
 use common::LINK;
-use group_bus::{Bus, GROUP, Options, READY, is_group_packet, receipts};
+use group_bus::{Bus, GROUP, Options, READY, is_group_packet, receipts, take};
 
 fn kind(bytes: &[u8]) -> (PacketType, DestinationType, Destination) {
     let packet = Packet::parse(bytes, MTU).unwrap();
@@ -73,10 +73,10 @@ fn a_node_with_two_destinations_is_expected_under_its_lowest_and_copied_at_the_o
     let (lowest, other) = (ones[0].min(ones[1]), ones[0].max(ones[1]));
     let all = [ones[0], ones[1], bus.own(2)];
     assert!(bus.send_to(&all, at).is_some());
-    let frames: Vec<_> = std::iter::from_fn(|| bus.nodes[0].next_frame(at)).collect();
+    let frames = take(&mut bus.nodes[0], at);
     let copies: Vec<Destination> = frames
         .iter()
-        .map(|(_, b)| kind(b))
+        .map(|b| kind(b))
         .filter(|(t, d, _)| *t == PacketType::Data && *d == DestinationType::Single)
         .map(|(_, _, to)| to)
         .collect();
@@ -88,19 +88,57 @@ fn a_node_with_two_destinations_is_expected_under_its_lowest_and_copied_at_the_o
 }
 
 #[test]
-fn the_deadline_starts_when_the_packet_leaves_not_when_it_is_queued() {
+fn silence_starts_at_the_handover_and_the_deadline_at_the_air_report() {
     let mut bus = Bus::new();
     let one = bus.own(1);
     let _ = bus.nodes[0].send(&one, Priority::Consensus, b"first", READY);
-    assert!(bus.send(READY).is_some());
+    let receipts = receipts(bus.send(READY).unwrap());
     let frames: Vec<_> = std::iter::from_fn(|| bus.nodes[0].next_frame(READY)).collect();
-    let last = frames.last().unwrap();
-    assert!(is_group_packet(&last.1), "frames ahead of it still go");
+    let packet = &frames.last().unwrap().1;
+    assert!(is_group_packet(packet), "frames ahead of it still go");
     assert!(frames.len() > 1);
+    // Handed over but not yet on the air: silent, with no deadline yet.
+    let _ = bus.nodes[0].send(&one, Priority::Consensus, b"later", READY);
+    let late = Millis(READY.0 + 30_000);
     assert!(
-        bus.nodes[0].next_frame(READY).is_none(),
-        "silent once it has gone"
+        bus.nodes[0].next_frame(late).is_none(),
+        "silent until reported"
     );
+    assert!(bus.nodes[0].next_wake().0 <= READY.0 + QUEUE_WAIT_MAX.0);
+    // Reported as it ends, half a minute on: the deadline counts from then,
+    // so a member's slot then still counts.
+    bus.nodes[0].frame_sent(LINK, packet, late);
+    for node in &mut bus.nodes[1..] {
+        node.receive(LINK, packet, late);
+    }
+    bus.step(late.0, late.0 + 300, &|_, _| false);
+    assert!(
+        receipts
+            .iter()
+            .all(|(_, r)| r.delivery() == Delivery::Delivered)
+    );
+    // Past the deadline the interface speaks again.
+    assert!(bus.nodes[0].next_frame(Millis(late.0 + 10_000)).is_some());
+}
+
+#[test]
+fn a_packet_handed_over_but_never_reported_ends_with_copies_and_no_miss() {
+    let mut bus = Bus::new();
+    let receipts = receipts(bus.send(READY).unwrap());
+    let handed = bus.nodes[0].next_frame(READY).unwrap();
+    assert!(is_group_packet(&handed.1));
+    let end = Millis(READY.0 + QUEUE_WAIT_MAX.0);
+    bus.nodes[0].tick(Millis(end.0 - 1));
+    assert!(bus.send(READY).is_none(), "still waiting");
+    bus.nodes[0].tick(end);
+    bus.settle(end);
+    assert!(
+        receipts
+            .iter()
+            .all(|(_, r)| r.delivery() == Delivery::Delivered)
+    );
+    let expected = bus.nodes[0].group_expected(&GROUP, end);
+    assert!(expected.contains(&bus.own(1)) && expected.contains(&bus.own(2)));
 }
 
 /// Sends to nodes 1 and 2 at `READY`, hands the packet to both, and runs
@@ -108,7 +146,7 @@ fn the_deadline_starts_when_the_packet_leaves_not_when_it_is_queued() {
 /// members' proofs.
 fn proofs(bus: &mut Bus) -> (Vec<(Destination, ami_types::SendReceipt)>, Vec<Vec<u8>>) {
     let receipts = receipts(bus.send(READY).unwrap());
-    let packet = bus.nodes[0].next_frame(READY).unwrap().1;
+    let packet = take(&mut bus.nodes[0], READY).pop().unwrap();
     let mut proofs = Vec::new();
     for node in &mut bus.nodes[1..] {
         node.receive(LINK, &packet, READY);
@@ -178,11 +216,13 @@ fn junk_proofs_spend_the_arrival_interfaces_budget_before_any_check() {
         Delivery::Pending,
         "refused unchecked"
     );
-    bus.nodes[0].receive(LINK, &proofs[1], Millis(at.0 + 1_000));
+    // The budget is back the next second, still within the deadline: the
+    // report at `READY`, three slots of 130 ms and 800 ms of backoff.
+    bus.nodes[0].receive(LINK, &proofs[1], Millis(READY.0 + 1_050));
     assert_eq!(
         state(&receipts, &bus.own(2)),
         Delivery::Delivered,
-        "a second later"
+        "refilled"
     );
 }
 

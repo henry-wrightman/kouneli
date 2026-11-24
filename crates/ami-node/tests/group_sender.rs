@@ -14,7 +14,7 @@ use ami_node::Capabilities;
 use ami_route::Millis;
 use ami_types::{Delivery, Destination, Priority, SendReceipt};
 use common::LINK;
-use group_bus::{Bus, GROUP, READY, hear, is_group_packet, receipts};
+use group_bus::{Bus, GROUP, READY, hear, is_group_packet, receipts, take};
 
 #[test]
 fn one_packet_reaches_both_members_whose_proofs_settle_their_receipts() {
@@ -28,10 +28,10 @@ fn one_packet_reaches_both_members_whose_proofs_settle_their_receipts() {
             .iter()
             .all(|(_, r)| r.delivery() == Delivery::Pending)
     );
-    let frames: Vec<_> = std::iter::from_fn(|| bus.nodes[0].next_frame(READY)).collect();
-    let group_packets = frames.iter().filter(|(_, b)| is_group_packet(b)).count();
+    let frames = take(&mut bus.nodes[0], READY);
+    let group_packets = frames.iter().filter(|b| is_group_packet(b)).count();
     assert_eq!(group_packets, 1, "one transmission for both members");
-    for (_, bytes) in &frames {
+    for bytes in &frames {
         for node in &mut bus.nodes[1..] {
             node.receive(LINK, bytes, READY);
         }
@@ -48,10 +48,10 @@ fn one_packet_reaches_both_members_whose_proofs_settle_their_receipts() {
 fn the_sender_is_silent_until_the_deadline_then_copies_go_to_whoever_missed() {
     let mut bus = Bus::new();
     let receipts = receipts(bus.send(READY).unwrap());
-    let frames: Vec<_> = std::iter::from_fn(|| bus.nodes[0].next_frame(READY)).collect();
+    let frames = take(&mut bus.nodes[0], READY);
     assert_eq!(frames.len(), 1);
     for node in &mut bus.nodes[1..] {
-        node.receive(LINK, &frames[0].1, READY);
+        node.receive(LINK, &frames[0], READY);
     }
     // Silent: a send queued now waits for the deadline.
     let other = bus.own(1);

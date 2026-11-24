@@ -10,6 +10,7 @@ mod forward;
 mod group_keys;
 mod group_member;
 mod group_sender;
+mod group_wait;
 mod held;
 mod path;
 mod plain;

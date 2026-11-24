@@ -1,7 +1,7 @@
 //! Running an [`Air`]: frames end, then radios that are ready start, at each
 //! event in time order.
 
-use super::{Access, Air, Heard, RadioId};
+use super::{Access, Air, AirError, Heard, RadioId};
 use crate::clock::SimInstant;
 use crate::rng::Ppm;
 use core::time::Duration;
@@ -36,6 +36,38 @@ pub(super) struct Airing {
 }
 
 impl Air {
+    /// The next frame `rx` heard by `now`, earliest first.
+    ///
+    /// # Errors
+    ///
+    /// [`AirError::UnknownRadio`], or a clock gone back.
+    pub fn poll(&mut self, rx: RadioId, now: SimInstant) -> Result<Option<Heard>, AirError> {
+        self.station(rx).ok_or(AirError::UnknownRadio)?;
+        self.advance(now)?;
+        let station = self.stations.get_mut(rx.0).ok_or(AirError::UnknownRadio)?;
+        Ok(station.inbox.pop_front())
+    }
+
+    /// The next frame `from` put on the air that has ended by `now`, and
+    /// when it ended, as a radio's driver reports it to its node (D93).
+    ///
+    /// # Errors
+    ///
+    /// As [`poll`](Self::poll).
+    pub fn poll_sent(
+        &mut self,
+        from: RadioId,
+        now: SimInstant,
+    ) -> Result<Option<(Vec<u8>, SimInstant)>, AirError> {
+        self.station(from).ok_or(AirError::UnknownRadio)?;
+        self.advance(now)?;
+        let station = self
+            .stations
+            .get_mut(from.0)
+            .ok_or(AirError::UnknownRadio)?;
+        Ok(station.sent.pop_front())
+    }
+
     /// When something next happens: a frame ends, or a radio with a frame
     /// waiting may try to start.
     #[must_use]
@@ -79,6 +111,11 @@ impl Air {
         for airing in done {
             if let Some(sender) = self.stations.get_mut(airing.from.0) {
                 sender.transmitting = false;
+                // As many as it may hold waiting: the oldest goes first.
+                if sender.sent.len() >= sender.config.tx_capacity {
+                    sender.sent.pop_front();
+                }
+                sender.sent.push_back((airing.frame.clone(), airing.end));
             }
             for reception in &airing.receptions {
                 self.land(&airing, reception);

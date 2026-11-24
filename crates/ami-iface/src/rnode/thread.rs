@@ -252,12 +252,20 @@ impl<P: Read + Write> Driver<P> {
                     Err(TryRecvError::Empty) => return Ok(true),
                     Err(TryRecvError::Disconnected) => return Ok(false),
                 };
-                encode_packet(&packet)
-                    .ok()
-                    .filter(|_| gate.admit(&packet, now).is_ok())
+                let frame = encode_packet(&packet).ok();
+                let slot = frame.as_ref().and_then(|_| gate.admit(&packet, now).ok());
+                frame
+                    .zip(slot)
+                    .map(|(frame, slot)| (packet, frame, slot.end))
             };
             match next {
-                Some(frame) => self.write(&frame)?,
+                Some((packet, frame, end)) => {
+                    self.write(&frame)?;
+                    // The gate's end: written, through the device's delay,
+                    // and its time on air.
+                    let ended = self.epoch.checked_add(end).unwrap_or_else(Instant::now);
+                    self.uplink.sent(packet, ended);
+                }
                 None => self.uplink.refused_radio(),
             }
         }

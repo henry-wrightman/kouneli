@@ -45,6 +45,17 @@ pub struct Bus {
     pub streams: Vec<Inbound>,
 }
 
+/// Each frame `node` has waiting at `at`, reported on the air as it is
+/// taken, as its driver would report it.
+pub fn take(node: &mut Engine, at: Millis) -> Vec<Vec<u8>> {
+    let mut frames = Vec::new();
+    while let Some((interface, bytes)) = node.next_frame(at) {
+        node.frame_sent(interface, &bytes, at);
+        frames.push(bytes);
+    }
+    frames
+}
+
 /// Each frame `nodes[from]` has waiting at `at`, as every other node hears
 /// it, unless `deaf` says that node is out of range of it.
 pub fn hear(
@@ -53,8 +64,8 @@ pub fn hear(
     at: Millis,
     deaf: &impl Fn(usize, &[u8]) -> bool,
 ) -> usize {
-    let frames: Vec<_> = std::iter::from_fn(|| nodes[from].next_frame(at)).collect();
-    for (_, bytes) in &frames {
+    let frames = take(&mut nodes[from], at);
+    for bytes in &frames {
         for (to, node) in nodes.iter_mut().enumerate() {
             if to != from && !deaf(to, bytes) {
                 node.receive(LINK, bytes, at);

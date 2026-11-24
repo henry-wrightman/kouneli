@@ -23,11 +23,7 @@
 
 use std::collections::BTreeMap;
 
-use ami_delivery::QUEUE_WAIT_MAX;
-use ami_mode::{
-    AirTiming, Capabilities, GROUP_PROOF_PAYLOAD_LEN, GroupContents, PROOFS_MAX, ProofWait,
-    deadline, expected_map, member_index,
-};
+use ami_mode::{Capabilities, GroupContents, PROOFS_MAX, ProofWait, expected_map, member_index};
 use ami_route::Millis;
 use ami_types::limits::MTU;
 use ami_types::{
@@ -38,32 +34,10 @@ use ami_wire::{
 };
 
 use super::Engine;
-use crate::budget::Flow;
+use super::group_wait::GroupWait;
 
 /// A group send's result for each member, as `ami-core` lists them.
 pub(super) type GroupResults = Vec<(Destination, Result<SendReceipt, SendError>)>;
-
-/// A group packet waiting to leave, then for its proofs.
-#[derive(Debug)]
-pub(super) struct GroupWait {
-    group: GroupId,
-    class: Priority,
-    payload: Vec<u8>,
-    /// The packet's bytes, to know it as it leaves.
-    bytes: Vec<u8>,
-    /// The interface's timing as the packet was queued, which its slots and
-    /// deadline keep.
-    air: AirTiming,
-    /// When it was queued: one that hasn't left within the queue wait ends.
-    queued_at: u64,
-    expected: u64,
-    proofs: ProofWait,
-    /// Each expected member's receipt, until it is settled, and the identity
-    /// it proved, which a copy is sealed for.
-    resolvers: BTreeMap<Destination, (ReceiptResolver, IdentityPublic)>,
-    /// When it stops waiting, once the packet has left.
-    pub(super) deadline: Option<u64>,
-}
 
 impl Engine {
     /// Sends `payload` in `class` to `group`'s `members`, as
@@ -212,6 +186,7 @@ impl Engine {
             bytes,
             air,
             queued_at: now.0,
+            handed_at: None,
             expected: map,
             proofs,
             resolvers,
@@ -255,138 +230,4 @@ fn group_packet(group: &GroupId, token: &[u8]) -> Option<Vec<u8>> {
         payload: token,
     };
     packet.encode(MTU).ok()
-}
-
-impl GroupWait {
-    /// Marks the packet as having left at `now`, if `frame` is it, and
-    /// starts the deadline: an upper bound on its airtime, then the slots.
-    pub(super) fn left(&mut self, frame: &[u8], now: Millis) {
-        if self.deadline.is_some() || frame != self.bytes.as_slice() {
-            return;
-        }
-        let air = &self.air;
-        let bound = u64::try_from(air.packet_airtime_bound().as_millis()).unwrap_or(u64::MAX);
-        let end = now.0.saturating_add(bound);
-        let at = deadline(end, air.slot_ms(), self.expected, air.max_backoff());
-        self.deadline = Some(at);
-        self.proofs.set_deadline(at);
-    }
-}
-
-impl Engine {
-    /// The interfaces silent at `now`: a group packet has left there and
-    /// its deadline hasn't passed.
-    pub(super) fn silent_interfaces(&self, now: Millis) -> Vec<InterfaceId> {
-        self.ami_mode
-            .group_waits
-            .iter()
-            .filter(|(_, wait)| wait.deadline.is_some_and(|at| now.0 < at))
-            .map(|(interface, _)| *interface)
-            .collect()
-    }
-
-    /// Notes `frame` leaving `interface` at `now`: if it is the group packet
-    /// waiting there, its deadline starts.
-    pub(super) fn group_frame_left(&mut self, interface: InterfaceId, frame: &[u8], now: Millis) {
-        if let Some(wait) = self.ami_mode.group_waits.get_mut(&interface) {
-            wait.left(frame, now);
-        }
-    }
-
-    /// Takes `packet` if it is a group proof of the packet that left
-    /// `interface` and still waits there: true if so. Each spends a check
-    /// from the proofs' signature budgets first (D62), and one that proves
-    /// an expected member settles its receipt.
-    pub(super) fn take_group_proof(
-        &mut self,
-        packet: &Packet<'_>,
-        interface: InterfaceId,
-        now: Millis,
-    ) -> bool {
-        if packet.payload.len() != GROUP_PROOF_PAYLOAD_LEN {
-            return false;
-        }
-        let Some(wait) = self.ami_mode.group_waits.get(&interface) else {
-            return false;
-        };
-        // A proof can't come before the packet it proves has left, so the
-        // wait's own deadline, unset until then, is all the timing needed.
-        if wait.proofs.hash().first_chunk::<16>() != Some(packet.destination.as_bytes()) {
-            return false;
-        }
-        // The arrival interface's budget first, so one interface's junk
-        // can't spend the node's proofs budget for the others.
-        let admitted = self.budget.allow(interface, Flow::Anonymous, now)
-            && self.router.admit_proof_verification(interface, now);
-        let wait = self.ami_mode.group_waits.get_mut(&interface);
-        if let Some(wait) = wait.filter(|_| admitted)
-            && let Some(member) = wait.proofs.take(now.0, packet.payload)
-            && let Some((resolver, _)) = wait.resolvers.remove(&member)
-        {
-            resolver.delivered();
-        }
-        true
-    }
-
-    /// Settles each group packet whose deadline has passed by `now`: each
-    /// expected member not proven is marked missed, and gets a copy that
-    /// settles its receipt. One that hasn't left within the queue wait
-    /// ends as well, and its members get copies, but aren't marked missed.
-    pub(super) fn settle_group_waits(&mut self, now: Millis) {
-        let stuck_at = |wait: &GroupWait| wait.queued_at.saturating_add(QUEUE_WAIT_MAX.0);
-        let due: Vec<InterfaceId> = self
-            .ami_mode
-            .group_waits
-            .iter()
-            .filter(|(_, wait)| wait.deadline.unwrap_or(stuck_at(wait)) <= now.0)
-            .map(|(interface, _)| *interface)
-            .collect();
-        for interface in due {
-            let Some(mut wait) = self.ami_mode.group_waits.remove(&interface) else {
-                continue;
-            };
-            let left = wait.deadline.is_some();
-            for member in wait.proofs.missed() {
-                if left {
-                    self.ami_mode.exchange.missed(&wait.group, &member, now.0);
-                }
-                if let Some((resolver, identity)) = wait.resolvers.remove(&member) {
-                    let copy = (&member, &identity, wait.class);
-                    self.send_copy(copy, &wait.payload, resolver, now);
-                }
-            }
-        }
-    }
-
-    /// A single-packet copy of `payload` to `to`, sealed for `identity`,
-    /// whose proof settles `resolver`. With no way to send it, `resolver`
-    /// goes, and its receipt is unconfirmed.
-    fn send_copy(
-        &mut self,
-        (to, identity, class): (&Destination, &IdentityPublic, Priority),
-        payload: &[u8],
-        resolver: ReceiptResolver,
-        now: Millis,
-    ) {
-        let Ok((interface, next_hop)) = self.usable_route(to, class, now) else {
-            return;
-        };
-        if let Ok(hash) = self.send_single(to, identity, next_hop, class, payload, interface) {
-            self.receipts.expect(hash, *identity, resolver, now);
-        }
-    }
-
-    /// When the next group packet's deadline passes, or one still queued
-    /// reaches the end of the queue wait.
-    pub(super) fn group_waits_wake(&self) -> u64 {
-        self.ami_mode
-            .group_waits
-            .values()
-            .map(|wait| {
-                wait.deadline
-                    .unwrap_or(wait.queued_at.saturating_add(QUEUE_WAIT_MAX.0))
-            })
-            .min()
-            .unwrap_or(u64::MAX)
-    }
 }

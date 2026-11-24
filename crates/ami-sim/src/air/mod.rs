@@ -189,6 +189,8 @@ struct Station {
     /// When it may next try to start.
     ready_at: SimInstant,
     inbox: VecDeque<Heard>,
+    /// Frames it put on the air, with when each ended, until polled.
+    sent: VecDeque<(Vec<u8>, SimInstant)>,
     stats: AirStats,
 }
 
@@ -262,6 +264,7 @@ impl Air {
             transmitting: false,
             ready_at: SimInstant::ZERO,
             inbox: VecDeque::new(),
+            sent: VecDeque::new(),
             stats: AirStats::default(),
         });
         Ok(id)
@@ -358,14 +361,6 @@ impl Air {
         crate::radio::check_time(self.now, now).map_err(AirError::Clock)?;
         self.run_until(now);
         Ok(())
-    }
-
-    /// The next frame `rx` heard by `now`, earliest first.
-    pub fn poll(&mut self, rx: RadioId, now: SimInstant) -> Result<Option<Heard>, AirError> {
-        self.station(rx).ok_or(AirError::UnknownRadio)?;
-        self.advance(now)?;
-        let station = self.stations.get_mut(rx.0).ok_or(AirError::UnknownRadio)?;
-        Ok(station.inbox.pop_front())
     }
 
     /// The modem settings every radio on the channel uses.

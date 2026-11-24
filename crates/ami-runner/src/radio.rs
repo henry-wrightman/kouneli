@@ -7,9 +7,12 @@
 use std::io::{self, Read, Write};
 use std::sync::Arc;
 
+use ami_iface::Interface;
 use ami_iface::radio::{AirtimeLimit, LoraParams};
 use ami_iface::rnode::{LISTEN_BACKOFF_MAX, Rnode, packet_airtime, start_delay};
-use ami_node::{AirTiming, GROUP_PROOF_LEN};
+use ami_node::{AirTiming, Engine, GROUP_PROOF_LEN};
+
+use crate::clock;
 use tokio::task::spawn_blocking;
 use tokio::time::{Instant, sleep};
 
@@ -82,4 +85,14 @@ pub(crate) fn air_timing(lora: &LoraParams, limit: Option<AirtimeLimit>) -> Opti
     let allowance = limit.map(|limit| limit.per_hour());
     let turnaround = start_delay(GROUP_PROOF_LEN);
     AirTiming::new(proof, turnaround, LISTEN_BACKOFF_MAX, allowance).ok()
+}
+
+/// Tells the engine when each packet its radios reported went on the air
+/// ended (D93).
+pub(crate) fn report_sent(engine: &mut Engine, interfaces: &[Interface]) {
+    for interface in interfaces {
+        while let Some((packet, ended)) = interface.try_sent() {
+            engine.frame_sent(interface.id(), &packet, clock::at(ended));
+        }
+    }
 }
