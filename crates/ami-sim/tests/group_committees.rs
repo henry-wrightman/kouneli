@@ -3,7 +3,7 @@
 //! offering *groups*, defining the committee and holding every other's key.
 //! Links are off, as D85 recommends on LoRa, and radios have no duty-cycle
 //! limit, so a member's proofs get `NO_LIMIT_PROOF_BUDGET` (D92). The
-//! proof wait is a minute, as D85 recommends for LoRa.
+//! proof wait is D85's 120 s.
 
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
@@ -23,11 +23,14 @@ use bytes::Bytes;
 
 const SIZES: [usize; 3] = [4, 8, 21];
 /// Long enough for a packet's deadline and a copy's proof at SF10.
-const SEND_WAIT: Duration = Duration::from_secs(120);
+const SEND_WAIT: Duration = Duration::from_secs(150);
 const KEYS_HOURS_MAX: u32 = 8;
-/// A copy's proof wait on LoRa, longer than the default as D85 recommends:
-/// at SF10 a copy queued behind two others ends 13 s after it left.
-const PROOF_WAIT: Millis = Millis(60_000);
+/// A copy's proof wait on LoRa, as D85 measured: the default 10 s counts
+/// from when a copy leaves the engine, and at SF10 a copy queued behind
+/// two others ends 13 s after that.
+const PROOF_WAIT: Millis = Millis(120_000);
+/// Steps of a run watched as it goes.
+const STEP: Duration = Duration::from_millis(10);
 
 fn aspect() -> Aspect {
     Aspect::new("sim.committee").unwrap()
@@ -153,7 +156,11 @@ impl Committee {
     }
 
     fn send(&self) -> GroupReceipt {
-        let network = self.nodes[0].network();
+        self.send_from(0)
+    }
+
+    fn send_from(&self, i: usize) -> GroupReceipt {
+        let network = self.nodes[i].network();
         now(network.send_group(&self.group, Priority::Consensus, proposal())).unwrap()
     }
 
@@ -165,8 +172,19 @@ impl Committee {
             .count()
     }
 
+    /// [`got`](Self::got) for every node but the sender.
     fn got_each(&self) -> Vec<usize> {
         (1..self.nodes.len()).map(|i| self.got(i)).collect()
+    }
+
+    /// Runs until node `i` has the proposal, at most `limit`.
+    fn until_got(&mut self, i: usize, limit: Duration) {
+        let start = self.net.now();
+        while self.got(i) == 0 {
+            let spent = self.net.now().checked_sub(start).unwrap();
+            assert!(spent < limit, "node {i} had nothing within {limit:?}");
+            self.net.run_for(STEP);
+        }
     }
 
     /// Puts the sender and node `i` in or out of range of each other.
@@ -208,25 +226,43 @@ fn group_3_one_transmission_reaches_committees_of_4_8_and_21_and_each_proves_it(
     }
 }
 
+/// A packet's deadline after its air report, at `sf` with `expected`
+/// members: their slots, one more and the longest backoff (D93).
+fn after_end(sf: u8, expected: u32) -> Duration {
+    let slot = Duration::from_millis(u64::from(timing(sf).slot_ms()));
+    let slots = slot.checked_mul(expected.checked_add(1).unwrap()).unwrap();
+    slots.checked_add(timing(sf).max_backoff()).unwrap()
+}
+
 #[test]
-fn a_member_out_of_range_of_the_packet_gets_a_copy_and_the_key_again() {
+fn a_member_out_of_range_of_the_packet_gets_a_copy_at_the_deadline_and_the_key_again() {
     let mut c = Committee::new(8, 7, 43);
     let straggler = 3;
     c.reach(straggler, false);
+    let before = c.sender_tx().0;
     let receipt = c.send();
     // Back in range once the packet has ended, before its deadline.
     c.net.run_for(Duration::from_secs(2));
     c.reach(straggler, true);
+    // Silent until the deadline the air report starts (D93): the packet
+    // and nothing else.
+    let deadline = after_end(7, 7);
+    c.net
+        .run_for(deadline.checked_sub(Duration::from_secs(2)).unwrap());
+    assert_eq!(c.sender_tx().0.checked_sub(before).unwrap(), 1);
+    // Then the copy at once, not after the queue wait's minute an
+    // unreported packet takes.
+    c.until_got(straggler, Duration::from_secs(5));
+    // Marked missed, it is no longer expected until it takes the key again.
+    assert!(!c.expected(0).contains(&c.members[straggler]));
     c.net.run_for(SEND_WAIT);
     assert_eq!(receipt.delivery().delivered, 7);
-    // It never heard the packet, so the copy reached it, once.
-    assert_eq!(c.got_each(), [1; 7]);
-    // Marked missed, it was due the key again, took it, and is expected
-    // again (D88).
+    assert_eq!(c.got_each(), [1, 1, 0, 1, 1, 1, 1], "the others once");
+    // Sent the key again, it took it, and the next packet reaches it (D88).
     assert!(c.expected(0).contains(&c.members[straggler]));
     let (_, delivery) = send_and_wait(&mut c);
     assert_eq!(delivery, (7, 0));
-    assert_eq!(c.got_each(), [1; 7], "the next packet reaches it");
+    assert_eq!(c.got_each(), [1; 7]);
 }
 
 #[test]
@@ -237,44 +273,48 @@ fn a_member_whose_proof_is_lost_gets_a_copy_and_the_message_twice() {
     let receipt = c.send();
     // Out of the sender's range from when it has the packet until every
     // slot has ended, and back before the deadline (ADR 0016 decision 5).
-    while c.got(member) == 0 {
-        c.net.run_for(Duration::from_millis(10));
-    }
+    c.until_got(member, Duration::from_secs(5));
     c.reach(member, false);
     let slot = Duration::from_millis(u64::from(timing(sf).slot_ms()));
     let slots = slot.checked_mul(7).unwrap().checked_add(slot / 2).unwrap();
     c.net.run_for(slots);
     c.reach(member, true);
+    c.until_got(member, Duration::from_secs(5));
+    assert!(!c.expected(0).contains(&c.members[member]), "missed");
     c.net.run_for(SEND_WAIT);
     assert_eq!(receipt.delivery().delivered, 7);
-    assert_eq!(c.got(member), 1, "a second time, from the copy");
     let mut others = c.got_each();
     others.remove(member.checked_sub(1).unwrap());
     assert_eq!(others, [1; 6], "the others once");
 }
 
 #[test]
-fn members_prove_at_most_their_budget_whoever_sends_and_past_it_get_copies() {
-    // A member holding the sender's key could forge packets to make the
-    // others prove (D91); the budget caps the proofs whoever sends. Here
-    // the sender itself sends as fast as its waits allow.
+fn a_members_proof_budget_is_shared_by_every_sender_and_past_it_it_gets_copies() {
+    // A member holding a sender's key could forge packets to make the
+    // others prove (D91). The budget caps a member's proofs across every
+    // sender: here nodes 0 and 1 send in turn, every two and a half
+    // minutes, and nodes 2 and 3 prove each packet.
     let sf = 10;
     let mut c = Committee::new(4, sf, 45);
     let start = c.net.now();
     let mut proven = 0_u32;
     let got = loop {
-        let (_, delivery) = send_and_wait(&mut c);
-        let got = c.got_each();
-        assert_eq!(delivery, (3, 0), "every receipt settles, by proof or copy");
-        if got != [1, 1, 1] {
+        assert!(proven < 40, "the budget never ran out");
+        let receipt = c.send_from(usize::try_from(proven % 2).unwrap());
+        c.net.run_for(SEND_WAIT);
+        let delivery = receipt.delivery();
+        assert_eq!((delivery.delivered, delivery.unconfirmed), (3, 0));
+        let got = [c.got(2), c.got(3)];
+        if got != [1, 1] {
             break got;
         }
         proven = proven.checked_add(1).unwrap();
     };
-    // Every member's budget ran out on the same packet: each got a copy,
-    // so the message twice.
-    assert_eq!(got, [2, 2, 2]);
-    // The budget, and what it refilled meanwhile.
+    // Both budgets ran out on the same packet: each got a copy, so the
+    // message twice.
+    assert_eq!(got, [2, 2]);
+    // One budget, and what it refilled meanwhile: more than the budget
+    // alone pays for, and about half what a budget per sender would.
     let timing = timing(sf);
     let proof = timing.proof_airtime().as_secs_f64();
     let hours = c.net.now().checked_sub(start).unwrap().as_secs_f64() / 3_600.0;
@@ -283,7 +323,7 @@ fn members_prove_at_most_their_budget_whoever_sends_and_past_it_get_copies() {
     let most = budget * (1.0 + hours) / proof;
     let proven = f64::from(proven);
     assert!(
-        least.floor() <= proven && proven <= most.ceil(),
+        least < proven && proven <= most,
         "{proven} in {least}..{most}"
     );
 }
@@ -293,15 +333,23 @@ fn members_prove_at_most_their_budget_whoever_sends_and_past_it_get_copies() {
 #[ignore = "prints measurements"]
 fn measurements() {
     for sf in [7, 10] {
+        let key = |len| packet_airtime(&lora(sf), len).unwrap();
+        eprintln!(
+            "SF{sf}: key message {:.2?}, acceptance {:.2?}, proof {:.2?}",
+            key(260),
+            key(188),
+            timing(sf).proof_airtime()
+        );
         for size in SIZES {
             let mut c = Committee::new(size, sf, 42);
             let before = c.sender_tx();
             let (sent, delivery) = send_and_wait(&mut c);
             let airtime = c.sender_tx().1.checked_sub(before.1).unwrap();
             eprintln!(
-                "SF{sf} size {size:2}: keys within {} h, sent {sent}, airtime {airtime:.2?}, delivered {delivery:?}, slot {} ms",
+                "SF{sf} size {size:2}: keys within {} h, sent {sent}, airtime {airtime:.2?}, delivered {delivery:?}, slot {} ms, deadline {:.2?} after the end",
                 c.keys_hours,
-                timing(sf).slot_ms()
+                timing(sf).slot_ms(),
+                after_end(sf, u32::try_from(size).unwrap().checked_sub(1).unwrap())
             );
         }
     }
