@@ -173,16 +173,17 @@ fn an_rnode_that_isnt_plugged_in_doesnt_stop_the_daemon() {
     });
 }
 
-#[test]
-fn radio_1_refused_rnode_settings_stop_the_daemon_before_it_starts() {
+/// Starts the daemon with RNode settings `edit` changes, built by hand
+/// because the flags would refuse them while parsing, and returns why it
+/// refused. Nothing is set up first: not even the keys file.
+fn refused_rnode(name: &str, edit: impl FnOnce(&mut ami_iface::rnode::RnodeConfig)) -> RunError {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap();
     runtime.block_on(async {
-        let data = Data::new("rnode-refused");
+        let data = Data::new(name);
         let mut run = config(&format!("run --data {}", data.arg()));
-        // Built by hand: the flags would refuse it while parsing.
         let mut settings = config(
             "run --data d --rnode p --region us915 --frequency 915000000 --bandwidth 500000 \
              --spreading-factor 7 --coding-rate 5 --tx-power 14",
@@ -190,12 +191,30 @@ fn radio_1_refused_rnode_settings_stop_the_daemon_before_it_starts() {
         .rnode
         .unwrap()
         .1;
-        settings.channel.bandwidth = ami_iface::radio::Bandwidth::Khz125;
+        edit(&mut settings);
         run.rnode = Some((data.0.join("port"), settings));
         let refused = start(&run).await.err().unwrap();
-        assert!(matches!(refused, RunError::Radio(_)), "{refused}");
-        assert!(refused.to_string().starts_with("RNode: "));
-        // Nothing was set up: not even the keys file.
-        assert_eq!(fs::read_dir(&data.0).unwrap().count(), 0);
+        assert_eq!(fs::read_dir(&data.0).unwrap().count(), 0, "{refused}");
+        refused
+    })
+}
+
+#[test]
+fn radio_1_refused_rnode_settings_stop_the_daemon_before_it_starts() {
+    let refused = refused_rnode("rnode-refused", |settings| {
+        settings.channel.bandwidth = ami_iface::radio::Bandwidth::Khz125;
     });
+    assert!(matches!(refused, RunError::Radio(_)), "{refused}");
+    assert!(refused.to_string().starts_with("RNode: "));
+}
+
+#[test]
+fn amateur_rnode_settings_stop_the_daemon_before_it_starts() {
+    // Spec §7: amateur use needs a radio that identifies, which none does
+    // yet (ADR 0015).
+    let refused = refused_rnode("rnode-amateur", |settings| {
+        settings.region = ami_iface::radio::Region::Amateur;
+    });
+    assert!(matches!(refused, RunError::Amateur), "{refused}");
+    assert!(refused.to_string().contains("callsign"));
 }

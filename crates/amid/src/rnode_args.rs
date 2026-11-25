@@ -13,7 +13,8 @@ use crate::cli::ArgsError;
 
 /// The RNode's serial port.
 pub const RNODE: &str = "--rnode";
-/// `eu868`, `us915` or `amateur`.
+/// `eu868` or `us915`. `amateur` is refused until a radio can identify its
+/// station (spec §7, ADR 0015).
 pub const REGION: &str = "--region";
 /// The centre frequency in hertz.
 pub const FREQUENCY: &str = "--frequency";
@@ -70,6 +71,7 @@ impl RnodeArgs {
         let invalid = || ArgsError::Invalid(flag, value.to_owned());
         match flag {
             RNODE => once(&mut self.port, flag, PathBuf::from(value)),
+            REGION if value == AMATEUR => Err(ArgsError::Amateur),
             REGION => once(&mut self.region, flag, region(value).ok_or_else(invalid)?),
             FREQUENCY => once(
                 &mut self.frequency_hz,
@@ -146,11 +148,14 @@ fn once<T>(slot: &mut Option<T>, flag: &'static str, value: T) -> Result<(), Arg
     Ok(())
 }
 
+/// The region spec §7 has for amateur use, which `amid` refuses until a
+/// radio can identify (ADR 0015).
+const AMATEUR: &str = "amateur";
+
 fn region(value: &str) -> Option<Region> {
     match value {
         "eu868" => Some(Region::Eu868),
         "us915" => Some(Region::Us915),
-        "amateur" => Some(Region::Amateur),
         _ => None,
     }
 }
@@ -294,6 +299,18 @@ mod tests {
                 }
             )))
         );
+    }
+
+    #[test]
+    fn amateur_use_is_refused_until_a_radio_can_identify() {
+        // Spec §7: an amateur interface must identify with a callsign, which
+        // no radio does yet (ADR 0015).
+        let amateur = RADIO.replace("--region eu868", "--region amateur");
+        assert_eq!(run(&amateur), Err(ArgsError::Amateur));
+        assert_eq!(run("--region amateur"), Err(ArgsError::Amateur));
+        let twice = format!("{RADIO} --region amateur");
+        assert_eq!(run(&twice), Err(ArgsError::Amateur));
+        assert!(ArgsError::Amateur.to_string().contains("callsign"));
     }
 
     #[test]

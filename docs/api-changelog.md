@@ -4,12 +4,13 @@ What changed in the public API (spec §12), in the vectors (`spec/vectors/`), an
 
 ## Since `4d84530`
 
-A single packet's proof wait on LoRa (D97). The commit to move to is named once this change merges. Nothing breaks the build, and §12 and the vectors are unchanged.
+A single packet's proof wait on LoRa (D97), and `amid` refusing amateur use (ADR 0015). The commit to move to is named once this change merges. Nothing breaks the build, and §12 and the vectors are unchanged.
 
 - **On a LoRa radio with air timing (D90), a single packet's proof wait counts from when the radio reports it ended on the air,** and from each later frame of the node's own there while the wait runs: a member can't send its proof while the sender is still transmitting. Elsewhere it still counts from when the packet leaves the queue (D61).
 - **The bound:** a queue wait (60 s) and the proof wait after the packet was handed to the radio, 70 s by default. A packet the radio never reports sent, such as one its airtime limit refused, stays `Pending` until then, unless the interface closes first, when its wait counts from the handover again.
 - **The proof wait for copies is shorter.** At SF10 in the simulator, the default 10 s covers copies to 7 members, 30 s to 13, and 60 s to 20, where 120 s was needed before (D95).
 - **Proofs of copies sent together can collide,** as every member proves once the copies end, and a proof isn't sent again. Some receipts end `Unconfirmed` for messages that arrived: up to half at 20 members in the simulator.
+- **`amid run --region amateur` is refused,** while parsing and again in `daemon::start`, until a radio can identify its station with a callsign (spec §7). `ami-iface` keeps the amateur region, and the radio is off either way (D69).
 
 ## From `fe86421` to `4d84530`
 
