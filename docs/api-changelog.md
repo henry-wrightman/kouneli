@@ -2,6 +2,27 @@
 
 What changed in the public API (spec §12), in the vectors (`spec/vectors/`), and in the other Kouneli items an application such as Kizuna links in (`kouneli-runner`, `kouneli-iface`, `kouneli-wire`, `kouneli-types::limits`), between the commits an application pins. Newest first. An application pins Kouneli by commit; each section names the commit to move to.
 
+## The rename to Kouneli
+
+Ami is now Kouneli (D105). The commit to move to is named once this change merges; an application pinned to `4d84530` applies this section and the one below it. Nothing on the wire changed, so nodes before and after the rename work together. But every build that names a crate, type or flag must follow.
+
+### What breaks the build
+
+- **Crates:** `ami-*` are now `kouneli-*`: `kouneli-core`, `kouneli-runner`, `kouneli-iface` and the rest. In Rust, `ami_core::…` is `kouneli_core::…`. The git dependency is the same repository, under its new name once the human renames it (GitHub redirects the old URL meanwhile).
+- **Types:** the FFI's `Ami…` types are `Kouneli…`, such as `KouneliNode`, `KouneliOptions` and `KouneliError`. In Kotlin, the package is `kouneli.android`, and the generated bindings' module follows the crate (`kouneli_ffi`).
+- **Ami mode is Kouneli mode:** `NodeOptions::kouneli_mode`, `KouneliOptions.kouneliMode`, `NodeThread::offers_kouneli_mode`, and `kounelid run --kouneli-mode`.
+- **The daemon is `kounelid`:** its flags are unchanged otherwise, and so is its data directory.
+
+### What doesn't change
+
+- **The wire:** the `ami.node` destination and the group domains `ami.group`, `ami.group.key` and `ami.group.accepted`, and so every destination hash, group id and signature.
+- **Data:** a daemon's data directory (`keys`, `emission-time`, `control/socket`), and the Android library's `ami` directory, so phones keep their identity.
+
+### For Kizuna
+
+Re-pin to the merge commit. Rename the dependencies in `Cargo.toml` (`ami-core` to `kouneli-core`, and so on). Then rename the paths in the code, `ami_core::` to `kouneli_core::`, and any use of Ami mode. The protocol is unchanged, so Kizuna nodes on the old pin and the new still talk.
+
+
 ## Since `4d84530`
 
 A single packet's proof wait on LoRa (D97), `kounelid` refusing amateur use (ADR 0015), `kouneli-iface`'s radio parts made radio-neutral (D99), and a KISS TNC's session, driver and opening, with nothing transmitted yet (D102 to D104). The commit to move to is named once this change merges. Nothing breaks the build, and §12 and the vectors are unchanged.

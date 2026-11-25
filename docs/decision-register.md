@@ -1855,6 +1855,33 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 - **What it doesn't do:** identification (ADR 0015's step 4), which amateur use waits for; or turn transmission on, which waits for item 8.
 - **Revisit when:** item 8 settles the regulations, when transmission is turned on in code.
 
+### D105. Ami is renamed Kouneli, with its wire names kept
+
+- **Why:** the human renamed the project, from Ami (網, "net") to Kouneli (κουνέλι, "rabbit"), before anything is published, the field test runs, or more of Kizuna depends on the old names.
+- **Choice (the human's, 2026-11-25):**
+  - **Renamed:**
+    - every crate, `ami-*` to `kouneli-*`;
+    - the daemon, `amid` to `kounelid`;
+    - the types and the product name, `Ami…` to `Kouneli…`;
+    - "Ami mode" to "Kouneli mode", with `--kouneli-mode` and `NodeOptions::kouneli_mode`;
+    - the spec, to `spec/kouneli-spec.md`;
+    - the Android library and Kotlin packages, `ami.android` to `kouneli.android`;
+    - the interop variables, `AMI_INTEROP_*` to `KOUNELI_INTEROP_*`.
+  - **Kept, because they are on the wire:**
+    - the `ami.node` destination (§11);
+    - the group domains `ami.group`, `ami.group.key` and `ami.group.accepted`.
+
+    Each is hashed or signed into what nodes exchange, so renaming one is a protocol change, for an ADR of its own if ever.
+  - **Kept, because they are data:**
+    - the known-answer inputs, and the fixtures made from them;
+    - the Android library's data directory, `ami`, so a phone keeps its identity.
+
+    A daemon's data directory has no name in it (`keys`, `emission-time`, `control/socket`), so nothing moves there.
+  - **One pull request,** made by a script the human ran, since most of what it touches is protected. The size check counts a moved file's every line (`--no-renames`), so this PR is far over its 5,000 lines. The human waived the limit for it alone; the limit stands.
+  - **Room made first:** the longer names wrap more lines. So three spots were split beforehand along seams of their own: the FFI tests' helpers, the runner driver's unit tests, and an interop test's setup.
+- **What it doesn't do:** rename the GitHub repository or the local folder, which are the human's; or rename Kizuna, which is its own repository's work.
+- **Revisit when:** a protocol change is wanted that would also rename the wire names.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
