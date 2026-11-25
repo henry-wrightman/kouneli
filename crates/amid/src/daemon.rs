@@ -8,6 +8,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use ami_core::Network;
+use ami_iface::radio::Region;
 use ami_iface::rnode::{ConfigError, Rnode};
 use ami_iface::{TcpConfig, open_udp};
 use ami_node::NodeError;
@@ -36,6 +37,9 @@ pub enum RunError {
     Control(io::Error),
     /// The RNode's settings were refused (spec §7).
     Radio(ConfigError),
+    /// The RNode's region is amateur, refused until a radio can identify its
+    /// station with a callsign (spec §7, ADR 0015).
+    Amateur,
 }
 
 impl fmt::Display for RunError {
@@ -48,6 +52,10 @@ impl fmt::Display for RunError {
             Self::Stopped(addr) => write!(f, "{addr}: the node stopped"),
             Self::Control(error) => write!(f, "control socket: {error}"),
             Self::Radio(error) => write!(f, "RNode: {error}"),
+            Self::Amateur => f.write_str(
+                "RNode: amateur use needs a radio that identifies with the operator's \
+                 callsign, which none does yet",
+            ),
         }
     }
 }
@@ -71,6 +79,13 @@ pub async fn run(config: RunConfig) -> Result<Infallible, RunError> {
 /// As [`run`].
 pub async fn start(config: &RunConfig) -> Result<Node, RunError> {
     // Checked before anything opens, so refused settings start nothing.
+    if config
+        .rnode
+        .as_ref()
+        .is_some_and(|(_, settings)| settings.region == Region::Amateur)
+    {
+        return Err(RunError::Amateur);
+    }
     let rnode = config
         .rnode
         .as_ref()

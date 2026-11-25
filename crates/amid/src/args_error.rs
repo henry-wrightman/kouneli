@@ -32,6 +32,9 @@ pub enum ArgsError {
     NoRnode(&'static str),
     /// Radio settings the region refuses (spec §7).
     Refused(ConfigError),
+    /// `--region amateur`, refused until a radio can identify its station
+    /// with a callsign (spec §7, ADR 0015).
+    Amateur,
 }
 
 impl fmt::Display for ArgsError {
@@ -48,6 +51,10 @@ impl fmt::Display for ArgsError {
             Self::RnodeNeeds(flag) => write!(f, "--rnode needs {flag}"),
             Self::NoRnode(flag) => write!(f, "{flag} needs --rnode"),
             Self::Refused(error) => write!(f, "the radio settings: {error}"),
+            Self::Amateur => f.write_str(
+                "--region amateur is refused: amateur use needs a radio that identifies \
+                 with the operator's callsign, which none does yet",
+            ),
         }
     }
 }
