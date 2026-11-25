@@ -1732,6 +1732,17 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **What it doesn't do:** add the KISS interface, or any rows to §7. Narrowband ISM channels outside the EU band, and US channels under 500 kHz, are still refused (item 8).
 - **Revisit when:** the KISS interface needs more of the gate, such as READY flow control.
 
+### D100. Line budget for `ami-iface` raised for the KISS interface
+
+- **Why:** ADR 0015 set `ami-iface` at 8,000 lines for the radio-neutral parts, the KISS interface, identification and their tests. Making the parts neutral (D99) took about 550 of them, which leaves 919: 7,081 of 8,000, with 3,648 of source and 3,433 of tests, fuzz targets and examples. The KISS session, its driver over serial or TCP, and identification need about 1,000 to 1,300 more.
+- **Choice (the human's):** `ami-iface` 8,000 to 9,500.
+  - **Raised, not split,** as ADR 0015 decision 5 planned: KISS shares the framing, the serial port and the transmit gate with the RNode.
+  - **The seam for a later split:** `radio` (the limits, airtime and the transmit gate) depends on nothing else in the crate, and `serial` only on the RNode's baud rate, so the KISS and RNode drivers could move to a radio crate together.
+- **What it doesn't do:** change how budgets are counted (D84's note stands).
+- **Revisit when:**
+  - `ami-iface` is within 500 lines of its budget again;
+  - a third radio driver is planned, when the radio parts move to a crate of their own.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
