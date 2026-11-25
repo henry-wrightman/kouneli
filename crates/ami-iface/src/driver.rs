@@ -44,14 +44,16 @@ pub struct Interface {
 /// What an interface has dropped so far.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct InterfaceStats {
-    /// Packets received while the inbound queue was full.
+    /// Packets received but not handed up: while the inbound queue was
+    /// full, or while a KISS TNC is held (D104).
     pub dropped_incoming: u64,
     /// Packets refused because the outbound queue was full.
     pub refused_outgoing: u64,
     /// Frames or datagrams dropped as malformed, oversized or too short.
     pub bad_frames: u64,
     /// Packets a radio refused to send: over its airtime limit, encrypted on
-    /// an amateur channel, or that it couldn't read or encode (D64, D66).
+    /// an amateur channel, that it couldn't read or encode, or while a KISS
+    /// TNC is held (D64, D66, D104).
     pub refused_radio: u64,
 }
 
@@ -78,6 +80,14 @@ impl Uplink {
     /// Counts frames or datagrams dropped as malformed.
     pub(crate) fn bad_frames(&self, count: u64) {
         self.counters.bad_frames.fetch_add(count, Ordering::Relaxed);
+    }
+
+    /// Counts received packets dropped rather than handed up, such as while
+    /// a radio is held (D104).
+    pub(crate) fn dropped_incoming(&self, count: u64) {
+        self.counters
+            .dropped_incoming
+            .fetch_add(count, Ordering::Relaxed);
     }
 
     /// Counts a packet a radio's limits refused.

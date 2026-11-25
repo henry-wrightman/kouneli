@@ -218,3 +218,83 @@ fn amateur_rnode_settings_stop_the_daemon_before_it_starts() {
     assert!(matches!(refused, RunError::Amateur), "{refused}");
     assert!(refused.to_string().contains("callsign"));
 }
+
+/// Starts the daemon with KISS settings `edit` changes, built by hand
+/// because the flags would refuse them while parsing, and returns why it
+/// refused. Nothing is set up first: not even the keys file (D104).
+fn refused_kiss(name: &str, edit: impl FnOnce(&mut ami_iface::kiss::KissConfig)) -> RunError {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let data = Data::new(name);
+        let mut run = config(&format!("run --data {}", data.arg()));
+        let mut kiss = config(
+            "run --data d --kiss-tcp 127.0.0.1:8001 --kiss-region eu868 \
+             --kiss-frequency 869525000 --kiss-width 25000 --kiss-bit-rate 9600 \
+             --kiss-tx-power 14 --kiss-max-frame 500",
+        )
+        .kiss
+        .unwrap();
+        edit(&mut kiss.1);
+        run.kiss = Some(kiss);
+        let refused = start(&run).await.err().unwrap();
+        assert_eq!(fs::read_dir(&data.0).unwrap().count(), 0, "{refused}");
+        refused
+    })
+}
+
+#[test]
+fn kiss_settings_the_region_refuses_stop_the_daemon_before_it_starts() {
+    let amateur = refused_kiss("kiss-amateur", |settings| {
+        settings.region = ami_iface::radio::Region::Amateur;
+    });
+    assert!(matches!(amateur, RunError::Amateur), "{amateur}");
+    let slow = refused_kiss("kiss-slow", |settings| {
+        settings.tnc.persistence = 0;
+        settings.tnc.slot_time = Duration::from_millis(40);
+    });
+    assert!(matches!(slow, RunError::Kiss(_)), "{slow}");
+    assert!(slow.to_string().starts_with("KISS: "));
+}
+
+#[test]
+fn a_kiss_tnc_the_flags_name_is_opened() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let data = Data::new("kiss-open");
+        let tnc = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        tnc.set_nonblocking(true).unwrap();
+        let addr = tnc.local_addr().unwrap();
+        let node = start(&config(&format!(
+            "run --data {} --kiss-tcp {addr} --kiss-region eu868 --kiss-frequency 869525000 \
+             --kiss-width 25000 --kiss-bit-rate 9600 --kiss-tx-power 14 --kiss-max-frame 500",
+            data.arg()
+        )))
+        .await
+        .unwrap();
+        // Accepted once and kept, so the driver doesn't see a hangup.
+        let connected = timeout(Duration::from_secs(5), async {
+            loop {
+                if let Ok((stream, _)) = tnc.accept() {
+                    break stream;
+                }
+                sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await;
+        let _tnc_side = connected.expect("the TNC wasn't opened");
+        let up = timeout(Duration::from_secs(5), async {
+            while node.interfaces() == 0 {
+                sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await;
+        assert!(up.is_ok(), "no interface for the TNC");
+        node.shutdown();
+    });
+}

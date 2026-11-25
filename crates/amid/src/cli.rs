@@ -9,6 +9,7 @@ use ami_iface::rnode::RnodeConfig;
 
 pub use crate::args_error::ArgsError;
 use crate::inbound_args::{self, InboundArgs};
+use crate::kiss_args::{self, KissArgs};
 use crate::rnode_args::{self, RnodeArgs};
 
 /// Each repeatable flag may be given at most this many times: as many
@@ -52,20 +53,12 @@ pub struct RunConfig {
     pub inbound: InboundConfig,
     /// An RNode's serial port and radio settings (D68).
     pub rnode: Option<(PathBuf, RnodeConfig)>,
+    /// A KISS TNC's port and settings (D104), boxed so a command stays
+    /// small.
+    pub kiss: Option<Box<(ami_runner::KissPort, ami_iface::kiss::KissConfig)>>,
 }
 
-/// The usage text.
-pub const USAGE: &str = "usage: amid run --data DIR [--listen ADDR]... [--connect ADDR]...
-                [--udp BIND,BROADCAST]... [--aspect NAME]... [--transport]
-                [--no-prove-deliveries] [--no-links] [--ami-mode]
-                [--inbound-messages N] [--inbound-bytes N]
-                [--aspect-messages NAME=N]...
-                [--rnode PORT --region REGION --frequency HZ --bandwidth HZ
-                 --spreading-factor SF --coding-rate 5-8 --tx-power DBM]
-       amid status --data DIR
-       amid send --data DIR --to DESTINATION [--class CLASS] TEXT
-       amid subscribe --data DIR --aspect NAME
-       amid help";
+pub use crate::usage::USAGE;
 
 /// Parses the arguments after the program's name, as the operating system
 /// gave them.
@@ -103,26 +96,13 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunConfig, ArgsEr
     let mut data = None;
     let mut inbound = InboundArgs::default();
     let mut rnode = RnodeArgs::default();
+    let mut kiss = KissArgs::default();
     while let Some(flag) = args.next() {
-        // The flags without a value.
-        if flag == "--transport" {
-            config.transport = true;
+        if switch(&mut config, &flag) {
             continue;
         }
-        // Proving is the default since D61; the old flag still parses.
-        if flag == "--prove-deliveries" {
-            continue;
-        }
-        if flag == "--no-prove-deliveries" {
-            config.skip_proofs = true;
-            continue;
-        }
-        if flag == "--no-links" {
-            config.skip_links = true;
-            continue;
-        }
-        if flag == "--ami-mode" {
-            config.ami_mode = true;
+        if flag == kiss_args::FLOW_CONTROL {
+            kiss.flow_control();
             continue;
         }
         let name = flag_name(&flag)?;
@@ -138,13 +118,35 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunConfig, ArgsEr
             "--udp" => push(&mut config.udp, name, udp(&value)?)?,
             "--aspect" => push(&mut config.aspects, name, aspect(&value)?)?,
             _ if rnode_args::FLAGS.contains(&name) => rnode.take(name, &value)?,
+            _ if kiss_args::FLAGS.contains(&name) => kiss.take(name, &value)?,
             _ => inbound.take(name, &value)?,
         }
     }
     config.data = data.ok_or(ArgsError::Data)?;
     config.inbound = inbound.config();
     config.rnode = rnode.finish()?;
+    config.kiss = kiss.finish()?.map(Box::new);
+    if let (Some((rnode, _)), Some(kiss)) = (&config.rnode, config.kiss.as_deref())
+        && matches!(&kiss.0, ami_runner::KissPort::Serial { path, .. } if kiss_args::same_device(path, rnode))
+    {
+        return Err(ArgsError::Conflict(rnode_args::RNODE, kiss_args::KISS));
+    }
     Ok(config)
+}
+
+/// Takes a flag without a value, if `flag` is one.
+fn switch(config: &mut RunConfig, flag: &str) -> bool {
+    let set = match flag {
+        "--transport" => &mut config.transport,
+        "--no-prove-deliveries" => &mut config.skip_proofs,
+        "--no-links" => &mut config.skip_links,
+        "--ami-mode" => &mut config.ami_mode,
+        // Proving is the default since D61; the old flag still parses.
+        "--prove-deliveries" => return true,
+        _ => return false,
+    };
+    *set = true;
+    true
 }
 
 fn flag_name(flag: &str) -> Result<&'static str, ArgsError> {
@@ -160,6 +162,7 @@ fn flag_name(flag: &str) -> Result<&'static str, ArgsError> {
     ]
     .into_iter()
     .chain(rnode_args::FLAGS)
+    .chain(kiss_args::FLAGS)
     .find(|name| *name == flag)
     .ok_or_else(|| ArgsError::Unknown(flag.to_owned()))
 }

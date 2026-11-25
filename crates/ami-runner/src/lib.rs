@@ -17,6 +17,7 @@ mod drive;
 pub mod emission;
 mod handle;
 pub mod keys;
+mod kiss;
 mod node;
 mod options;
 mod radio;
@@ -24,6 +25,7 @@ mod thread;
 mod watch;
 
 pub use handle::NetworkHandle;
+pub use kiss::{KissOpenError, KissPort};
 pub use node::{Backend, Node};
 pub use options::NodeOptions;
 pub use thread::NodeThread;

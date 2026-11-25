@@ -141,7 +141,7 @@ impl RnodeArgs {
     }
 }
 
-fn once<T>(slot: &mut Option<T>, flag: &'static str, value: T) -> Result<(), ArgsError> {
+pub(crate) fn once<T>(slot: &mut Option<T>, flag: &'static str, value: T) -> Result<(), ArgsError> {
     if slot.replace(value).is_some() {
         return Err(ArgsError::Repeated(flag));
     }
@@ -150,9 +150,9 @@ fn once<T>(slot: &mut Option<T>, flag: &'static str, value: T) -> Result<(), Arg
 
 /// The region spec §7 has for amateur use, which `amid` refuses until a
 /// radio can identify (ADR 0015).
-const AMATEUR: &str = "amateur";
+pub(crate) const AMATEUR: &str = "amateur";
 
-fn region(value: &str) -> Option<Region> {
+pub(crate) fn region(value: &str) -> Option<Region> {
     match value {
         "eu868" => Some(Region::Eu868),
         "us915" => Some(Region::Us915),
