@@ -155,14 +155,7 @@ fn compat_1_each_side_takes_the_others_link_acknowledgements() {
     let capture = capture_dir.0.join("frames.jsonl");
     let proxy = Proxy::start(amid.port, &capture);
     let mut reference = Reference::start(proxy.port);
-    reference.hears(&amid);
-    reference.command(r#"{"cmd": "announce"}"#);
-    assert!(amid.send_when_known(&reference.destination, "opens a link"));
-    assert!(reference.wait("link_established").is_some());
-    assert!(amid.send(&reference.destination, "on it").status.success());
-    assert!(reference.wait("channel_message").is_some());
-    reference.link_to(&amid);
-    assert!(reference.wait("link_established").is_some());
+    links_both_ways(&amid, &mut reference);
     reference.channel_send(1, &[0, 4, b'x']);
     assert!(
         reference.wait("channel_delivered").is_some(),
@@ -180,13 +173,28 @@ fn compat_1_each_side_takes_the_others_link_acknowledgements() {
         "the reference resent"
     );
     for from_reference in [true, false] {
-        let acks: Vec<usize> = seen
-            .iter()
-            .filter(|(from, bytes)| {
-                *from == from_reference && bytes[0] == LINK_PROOF && bytes[18] == 0
-            })
-            .map(|(_, bytes)| bytes.len())
-            .collect();
+        let acks = proof_lengths(&seen, from_reference, LINK_PROOF);
         assert_eq!(acks, [HEADER + 96], "from the reference: {from_reference}");
     }
+}
+
+/// Ami opens a link to the reference and sends on it, then the reference
+/// opens one back.
+fn links_both_ways(amid: &Amid, reference: &mut Reference) {
+    reference.hears(amid);
+    reference.command(r#"{"cmd": "announce"}"#);
+    assert!(amid.send_when_known(&reference.destination, "opens a link"));
+    assert!(reference.wait("link_established").is_some());
+    assert!(amid.send(&reference.destination, "on it").status.success());
+    assert!(reference.wait("channel_message").is_some());
+    reference.link_to(amid);
+    assert!(reference.wait("link_established").is_some());
+}
+
+/// The lengths of the link proofs one side sent, with context 0.
+fn proof_lengths(seen: &[(bool, Vec<u8>)], from_reference: bool, proof: u8) -> Vec<usize> {
+    seen.iter()
+        .filter(|(from, bytes)| *from == from_reference && bytes[0] == proof && bytes[18] == 0)
+        .map(|(_, bytes)| bytes.len())
+        .collect()
 }

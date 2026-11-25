@@ -5,97 +5,16 @@
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
 
-use std::fs;
-use std::future::Future;
-use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
-use std::pin::pin;
+mod support;
+
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::task::{Context, Poll, Wake, Waker};
-use std::thread::{self, Thread};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use ami_ffi::{
-    AmiBluetoothLink, AmiDelivery, AmiError, AmiNode, AmiOptions, AmiPriority, AmiReceipt,
-    AmiSendError,
+    AmiBluetoothLink, AmiDelivery, AmiError, AmiNode, AmiOptions, AmiPriority, AmiSendError,
 };
-
-struct Unpark(Thread);
-
-impl Wake for Unpark {
-    fn wake(self: Arc<Self>) {
-        self.0.unpark();
-    }
-}
-
-fn block_on<F: Future>(future: F) -> F::Output {
-    let waker = Waker::from(Arc::new(Unpark(thread::current())));
-    let mut cx = Context::from_waker(&waker);
-    let mut future = pin!(future);
-    loop {
-        if let Poll::Ready(output) = future.as_mut().poll(&mut cx) {
-            return output;
-        }
-        thread::park_timeout(Duration::from_millis(50));
-    }
-}
-
-/// A fresh directory with `mode`, removed when dropped.
-struct Dir(PathBuf);
-
-impl Dir {
-    fn new(mode: u32) -> Self {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let name = format!(
-            "ami-ffi-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        );
-        let path = std::env::temp_dir().join(name);
-        let _ = fs::remove_dir_all(&path);
-        fs::create_dir(&path).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
-        Self(path)
-    }
-
-    fn path(&self) -> &str {
-        self.0.to_str().unwrap()
-    }
-}
-
-impl Drop for Dir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-const DEFAULTS: AmiOptions = AmiOptions {
-    transport: false,
-    prove_deliveries: true,
-    proof_wait_ms: 10_000,
-    inbound_capacity: None,
-    open_links: true,
-    ami_mode: false,
-};
-
-fn start(dir: &Dir) -> Arc<AmiNode> {
-    AmiNode::start(dir.path(), DEFAULTS).unwrap()
-}
-
-/// Sends `payload` once `to` has a path, for at most ten seconds.
-fn send_when_reachable(from: &AmiNode, to: &[u8], payload: &[u8]) -> Arc<AmiReceipt> {
-    let network = from.network();
-    let started = Instant::now();
-    while started.elapsed() < Duration::from_secs(10) {
-        let sending = network.send(to.to_vec(), AmiPriority::Payment, payload.to_vec());
-        match block_on(sending) {
-            Err(AmiSendError::NoPath) => thread::sleep(Duration::from_millis(10)),
-            result => return result.unwrap(),
-        }
-    }
-    panic!("no path within ten seconds");
-}
+use support::{DEFAULTS, Dir, block_on, send_when_reachable, start};
 
 #[test]
 fn two_nodes_talk_through_the_bindings() {
