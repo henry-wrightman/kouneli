@@ -8,6 +8,7 @@
 //! refused.
 
 use core::fmt;
+use core::num::NonZeroU32;
 use core::time::Duration;
 
 use super::duty::AirtimeLimit;
@@ -26,13 +27,34 @@ pub enum Region {
     Amateur,
 }
 
-/// One radio channel: its centre and width.
+/// One LoRa channel: its centre and bandwidth. A region judges it as the
+/// [`ChannelSpan`] it occupies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Channel {
     /// Centre frequency in hertz.
     pub frequency_hz: u64,
     /// Signal bandwidth.
     pub bandwidth: Bandwidth,
+}
+
+/// The spectrum any radio's channel occupies: its centre and its width in
+/// hertz, such as a 12.5 kHz FM channel (ADR 0015).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ChannelSpan {
+    /// Centre frequency in hertz.
+    pub frequency_hz: u64,
+    /// Occupied width in hertz.
+    pub width_hz: NonZeroU32,
+}
+
+impl From<Channel> for ChannelSpan {
+    fn from(channel: Channel) -> Self {
+        Self {
+            frequency_hz: channel.frequency_hz,
+            // Every LoRa bandwidth is at least 7,813 Hz.
+            width_hz: NonZeroU32::new(channel.bandwidth.hz()).unwrap_or(NonZeroU32::MIN),
+        }
+    }
 }
 
 /// What a region allows on a channel.
@@ -117,19 +139,23 @@ const US_915: Band = Band {
     low: 902_000_000,
     high: 928_000_000,
 };
+/// The only width §7's US digital-modulation row takes: 500 kHz.
+const US_DIGITAL_WIDTH_HZ: u32 = Bandwidth::Khz500.hz();
 
 impl Region {
-    /// What this region allows on `channel`.
+    /// What this region allows on `channel`, a [`Channel`] or a
+    /// [`ChannelSpan`].
     ///
     /// # Errors
     ///
     /// [`RegionError::OutsideBand`] if any of the channel lies outside the
     /// region's band, or [`RegionError::NotCovered`] if no row of spec §7
     /// covers it.
-    pub fn rules(self, channel: Channel) -> Result<RadioRules, RegionError> {
+    pub fn rules(self, channel: impl Into<ChannelSpan>) -> Result<RadioRules, RegionError> {
+        let channel = channel.into();
         let frequency_hz = channel.frequency_hz;
         let outside = RegionError::OutsideBand { frequency_hz };
-        let half = u64::from(channel.bandwidth.hz().div_ceil(2));
+        let half = u64::from(channel.width_hz.get().div_ceil(2));
         let low = frequency_hz.checked_sub(half).ok_or(outside)?;
         let high = frequency_hz.saturating_add(half);
         match self {
@@ -153,15 +179,18 @@ impl Region {
                     max_tx_power_dbm,
                 })
             }
-            // An RNode doesn't hop, so §7's hopping row never applies.
-            Self::Us915 if US_915.holds(low, high) => match channel.bandwidth {
-                Bandwidth::Khz500 => Ok(RadioRules {
-                    airtime: None,
-                    encryption: true,
-                    max_tx_power_dbm: None,
-                }),
-                _ => Err(RegionError::NotCovered { frequency_hz }),
-            },
+            // No radio Ami drives hops, so §7's hopping row never applies.
+            Self::Us915 if US_915.holds(low, high) => {
+                if channel.width_hz.get() == US_DIGITAL_WIDTH_HZ {
+                    Ok(RadioRules {
+                        airtime: None,
+                        encryption: true,
+                        max_tx_power_dbm: None,
+                    })
+                } else {
+                    Err(RegionError::NotCovered { frequency_hz })
+                }
+            }
             Self::Amateur if low > 0 => Ok(RadioRules {
                 airtime: None,
                 encryption: false,

@@ -8,7 +8,8 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-# Opens RNode serial ports (decision register D57). Unix only.
+# Opens serial ports for radio devices: RNodes and, later, KISS TNCs
+# (decision register D57, ADR 0015). Unix only.
 serial = ["dep:nix"]
 
 [dependencies]

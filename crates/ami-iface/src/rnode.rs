@@ -8,8 +8,6 @@
 //! on. [`Session`] drives one device through detection and its settings.
 
 mod drive;
-#[cfg(all(feature = "serial", unix))]
-mod port;
 mod session;
 mod thread;
 mod transmit;
@@ -20,17 +18,19 @@ use ami_types::limits::MTU;
 
 use crate::framing::Framing;
 
-pub use drive::{READ_LEN, Record, drive};
+pub use crate::radio::{
+    MAX_BACKLOG, PART_HEADER_ALLOWANCE, Refusal, Slot, TransmitGate, packet_airtime,
+};
 #[cfg(all(feature = "serial", unix))]
-pub use port::{READ_TIMEOUT, open_port};
+pub use crate::serial::{READ_TIMEOUT, open_port};
+pub use drive::{READ_LEN, Record, drive};
 pub use session::{
     ANSWER_TIMEOUT, ConfigError, Event, OPEN_DELAY, Output, RnodeConfig, Session, SessionError,
 };
 pub use thread::{Rnode, start};
-pub use transmit::{
-    DEVICE_DELAY_ALLOWANCE, LISTEN_BACKOFF_MAX, MAX_BACKLOG, PART_HEADER_ALLOWANCE,
-    PREAMBLE_ALLOWANCE, Refusal, Slot, TransmitGate, packet_airtime, start_delay,
-};
+#[cfg(all(feature = "serial", unix))]
+pub(crate) use transmit::RNODE_BAUD;
+pub use transmit::{DEVICE_DELAY_ALLOWANCE, LISTEN_BACKOFF_MAX, PREAMBLE_ALLOWANCE, start_delay};
 
 const DATA: u8 = 0x00;
 const FREQUENCY: u8 = 0x01;

@@ -1102,7 +1102,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 
 - **Why:** spec §7 says Ami MUST enforce each region's radio limits per interface, and MUST NOT send encrypted traffic on an interface configured for amateur use (RADIO-1, CRYPTO-1). D53 has the rules and D56 configures the device, but nothing yet decided what a configured RNode may send. Turning the radio on waits for hardware (ADR 0005), and the driver thread and `Interface` wait with it (D57). The decision of what may go out doesn't, so it comes first and is tested without a radio.
 - **Choice:**
-  - **`ami-iface::rnode::TransmitGate`, with no I/O.** It's built from the same `RnodeConfig` as the session. The driver asks it before writing each packet; it answers with a slot, meaning when to send and for how long the radio is busy, or a refusal. A refused packet changes nothing.
+  - **`ami-iface::rnode::TransmitGate`, with no I/O.** It's built from the same `RnodeConfig` as the session. *Since D99 it lives in `ami-iface::radio`, built from the region's rules, an airtime model and the host link; `rnode` builds it from `RnodeConfig` and re-exports it.* The driver asks it before writing each packet; it answers with a slot, meaning when to send and for how long the radio is busy, or a refusal. A refused packet changes nothing.
   - **Amateur channels send only what isn't encrypted (CRYPTO-1).** Announces go out: they're signed, not encrypted. An announce carrying a ratchet key (its context flag) is refused, since it asks others to encrypt to it; that reading is the strict one. Packets to plain destinations go out, relayed or not, except link requests, whose only use is an encrypted link. Everything else to a single, group or link destination is refused, including proofs on links, so no link can be set up or used. A packet that doesn't parse, including an empty one, is refused, since the gate can't tell what it carries. ISM channels don't parse at all. The gate can't see ciphertext an application puts in a plain packet.
   - **Every frame is charged to the region's airtime limit (RADIO-1),** through D53's limiter, for longer than it can be on air. The charge runs from when the driver may write the frame until it must be over. It adds the longest the serial write takes (KISS framing at most doubles each byte, at 115,200 baud) and 50 ms for the device to start (*Hardware*, *provisional*) to its time on air. A frame that the port and the device delay by less than that is on air inside its charge, so uneven delays can't push any window over the limit, which charging the time on air alone wouldn't ensure. The limiter remembers at most 4,096 transmissions in a window (*provisional*) and refuses rather than forgets when full, so a band with room for more short frames than that sends at most 4,096 an hour.
   - **Frames queue,** one starting when the frame before must be over, since the radio sends one at a time, and never more than 30 s ahead (*provisional*); further back, a frame is refused. So a channel without a limit (US 915 MHz at 500 kHz) still holds a bounded backlog.
@@ -1719,6 +1719,18 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **Revisit when:**
   - either crate is within 500 lines of its budget again;
   - `ami-node`'s source alone passes half its budget, when the scheduler moves to a crate of its own.
+
+### D99. The radio limits, transmit gate and serial port made radio-neutral (ADR 0015 decision 2)
+
+- **Why:** item 12's first step. The KISS interface shares the RNode's gate, port and channel checks, which were LoRa-shaped.
+- **Choice:**
+  - **Channels in hertz.** `Region::rules` takes a `ChannelSpan` (centre, and a width in hertz that can't be zero), or a LoRa `Channel`, which converts into one. A 12.5 kHz FM channel can now be stated, and gets the rules of the sub-band it lies in. US 915 still takes 500 kHz only.
+  - **Airtime from a bit rate,** beside LoRa's in `ami-iface::radio`: `BitRateAirtime` counts the frame's bytes plus a per-frame overhead, a percentage for bit stuffing, and a fixed time for keying up and the tail, which stands for ADR 0015's TX delay and tail. It rounds up and saturates.
+  - **The gate moves to `ami-iface::radio`.** `TransmitGate::with` takes the region's rules (power already checked), an `AirtimeModel` (LoRa, sent as an RNode sends it, or a bit rate) and a `HostLink` (the link's speed at ten bits a byte, and the device's delay). Nothing else in it changed.
+  - **The RNode builds its gate from those parts.** `TransmitGate::new(&RnodeConfig)` stays, with LoRa's airtime and 115,200 baud. `rnode` re-exports everything it did, so no caller and no RNode test changed.
+  - **The port moves to `ami-iface::serial`.** `open_port_at(path, baud)` takes one of `BAUD_RATES` (1,200 to 115,200) and refuses others before opening. `open_port` is that at 115,200, and the RNode's gate charges its writes at the same constant.
+- **What it doesn't do:** add the KISS interface, or any rows to §7. Narrowband ISM channels outside the EU band, and US channels under 500 kHz, are still refused (item 8).
+- **Revisit when:** the KISS interface needs more of the gate, such as READY flow control.
 
 ## Deferred past the MVP
 
