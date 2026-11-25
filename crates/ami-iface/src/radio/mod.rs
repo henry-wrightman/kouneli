@@ -1,15 +1,24 @@
-//! LoRa radio limits (spec §7, invariants RADIO-1 and CRYPTO-1, decision
-//! register D53): time on air, duty-cycle and dwell limits, and what each
-//! region allows. No I/O, so the RNode driver and `ami-sim` share one
-//! implementation (spec §2).
+//! Radio limits (spec §7, invariants RADIO-1 and CRYPTO-1, decision
+//! register D53): time on air for LoRa or a fixed bit rate, duty-cycle and
+//! dwell limits, what each region allows on a channel, and the transmit
+//! gate that applies them to every frame (ADR 0015). No I/O, so every radio
+//! driver and `ami-sim` share one implementation (spec §2).
 
+mod bit_rate;
 mod duty;
+mod gate;
 mod lora;
 mod region;
 
+pub use bit_rate::BitRateAirtime;
+
 pub use duty::{AirtimeLimit, DutyCycleError, DutyCycleLimiter, LimitError, MAX_DUTY_HISTORY};
+pub use gate::{
+    AirtimeModel, HostLink, MAX_BACKLOG, PART_HEADER_ALLOWANCE, Refusal, Slot, TransmitGate,
+    packet_airtime,
+};
 pub use lora::{
     Bandwidth, CodingRate, HeaderMode, LoraError, LoraParams, LowDataRateOptimize,
     MAX_LORA_PAYLOAD, SpreadingFactor,
 };
-pub use region::{Channel, RadioRules, Region, RegionError};
+pub use region::{Channel, ChannelSpan, RadioRules, Region, RegionError};
