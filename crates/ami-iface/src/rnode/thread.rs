@@ -23,22 +23,15 @@ use std::time::Instant;
 use ami_types::InterfaceId;
 use tokio::sync::mpsc::{self, error::TryRecvError};
 
-use super::drive::{READ_LEN, retried};
+use super::drive::READ_LEN;
 use super::{
     ConfigError, DEVICE_DELAY_ALLOWANCE, Event, Output, RnodeConfig, Session, TransmitGate,
     encode_packet,
 };
 use crate::driver::Uplink;
 use crate::radio::LoraParams;
+use crate::timed_read::HangupWatch;
 use crate::{Interface, InterfaceKind};
-
-/// A read that returns nothing sooner than this didn't wait: the port's
-/// reads must wait for bytes, as `open_port`'s do for 100 ms.
-const QUICK_READ: Duration = Duration::from_millis(5);
-
-/// Quick, empty reads in a row that mean the port has hung up, such as a
-/// USB device unplugged, whose reads return nothing at once (D57).
-const HANGUP_READS: u32 = 50;
 
 /// Starts an RNode on `port`, which must be open and whose reads must time
 /// out (as `open_port`'s do, with the `serial` feature), configured as
@@ -135,7 +128,7 @@ impl Rnode {
             epoch: self.epoch,
             uplink,
             outgoing,
-            quick_reads: 0,
+            hangup: HangupWatch::default(),
             bad_frames: 0,
             started: Instant::now(),
         };
@@ -156,8 +149,8 @@ struct Driver<P> {
     epoch: Instant,
     uplink: Uplink,
     outgoing: mpsc::Receiver<Vec<u8>>,
-    /// Quick, empty reads in a row.
-    quick_reads: u32,
+    /// Notices the port hanging up.
+    hangup: HangupWatch,
     /// The session's malformed frames already counted.
     bad_frames: u64,
     /// When this port opened: the session's clock.
@@ -204,18 +197,7 @@ impl<P: Read + Write> Driver<P> {
 
     /// One timed read. Returns `None` once the port has hung up.
     fn read(&mut self, buf: &mut [u8]) -> io::Result<Option<usize>> {
-        let asked = Instant::now();
-        let len = match self.port.read(buf) {
-            Ok(len) => len,
-            Err(error) if retried(error.kind()) => 0,
-            Err(error) => return Err(error),
-        };
-        if len == 0 && asked.elapsed() < QUICK_READ {
-            self.quick_reads = self.quick_reads.saturating_add(1);
-        } else {
-            self.quick_reads = 0;
-        }
-        Ok((self.quick_reads < HANGUP_READS).then_some(len))
+        self.hangup.read(&mut self.port, buf)
     }
 
     /// Writes what the session asked for, and acts on its events. Returns

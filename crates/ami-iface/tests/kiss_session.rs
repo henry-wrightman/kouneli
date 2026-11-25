@@ -114,6 +114,8 @@ fn a_tnc_that_cant_take_a_whole_packet_or_settings_it_cant_hold_are_refused() {
     );
     let mut longest = config(false);
     longest.tnc.slot_time = ms(2_550);
+    // Sending at once, so its channel access stays within the cap (D103).
+    longest.tnc.persistence = 255;
     assert!(KissSession::new(longest).is_ok());
 }
 

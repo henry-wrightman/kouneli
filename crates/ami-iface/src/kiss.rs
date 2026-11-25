@@ -7,6 +7,7 @@
 //! TNC can identify its station (spec §7).
 
 mod session;
+mod thread;
 
 use core::fmt;
 use core::num::NonZeroU32;
@@ -20,6 +21,7 @@ use crate::radio::{
 };
 
 pub use session::{KissOutput, KissSendError, KissSession, KissStats, OPEN_DELAY, READY_TIMEOUT};
+pub use thread::{Kiss, KissLink, TCP_LINK_BAUD, connect_tnc};
 
 /// Bytes the TNC's HDLC framing adds to each frame on air: a flag at each
 /// end and a 16-bit checksum.
@@ -35,6 +37,21 @@ const SLOT_TIME: u8 = 0x03;
 const TX_TAIL: u8 = 0x04;
 const FULL_DUPLEX: u8 = 0x05;
 
+/// The TNC's own delay before it sends, beyond its channel access: the
+/// RNode's allowance (D64). *Provisional.*
+pub const CHANNEL_ACCESS_BASE: Duration = crate::rnode::DEVICE_DELAY_ALLOWANCE;
+
+/// The most a frame is allowed to wait for the channel (*provisional*).
+pub const CHANNEL_ACCESS_MAX: Duration = Duration::from_secs(10);
+
+/// The chance, in parts per million, that the TNC hasn't sent by the end of
+/// its allowance on a clear channel: 1%.
+const LATE_PPM: u64 = 10_000;
+
+/// More slot waits than any persistence needs to reach 1% (255 waits a
+/// slot in 256: about 1,200).
+const WAITS_MAX: u32 = 2_000;
+
 /// A delay setting's unit, 10 ms, in nanoseconds.
 const UNIT_NANOS: u128 = 10_000_000;
 
@@ -43,7 +60,8 @@ const UNIT_NANOS: u128 = 10_000_000;
 pub struct TncSettings {
     /// How long the transmitter keys up before data, rounded up to 10 ms.
     pub tx_delay: Duration,
-    /// The chance, out of 256, that the TNC sends in a free slot.
+    /// The TNC's persistence: on a clear channel it sends with chance
+    /// (persistence + 1) / 256, and otherwise waits a slot.
     pub persistence: u8,
     /// How long a slot is, rounded up to 10 ms.
     pub slot_time: Duration,
@@ -92,6 +110,10 @@ pub enum KissConfigError {
         /// The longest it takes.
         max_frame: usize,
     },
+    /// The TNC's persistence and slot time could hold a frame longer than
+    /// [`CHANNEL_ACCESS_MAX`] on a clear channel, past what the gate can
+    /// charge for (D103).
+    ChannelAccess,
     /// A setting longer than its command can hold: this command's.
     Setting {
         /// The setting's command byte.
@@ -114,6 +136,11 @@ impl fmt::Display for KissConfigError {
             Self::FrameTooSmall { max_frame } => write!(
                 f,
                 "a TNC that takes {max_frame}-byte frames can't carry a {MTU}-byte packet"
+            ),
+            Self::ChannelAccess => write!(
+                f,
+                "the TNC's persistence and slot time could hold a frame longer than {} s",
+                CHANNEL_ACCESS_MAX.as_secs()
             ),
             Self::Setting { setting } => write!(f, "TNC setting {setting:#04x} is too long"),
             Self::Airtime(error) => error.fmt(f),
@@ -198,6 +225,9 @@ impl KissConfig {
                 max_frame: self.max_frame,
             });
         }
+        if channel_access(&self.tnc).is_none() {
+            return Err(KissConfigError::ChannelAccess);
+        }
         self.settings()
     }
 }
@@ -206,6 +236,26 @@ impl KissConfig {
 fn units(delay: Duration, setting: u8) -> Result<u8, KissConfigError> {
     u8::try_from(delay.as_nanos().div_ceil(UNIT_NANOS))
         .map_err(|_| KissConfigError::Setting { setting })
+}
+
+/// How long a TNC set as `tnc` may hold a frame before sending it on a
+/// clear channel (D103): [`CHANNEL_ACCESS_BASE`], then a slot for each wait
+/// until it has sent with 99% chance, and one more, since some TNCs wait a
+/// slot before every draw. `None` if that is over [`CHANNEL_ACCESS_MAX`].
+#[must_use]
+pub fn channel_access(tnc: &TncSettings) -> Option<Duration> {
+    // It sends at once with chance (persistence + 1) / 256, else waits.
+    let miss = 255_u64.saturating_sub(u64::from(tnc.persistence));
+    let mut late = 1_000_000_u64.saturating_mul(miss).div_ceil(256);
+    let mut waits = 1_u32;
+    while late > LATE_PPM && waits < WAITS_MAX {
+        late = late.saturating_mul(miss).div_ceil(256);
+        waits = waits.saturating_add(1);
+    }
+    let allowance = round_up(tnc.slot_time)
+        .saturating_mul(waits)
+        .saturating_add(CHANNEL_ACCESS_BASE);
+    (allowance <= CHANNEL_ACCESS_MAX).then_some(allowance)
 }
 
 /// `delay` rounded up to the next 10 ms, as the TNC is set it.

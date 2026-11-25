@@ -19,6 +19,10 @@ pub enum InterfaceKind {
     /// A Bluetooth LE connection to one phone, carrying framed packets in
     /// GATT chunks (ADR 0007).
     Bluetooth,
+    /// A packet radio through a KISS TNC, over a serial port or a software
+    /// TNC's TCP port (ADR 0015, D103). Every node in range hears each
+    /// packet.
+    Kiss,
 }
 
 /// Default bitrate for the announce budget, in bits a second (*provisional*).
@@ -29,6 +33,8 @@ const RNODE_DEFAULT_BITRATE_BPS: u64 = 300;
 /// A Bluetooth LE connection's, until phones are measured (*provisional*,
 /// ADR 0007).
 const BLUETOOTH_DEFAULT_BITRATE_BPS: u64 = 100_000;
+/// A KISS TNC's, unless configured: 1,200 baud packet radio.
+const KISS_DEFAULT_BITRATE_BPS: u64 = 1_200;
 
 impl InterfaceKind {
     /// The largest packet the interface carries. Payload limits follow from
@@ -43,7 +49,7 @@ impl InterfaceKind {
     /// broadcast, rather than one peer, as on a TCP connection (D21).
     #[must_use]
     pub const fn is_shared(self) -> bool {
-        matches!(self, Self::Udp | Self::Rnode)
+        matches!(self, Self::Udp | Self::Rnode | Self::Kiss)
     }
 
     /// The bitrate the announce budget assumes unless configured.
@@ -53,6 +59,7 @@ impl InterfaceKind {
             Self::Tcp | Self::Udp => DEFAULT_BITRATE_BPS,
             Self::Rnode => RNODE_DEFAULT_BITRATE_BPS,
             Self::Bluetooth => BLUETOOTH_DEFAULT_BITRATE_BPS,
+            Self::Kiss => KISS_DEFAULT_BITRATE_BPS,
         }
     }
 }

@@ -1800,6 +1800,39 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - identification (ADR 0015's step 4).
 - **Revisit when:** a real or software TNC shows a different start-up time or READY behaviour.
 
+### D103. The KISS driver (ADR 0015 decision 3)
+
+- **Why:** item 12's KISS interface, after its session (D102). Something has to run the session on a port, behind the same `Interface` as the other drivers, and choose the allowance D102 left for the TNC's channel access.
+- **Choice:**
+  - **`ami-iface::kiss::Kiss`,** as `Rnode` is (D66, D67): the configuration, the gate and a clock, kept across every time the port is opened. `Kiss::start` runs the session, the gate and a blocking port on a thread of their own.
+    - It takes a packet from the queue only once the session may hand one over (READY, D102) and the gate's last frame is over.
+    - The gate admits the packet as it is written, so its charge starts then. It's reported sent until the gate's end.
+    - A packet that can't be framed is counted as refused before the gate charges anything.
+    - Packets go up from the start. Malformed frames lower the interface's score; other stations' identification doesn't.
+    - The thread stops when the interface is dropped, the port fails, or the port hangs up.
+  - **`InterfaceKind::Kiss`:** a shared medium, with 1,200 bit/s for the announce budget unless configured. The interface takes the configured bit rate. It has no LoRa air timing (D90), so group packets go to its members as stage-1 copies.
+  - **The link, `KissLink`:**
+    - a serial port, charged at its baud rate;
+    - or a TCP connection to a software TNC on this host. `connect_tnc` refuses any address that isn't loopback, gives reads 100 ms and connecting or writing 5 s, and is charged as a 115,200 baud port would be. That over-charges a local connection (*provisional*).
+    - Across a network, a frame could reach the TNC any time after its charge, so a remote TNC isn't taken.
+  - **Channel access, the allowance D102 left open:** `channel_access`.
+    - **What it allows:** 50 ms for the TNC itself, as for the RNode (D64). Then a slot for each wait until the TNC has sent with 99% chance on a clear channel, as KISS's persistence works. Then one slot more, since some TNCs wait a slot before every draw.
+    - **Example:** persistence 100 with 40 ms slots gives 450 ms.
+    - **A configuration that would need over 10 s is refused** (`KissConfigError::ChannelAccess`), rather than capped below its 99%.
+  - **The read loop's hang-up check** (D57) moves to `timed_read`, shared by the RNode and KISS drivers. The RNode's tests are unchanged.
+- **What RADIO-1 rests on.** RADIO-1 says no interface exceeds its limit over any window. Ami charges each frame from when it is written until the allowance and its airtime have passed. A TNC that sends later breaks that bound, as D64 says of an RNode that waits longer than its 50 ms. That happens:
+  - **on a clear channel,** for about 1% of frames by design;
+  - **on a busy channel,** for as long as the channel is busy, which nothing bounds.
+  - **The excess.** Without flow control, a held frame doesn't hold the next one back: the next is written when the first's charge ends. So the excess can grow to whatever airtime the TNC holds queued.
+  - **With flow control,** the next frame waits for the TNC's READY, but only for 5 s. Whether a TNC answers READY once a frame is on air, or once it is buffered, isn't observed (D101). And `0x0F` is the reference's own command, which common TNCs may not know.
+
+  So on KISS, RADIO-1 holds as far as the TNC sends within its allowance. This is the human's to settle against the spec (proposed with this change), as for the RNode's listen-first backoff.
+- **What it doesn't do:**
+  - open a serial port or connect by itself: the runner and `amid` do that (the next PR);
+  - measure a real TNC's channel access;
+  - rely on a software TNC taking frames that aren't AX.25, which ADR 0015 asks to check before the TCP link is relied on.
+- **Revisit when:** a real or software TNC is measured, or the human settles RADIO-1 for radios that do their own channel access.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
