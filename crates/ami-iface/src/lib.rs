@@ -1,4 +1,4 @@
-//! Interface drivers: TCP, UDP, RNode serial or Bluetooth (spec §7,
+//! Interface drivers: TCP, UDP, RNode serial or Bluetooth, KISS TNCs (spec §7,
 //! decision register D27).
 //!
 //! Bluetooth LE moves TCP's framing in chunks that Kotlin carries over GATT
@@ -14,6 +14,7 @@ mod bluetooth;
 mod driver;
 mod framing;
 mod kind;
+pub mod kiss;
 pub mod radio;
 pub mod rnode;
 #[cfg(all(feature = "serial", unix))]

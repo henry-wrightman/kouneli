@@ -15,6 +15,10 @@ A single packet's proof wait on LoRa (D97), `amid` refusing amateur use (ADR 001
   - `radio::ChannelSpan` (a channel's centre and width in hertz); `Region::rules` takes it or a `Channel`.
   - `radio::BitRateAirtime`, `radio::AirtimeModel` and `radio::HostLink`; `radio::TransmitGate::with` builds a gate from a region's rules, an airtime model and a host link. `TransmitGate`, `Refusal`, `Slot`, `MAX_BACKLOG`, `PART_HEADER_ALLOWANCE` and `packet_airtime` are also in `radio` now.
   - `serial::open_port_at(path, baud)` and `serial::BAUD_RATES`, with the `serial` feature; `rnode::open_port` is the same port at 115,200 baud.
+- **`ami-iface::kiss`, new (D102):** a KISS TNC's session with no I/O. Nothing opens one yet.
+  - `KissConfig`, `TncSettings` and `KissConfigError`;
+  - `KissSession`, with `KissOutput`, `KissStats` and `KissSendError`;
+  - `OPEN_DELAY`, `READY_TIMEOUT`, `FRAME_OVERHEAD_BYTES` and `STUFFING_PERCENT`.
 
 ## From `fe86421` to `4d84530`
 

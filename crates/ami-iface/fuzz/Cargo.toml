@@ -43,3 +43,10 @@ path = "fuzz_targets/bluetooth.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "kiss"
+path = "fuzz_targets/kiss.rs"
+test = false
+doc = false
+bench = false
