@@ -29,6 +29,11 @@ const KEYS_HOURS_MAX: u32 = 8;
 /// when the sender's frames last ended on the air, and 60 s would cover a
 /// copy to each member at SF10.
 const PROOF_WAIT: Millis = Millis(120_000);
+/// How long after its last key message a member is next due the key at
+/// most: an hour, plus up to 10 minutes' jitter (ADR 0016 decision 1;
+/// `ami-mode`'s `RESEND_MS` and `RESEND_JITTER_MS`). A member that misses
+/// is sent the key again at once only past that.
+const KEY_AGAIN: Duration = Duration::from_secs(70 * 60);
 /// Steps of a run watched as it goes.
 const STEP: Duration = Duration::from_millis(10);
 
@@ -237,6 +242,10 @@ fn after_end(sf: u8, expected: u32) -> Duration {
 #[test]
 fn a_member_out_of_range_of_the_packet_gets_a_copy_at_the_deadline_and_the_key_again() {
     let mut c = Committee::new(8, 7, 43);
+    // Every member's last key message an hourly resend old, so a miss
+    // brings the key again at once (ADR 0016 decision 1). Without this the
+    // key comes at the straggler's next due time, up to 70 minutes on.
+    c.net.run_for(KEY_AGAIN);
     let straggler = 3;
     c.reach(straggler, false);
     let before = c.sender_tx().0;
