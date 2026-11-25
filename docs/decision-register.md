@@ -1743,6 +1743,20 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - `ami-iface` is within 500 lines of its budget again;
   - a third radio driver is planned, when the radio parts move to a crate of their own.
 
+### D101. The reference's KISS interface observed (ADR 0015)
+
+- **Why:** ADR 0015 asks for an observation of the reference's KISS interface before Ami relies on the format. Its account was read from the reference's source.
+- **Choice:**
+  - **The capture rig takes `--kiss`.** `rnode_capture.py` plays a KISS TNC on a pseudo-terminal instead of an RNode, with flow control and identification as options, checked before anything is written. Nothing transmits.
+  - **What it showed** is in ADR 0015's "Observed" section:
+    - at start, TX delay, TX tail, persistence and slot time with the configured values, then the reference's own `0x0F` command, even without flow control;
+    - each packet as one data frame on port 0, up to 500 bytes, unsplit;
+    - with flow control, one frame until the TNC answers `0x0F`, or 5 s without an answer;
+    - identification as a 15-byte zero-padded data frame, never before the first transmission, then on every interval for good with a callsign under 15 bytes.
+- **What it doesn't do:** change what ADR 0015 decided Ami does. Ami's KISS session still sends full duplex off at start, and identifies before its first transmission and at the end (§7). The session settles, against these frames, whether to send `0x0F 01` at start and how long to wait for a READY that never comes.
+- **Not observed:** a real TNC, a software TNC such as Direwolf, the AX.25 KISS interface, or what the reference does with frames from the TNC on other ports.
+- **Revisit when:** the pin moves, or a real or software TNC is at hand for the KISS interface (item 12).
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
