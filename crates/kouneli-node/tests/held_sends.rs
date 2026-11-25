@@ -16,6 +16,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use bytes::Bytes;
+use common::{LINK, NOW, aspect, engine, keys};
 use kouneli_core::Backend;
 use kouneli_node::{ANNOUNCE_INTERVAL, Engine, NodeBackend};
 use kouneli_route::Millis;
@@ -24,8 +26,6 @@ use kouneli_types::{
     Delivery, Destination, InterfaceId, Priority, SendError, SendOptions, SendReceipt,
 };
 use kouneli_wire::{DestinationType, Packet, PacketType};
-use bytes::Bytes;
-use common::{LINK, NOW, aspect, engine, keys};
 
 const OTHER: InterfaceId = InterfaceId::new(2);
 const DAY: Millis = Millis(86_400_000);

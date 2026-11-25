@@ -8,11 +8,11 @@
 // Marks the helpers below as test code, so Clippy lets them unwrap.
 #![cfg(test)]
 
+use core::time::Duration;
 use kouneli_sim::{
     Bandwidth, CodingRate, HeaderMode, LoraError, LoraParams, LowDataRateOptimize,
     MAX_LORA_PAYLOAD, SpreadingFactor,
 };
-use core::time::Duration;
 
 fn params(sf: u8, bw: Bandwidth, cr: CodingRate) -> LoraParams {
     LoraParams::new(SpreadingFactor::new(sf).unwrap(), bw, cr)

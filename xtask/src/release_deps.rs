@@ -107,7 +107,9 @@ mod tests {
         let tree = "kouneli-ffi v0.0.0 (/repo/crates/kouneli-ffi)\n\
                     uniffi v0.32.2\n\
                     anyhow v1.0.104 (*)\n\n";
-        let expected: BTreeSet<String> = ["kouneli-ffi", "anyhow", "uniffi"].map(str::to_owned).into();
+        let expected: BTreeSet<String> = ["kouneli-ffi", "anyhow", "uniffi"]
+            .map(str::to_owned)
+            .into();
         assert_eq!(names(tree), expected);
     }
 }

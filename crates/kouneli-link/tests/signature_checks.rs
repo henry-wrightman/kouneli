@@ -13,10 +13,10 @@
 )]
 mod common;
 
+use common::{dest, only, open, peers};
 use kouneli_link::{LinkError, LinkPacket, LinkTable};
 use kouneli_types::limits::LINK_TABLE_MAX;
 use kouneli_wire::Packet;
-use common::{dest, only, open, peers};
 
 /// `packet` with one bit of its payload's byte `at` flipped.
 fn flipped(packet: &LinkPacket, at: usize) -> Vec<u8> {

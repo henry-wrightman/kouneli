@@ -9,11 +9,11 @@
 
 mod common;
 
+use bytes::Bytes;
+use common::{LINK, NOW, aspect, engine, pump};
 use kouneli_node::Engine;
 use kouneli_types::{Destination, Priority};
 use kouneli_wire::{DestinationType, Packet, PacketType};
-use bytes::Bytes;
-use common::{LINK, NOW, aspect, engine, pump};
 
 fn kind(bytes: &[u8]) -> (PacketType, DestinationType) {
     let packet = Packet::parse(bytes, 500).unwrap();

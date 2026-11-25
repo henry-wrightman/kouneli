@@ -289,7 +289,8 @@ impl Engine {
     /// signed in the last minute is reused on any interface, so asking on
     /// many interfaces costs one signature and one emission time a minute.
     pub(super) fn answer_kouneli_node(&mut self, interface: InterfaceId, now: Millis) {
-        let Some((destination, name)) = self.kouneli_mode.node.filter(|_| self.kouneli_mode.on) else {
+        let Some((destination, name)) = self.kouneli_mode.node.filter(|_| self.kouneli_mode.on)
+        else {
             return;
         };
         let recent = self.kouneli_mode.answer.as_ref();

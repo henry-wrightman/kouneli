@@ -3,11 +3,11 @@
 // Marks the helpers below as test code, so Clippy lets them unwrap.
 #![cfg(test)]
 
+use core::time::Duration;
 use kouneli_sim::{
     Bandwidth, CodingRate, ConfigError, Delivery, Link, LinkConfig, LoraParams, MAX_LINK_CAPACITY,
     Ppm, SendError, SendOutcome, SimClock, SimInstant, SimRng, SpreadingFactor,
 };
-use core::time::Duration;
 
 fn link(config: LinkConfig, seed: u64) -> Link {
     Link::new(config, SimRng::new(seed)).unwrap()

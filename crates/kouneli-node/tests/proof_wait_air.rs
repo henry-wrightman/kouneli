@@ -9,11 +9,11 @@ mod common;
 
 use core::time::Duration;
 
+use common::{LINK, NOW, aspect, engine, pump};
 use kouneli_core::Inbound;
 use kouneli_node::{AirTiming, Engine, PROOF_WAIT, QUEUE_WAIT_MAX};
 use kouneli_route::Millis;
 use kouneli_types::{Delivery, Destination, Priority, SendReceipt};
-use common::{LINK, NOW, aspect, engine, pump};
 
 /// `a` and `b`, `b`'s destination announced to `a`, links off, and `a`'s
 /// interface given LoRa timing when `timed`.

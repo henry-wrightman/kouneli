@@ -7,11 +7,11 @@
 
 mod common;
 
+use bytes::Bytes;
+use common::{LINK, NOW, aspect, engine, pump};
 use kouneli_node::Engine;
 use kouneli_route::Millis;
 use kouneli_types::Priority;
-use bytes::Bytes;
-use common::{LINK, NOW, aspect, engine, pump};
 
 /// Opens a link from `from`, which has heard the destination's announce,
 /// to `to`, both on [`LINK`].

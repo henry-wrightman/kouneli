@@ -8,6 +8,7 @@
 
 mod common;
 
+use common::{LINK, NOW, aspect, engine, pump};
 use kouneli_core::Inbound;
 use kouneli_mode::{Capabilities, MESSAGE_VERSION, NODE_ANNOUNCE_INTERVAL, field};
 use kouneli_node::{ANNOUNCE_INTERVAL, Engine};
@@ -15,7 +16,6 @@ use kouneli_route::Millis;
 use kouneli_types::limits::MTU;
 use kouneli_types::{Aspect, Destination, InterfaceId, Priority};
 use kouneli_wire::{Announce, CONTEXT_PATH_RESPONSE, Packet, PacketType, PathRequest};
-use common::{LINK, NOW, aspect, engine, pump};
 
 const OTHER: InterfaceId = InterfaceId::new(2);
 
@@ -214,7 +214,12 @@ fn an_application_cant_register_kouneli_node() {
 #[test]
 fn turned_on_before_any_interface_kouneli_node_is_announced_on_the_first() {
     let inboxes = kouneli_core::Inboxes::new(kouneli_core::InboundConfig::default());
-    let mut a = Engine::new(common::keys(1), kouneli_route::RouterConfig::default(), inboxes).unwrap();
+    let mut a = Engine::new(
+        common::keys(1),
+        kouneli_route::RouterConfig::default(),
+        inboxes,
+    )
+    .unwrap();
     let node = on(&mut a, NOW);
     assert!(a.open_interface(LINK, 10_000_000, false, NOW));
     assert_eq!(a.next_wake(), Millis(0));

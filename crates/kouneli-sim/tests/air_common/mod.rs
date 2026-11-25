@@ -1,11 +1,11 @@
 //! Helpers for the shared-channel tests (D82): SF7 radios and 20-byte
 //! frames.
 
+use core::time::Duration;
 use kouneli_sim::{
     Access, Air, AirConfig, AirRadioConfig, AirStats, Bandwidth, CodingRate, LoraParams, Ppm,
     RadioId, SimInstant, SimRng, SpreadingFactor,
 };
-use core::time::Duration;
 
 pub const FRAME: usize = 20;
 

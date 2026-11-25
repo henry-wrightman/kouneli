@@ -24,7 +24,9 @@
 
 use std::collections::BTreeMap;
 
-use kouneli_mode::{Capabilities, GroupContents, PROOFS_MAX, ProofWait, expected_map, member_index};
+use kouneli_mode::{
+    Capabilities, GroupContents, PROOFS_MAX, ProofWait, expected_map, member_index,
+};
 use kouneli_route::Millis;
 use kouneli_types::limits::MTU;
 use kouneli_types::{

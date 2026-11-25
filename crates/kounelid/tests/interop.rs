@@ -142,7 +142,8 @@ fn compat_1_a_message_on_amis_link_reaches_the_reference() {
     assert!(kounelid.send_when_known(&reference.destination, "opens the link"));
     let opened = reference.wait("link_established").unwrap();
     assert!(
-        kounelid.send(&reference.destination, "on the link")
+        kounelid
+            .send(&reference.destination, "on the link")
             .status
             .success()
     );
@@ -196,7 +197,12 @@ fn compat_1_a_link_the_reference_closes_is_closed_at_kouneli_and_sends_go_on() {
         "{}",
         kounelid.status()
     );
-    assert!(kounelid.send(&reference.destination, "after").status.success());
+    assert!(
+        kounelid
+            .send(&reference.destination, "after")
+            .status
+            .success()
+    );
     let got = reference.wait("packet").expect("the send after was lost");
     assert_eq!(field(&got, "data"), hex(b"\x04after"));
 }

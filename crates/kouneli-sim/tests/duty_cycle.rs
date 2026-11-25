@@ -4,11 +4,11 @@
 // Marks the helpers below as test code, so Clippy lets them unwrap.
 #![cfg(test)]
 
+use core::time::Duration;
 use kouneli_sim::{
     Bandwidth, CodingRate, ConfigError, DutyCycleError, DutyCycleLimit, DutyCycleLimiter, Link,
     LinkConfig, LoraParams, Ppm, SendError, SendOutcome, SimInstant, SimRng, SpreadingFactor,
 };
-use core::time::Duration;
 
 fn at_ms(ms: u64) -> SimInstant {
     SimInstant::from_start(Duration::from_millis(ms))

@@ -70,7 +70,9 @@ fn a_bad_command_line_says_why_and_exits_2() {
     assert_eq!(out.status.code(), Some(2));
     let stderr = String::from_utf8(out.stderr).unwrap();
     assert!(
-        stderr.starts_with("kounelid: expected `run`, `status`, `send`, `subscribe` or `help`\nusage:"),
+        stderr.starts_with(
+            "kounelid: expected `run`, `status`, `send`, `subscribe` or `help`\nusage:"
+        ),
         "{stderr}"
     );
 }

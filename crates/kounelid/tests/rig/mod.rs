@@ -3,8 +3,8 @@
 //! cleaned up when dropped. With `KOUNELI_INTEROP_ANDROID` set to an adb serial,
 //! the Kouneli side is a node in the rig app on that device instead (ADR 0010).
 
-mod kounelid;
 pub mod android;
+mod kounelid;
 
 pub use kounelid::Amid;
 
@@ -33,7 +33,8 @@ impl Dir {
     pub fn new(name: &str) -> Self {
         // Tests run in parallel in one process, so each directory is numbered.
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!("kouneli-iop-{}-{n}-{name}", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("kouneli-iop-{}-{n}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&path);
         fs::create_dir(&path).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
@@ -228,7 +229,10 @@ impl Reference {
             line.contains("\"event\": \"announce\"")
                 && field(line, "destination") == kounelid.destination
         });
-        assert!(heard.is_some(), "the reference never took Kouneli's announce");
+        assert!(
+            heard.is_some(),
+            "the reference never took Kouneli's announce"
+        );
     }
 
     /// Opens a link to `kounelid`'s destination.

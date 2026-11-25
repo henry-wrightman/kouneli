@@ -3,8 +3,8 @@
 // Marks the helpers below as test code, so Clippy lets them unwrap.
 #![cfg(test)]
 
-use kouneli_sim::{Ppm, SimRng};
 use core::num::NonZeroU64;
+use kouneli_sim::{Ppm, SimRng};
 
 #[test]
 fn splitmix64_known_answers() {

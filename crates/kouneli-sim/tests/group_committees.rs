@@ -10,6 +10,7 @@
 
 use std::time::Duration;
 
+use bytes::Bytes;
 use kouneli_core::{
     Aspect, Destination, GroupId, GroupReceipt, Inbound, InboundConfig, Network, Priority,
 };
@@ -19,7 +20,6 @@ use kouneli_sim::{
     Access, AirConfig, AirId, AirRadioConfig, Bandwidth, CodingRate, LoraParams, Ppm, SimNet,
     SimNode, SpreadingFactor,
 };
-use bytes::Bytes;
 
 const SIZES: [usize; 3] = [4, 8, 21];
 /// Long enough for a packet's deadline and a copy's proof at SF10.

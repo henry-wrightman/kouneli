@@ -117,10 +117,11 @@ fn a_watch_counts_refused_interfaces_and_dropped_frames() {
         // handed to it.
         let acceptor = listen_tcp(any, TcpConfig::default()).await.unwrap();
         let addr = acceptor.local_addr().unwrap();
-        let accepting =
-            tokio::spawn(
-                async move { acceptor.accept(kouneli_iface::InterfaceId::new(u32::MAX)).await },
-            );
+        let accepting = tokio::spawn(async move {
+            acceptor
+                .accept(kouneli_iface::InterfaceId::new(u32::MAX))
+                .await
+        });
         let closed: Interface = connect_tcp(node.interface_id(), addr, TcpConfig::default())
             .await
             .unwrap();

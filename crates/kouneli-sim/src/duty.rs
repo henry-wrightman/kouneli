@@ -8,8 +8,8 @@
 use crate::clock::SimInstant;
 use crate::config::ConfigError;
 use crate::rng::Ppm;
-use kouneli_iface::radio::{self, AirtimeLimit, LimitError};
 use core::time::Duration;
+use kouneli_iface::radio::{self, AirtimeLimit, LimitError};
 
 pub use kouneli_iface::radio::DutyCycleError;
 

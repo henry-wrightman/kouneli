@@ -16,8 +16,8 @@ use std::collections::BTreeMap;
 use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use kouneli_types::{Aspect, Destination, IdentityHash, Priority};
 use bytes::Bytes;
+use kouneli_types::{Aspect, Destination, IdentityHash, Priority};
 use tokio::sync::Notify;
 
 use crate::InboundConfig;

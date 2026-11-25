@@ -13,6 +13,9 @@ mod group_bus;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use bytes::Bytes;
+use common::LINK;
+use group_bus::{Bus, GROUP, Options, READY, is_group_packet, receipts, take};
 use kouneli_core::Backend;
 use kouneli_delivery::QUEUE_WAIT_MAX;
 use kouneli_node::{Capabilities, NodeBackend};
@@ -20,9 +23,6 @@ use kouneli_route::{AdmissionConfig, Millis, Rate, RouterConfig};
 use kouneli_types::limits::MTU;
 use kouneli_types::{Aspect, Delivery, Destination, Priority};
 use kouneli_wire::{DestinationType, Packet, PacketType};
-use bytes::Bytes;
-use common::LINK;
-use group_bus::{Bus, GROUP, Options, READY, is_group_packet, receipts, take};
 
 fn kind(bytes: &[u8]) -> (PacketType, DestinationType, Destination) {
     let packet = Packet::parse(bytes, MTU).unwrap();

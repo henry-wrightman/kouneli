@@ -113,7 +113,13 @@ mod tests {
         let names: Vec<_> = rules.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(
             names,
-            ["kouneli-types", "kouneli-wire", "kouneli-core", "kouneli-sim", "kounelid"]
+            [
+                "kouneli-types",
+                "kouneli-wire",
+                "kouneli-core",
+                "kouneli-sim",
+                "kounelid"
+            ]
         );
         assert!(rules[0].allowed.is_empty());
         assert_eq!(rules[1].allowed, ["kouneli-types"]);

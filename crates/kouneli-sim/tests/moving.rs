@@ -6,11 +6,11 @@
 
 use std::time::Duration;
 
-use kouneli_core::{Aspect, Delivery, InboundConfig, Network, Priority};
-use kouneli_sim::{LinkConfig, SimNet};
 use bytes::Bytes;
 use core::pin::pin;
 use core::task::{Context, Poll, Waker};
+use kouneli_core::{Aspect, Delivery, InboundConfig, Network, Priority};
+use kouneli_sim::{LinkConfig, SimNet};
 
 #[test]
 fn a_relay_follows_a_destination_that_moved_and_so_does_the_sender() {

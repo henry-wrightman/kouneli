@@ -5,14 +5,14 @@
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
 
-use kouneli_core::{Kouneli, Backend, InboundConfig, Inboxes, Network};
+use bytes::Bytes;
+use kouneli_core::{Backend, InboundConfig, Inboxes, Kouneli, Network};
 use kouneli_link::seal_single;
 use kouneli_node::{ANNOUNCE_INTERVAL, Engine, NodeBackend, SINGLE_PAYLOAD_MAX};
 use kouneli_route::{Millis, RouterConfig};
 use kouneli_types::limits::OUTBOUND_QUEUE_PER_CLASS;
 use kouneli_types::{InterfaceId, Priority, SendError};
 use kouneli_wire::{DestinationType, Flags, Packet, PacketType, Propagation};
-use bytes::Bytes;
 
 mod common;
 

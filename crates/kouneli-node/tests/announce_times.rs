@@ -12,6 +12,7 @@
 )]
 mod common;
 
+use common::{LINK, NOW, aspect, engine, keys};
 use kouneli_core::{InboundConfig, Inboxes};
 use kouneli_node::{ANNOUNCE_INTERVAL, EMISSION_RESERVE as RESERVE, Engine};
 use kouneli_route::Millis;
@@ -19,7 +20,6 @@ use kouneli_route::RouterConfig;
 use kouneli_types::InterfaceId;
 use kouneli_types::limits::MTU;
 use kouneli_wire::{Announce, EMISSION_TIME_MAX, Packet, PacketType};
-use common::{LINK, NOW, aspect, engine, keys};
 
 /// A Unix time the reference was seen announcing at (ADR 0004).
 const UNIX: u64 = 1_794_928_956;

@@ -8,6 +8,7 @@
 
 mod common;
 
+use common::{LINK, NOW, aspect, engine, engine_with, keys, pump};
 use kouneli_core::Inbound;
 use kouneli_link::{DeliveryProof, ProofPacket};
 use kouneli_node::{Engine, PROOF_WAIT, RECEIPTS_MAX};
@@ -15,7 +16,6 @@ use kouneli_route::{AdmissionConfig, Millis, Rate, RouterConfig};
 use kouneli_types::limits::MTU;
 use kouneli_types::{Aspect, Destination, Priority};
 use kouneli_wire::{Announce, DestinationType, Flags, Packet, PacketType, Propagation};
-use common::{LINK, NOW, aspect, engine, engine_with, keys, pump};
 
 /// A and B, where A heard B's announce and sends single packets only, and
 /// B proves deliveries if `proving`. The stream keeps B's destination

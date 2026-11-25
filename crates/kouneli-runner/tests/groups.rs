@@ -6,9 +6,9 @@
 
 mod support;
 
+use bytes::Bytes;
 use kouneli_core::{Destination, InboundConfig, Network, Priority, SendError};
 use kouneli_runner::NodeOptions;
-use bytes::Bytes;
 
 #[test]
 fn a_handle_defines_sends_to_and_forgets_a_group() {

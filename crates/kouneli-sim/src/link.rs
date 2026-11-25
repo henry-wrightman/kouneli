@@ -7,9 +7,9 @@ use crate::config::ConfigError;
 use crate::duty::{DutyCycleError, DutyCycleLimit};
 use crate::radio::{Radio, RadioConfig};
 use crate::rng::{Ppm, SimRng};
-use kouneli_iface::radio::{LoraParams, MAX_LORA_PAYLOAD};
 use core::fmt;
 use core::time::Duration;
+use kouneli_iface::radio::{LoraParams, MAX_LORA_PAYLOAD};
 
 /// Settings for a [`Link`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

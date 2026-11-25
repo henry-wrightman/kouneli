@@ -6,12 +6,12 @@
 
 use std::time::Duration;
 
+use bytes::Bytes;
 use kouneli_core::{Aspect, Destination, InboundConfig, Network, Priority, SendError};
 use kouneli_sim::{
     Bandwidth, CodingRate, ConnectError, LinkConfig, LoraParams, Ppm, SimNet, SimNode,
     SpreadingFactor,
 };
-use bytes::Bytes;
 
 fn aspect() -> Aspect {
     Aspect::new("sim.zone").unwrap()

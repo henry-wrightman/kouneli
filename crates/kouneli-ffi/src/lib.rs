@@ -20,6 +20,9 @@ pub use bluetooth::KouneliBluetoothLink;
 pub use group::{KouneliGroupDelivery, KouneliGroupMember, KouneliGroupReceipt};
 pub use network::{KouneliInbound, KouneliNetwork, KouneliReceipt};
 pub use node::{KouneliNode, KouneliNodeStatus, KouneliOptions};
-pub use types::{KouneliDelivery, KouneliError, KouneliLinkQuality, KouneliMessage, KouneliPriority, KouneliSendError};
+pub use types::{
+    KouneliDelivery, KouneliError, KouneliLinkQuality, KouneliMessage, KouneliPriority,
+    KouneliSendError,
+};
 
 uniffi::setup_scaffolding!();

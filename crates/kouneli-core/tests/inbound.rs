@@ -11,11 +11,11 @@ mod common;
 use std::thread;
 use std::time::Duration;
 
+use bytes::Bytes;
+use common::block_on;
 use kouneli_core::{InboundConfig, Inboxes};
 use kouneli_types::limits::{INBOUND_STREAM_DEFAULT, INBOUND_TOTAL_BYTES_MAX};
 use kouneli_types::{Aspect, Destination, Priority};
-use bytes::Bytes;
-use common::block_on;
 
 fn aspect(name: &str) -> Aspect {
     Aspect::new(name).unwrap()

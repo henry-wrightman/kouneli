@@ -23,12 +23,12 @@ mod tcp;
 mod timed_read;
 mod udp;
 
-pub use kouneli_types::InterfaceId;
 pub use bluetooth::{
     BluetoothConfig, BluetoothLink, BluetoothLinks, CHUNK_MAX, CHUNK_MIN, Chunker,
 };
 pub use driver::{Interface, InterfaceStats, QUEUE_LEN};
 pub use framing::{FrameDecoder, Framing, encode_frame};
 pub use kind::{IfaceError, InterfaceKind, datagram};
+pub use kouneli_types::InterfaceId;
 pub use tcp::{TcpAcceptor, TcpConfig, connect_tcp, listen_tcp};
 pub use udp::open_udp;

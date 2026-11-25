@@ -5,7 +5,9 @@
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
 
-use kouneli_iface::rnode::{Command, DeviceFrame, RnodeError, encode_command, encode_packet, parse};
+use kouneli_iface::rnode::{
+    Command, DeviceFrame, RnodeError, encode_command, encode_packet, parse,
+};
 use kouneli_iface::{FrameDecoder, Framing};
 use kouneli_types::limits::MTU;
 

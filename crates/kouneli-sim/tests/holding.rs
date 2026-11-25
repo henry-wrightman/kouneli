@@ -7,9 +7,9 @@
 
 use std::time::Duration;
 
+use bytes::Bytes;
 use kouneli_core::{Aspect, Delivery, Inbound, InboundConfig, Network, Priority, SendOptions};
 use kouneli_sim::{LinkConfig, SimNet, SimNode};
-use bytes::Bytes;
 
 const MINUTE: Duration = Duration::from_secs(60);
 const HOUR: Duration = Duration::from_secs(3_600);

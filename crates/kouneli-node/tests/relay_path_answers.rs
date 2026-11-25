@@ -12,12 +12,12 @@
 )]
 mod chain;
 
+use chain::{BACK, LATER, NOW, ON, aspect, flood, node, parse, take, transport_id};
 use kouneli_core::Inboxes;
 use kouneli_node::{Engine, PATH_ANSWER_INTERVAL};
 use kouneli_route::Millis;
 use kouneli_types::{Destination, Priority, SendError};
 use kouneli_wire::{CONTEXT_PATH_RESPONSE, PacketType, PathRequest};
-use chain::{BACK, LATER, NOW, ON, aspect, flood, node, parse, take, transport_id};
 
 /// A line of A, a relay (a transport node unless `transport` is false) and
 /// B, where only the relay heard B's announce.

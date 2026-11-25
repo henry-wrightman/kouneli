@@ -7,11 +7,11 @@
 
 use std::collections::BTreeSet;
 
+use bytes::Bytes;
 use kouneli_node::{ANNOUNCE_INTERVAL, Engine};
 use kouneli_route::Millis;
 use kouneli_types::{Destination, InterfaceId, Priority};
 use kouneli_wire::{Announce, PacketType};
-use bytes::Bytes;
 
 #[expect(
     dead_code,

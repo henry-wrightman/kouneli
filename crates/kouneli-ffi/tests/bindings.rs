@@ -12,7 +12,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use kouneli_ffi::{
-    KouneliBluetoothLink, KouneliDelivery, KouneliError, KouneliNode, KouneliOptions, KouneliPriority, KouneliSendError,
+    KouneliBluetoothLink, KouneliDelivery, KouneliError, KouneliNode, KouneliOptions,
+    KouneliPriority, KouneliSendError,
 };
 use support::{DEFAULTS, Dir, block_on, send_when_reachable, start};
 
@@ -157,7 +158,10 @@ fn defining_groups_checks_their_members_and_the_bounds() {
         network.define_group(vec![vec![i; 16]]).unwrap();
     }
     let full = network.define_group(vec![vec![0xF0; 16]]).err();
-    assert!(matches!(full, Some(KouneliError::TooManyGroups { max: 16 })));
+    assert!(matches!(
+        full,
+        Some(KouneliError::TooManyGroups { max: 16 })
+    ));
     let short_id = network.send_group(vec![0; 3], KouneliPriority::Sync, b"x".to_vec());
     assert_eq!(
         block_on(short_id).err(),
@@ -230,7 +234,10 @@ fn a_closed_bluetooth_link_refuses_chunks() {
     assert!(matches!(link.push(vec![0x7E]), Err(KouneliError::Closed)));
     assert_eq!(block_on(link.pull()), None);
     node.shutdown();
-    assert!(matches!(node.open_bluetooth(), Err(KouneliError::Io { .. })));
+    assert!(matches!(
+        node.open_bluetooth(),
+        Err(KouneliError::Io { .. })
+    ));
 }
 
 #[test]
@@ -315,5 +322,10 @@ fn kouneli_mode_is_off_by_default_and_can_be_turned_on_through_the_bindings() {
         kouneli_mode: true,
         ..DEFAULTS
     };
-    assert!(KouneliNode::start(dir_b.path(), on).unwrap().status().kouneli_mode);
+    assert!(
+        KouneliNode::start(dir_b.path(), on)
+            .unwrap()
+            .status()
+            .kouneli_mode
+    );
 }

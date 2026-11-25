@@ -26,11 +26,11 @@ use crate::config::{ConfigError, MAX_LINK_CAPACITY};
 use crate::duty::{DutyCycleLimit, DutyCycleLimiter};
 use crate::link::SendError;
 use crate::rng::{Ppm, SimRng};
+use core::fmt;
+use core::time::Duration;
 use kouneli_iface::radio::{LoraParams, MAX_LORA_PAYLOAD};
 use kouneli_iface::rnode::{DEVICE_DELAY_ALLOWANCE, packet_airtime};
 use kouneli_types::limits::MTU;
-use core::fmt;
-use core::time::Duration;
 use std::collections::{BTreeMap, VecDeque};
 
 /// Most radios on one [`Air`].

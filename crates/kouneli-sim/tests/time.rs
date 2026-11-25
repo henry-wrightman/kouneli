@@ -4,11 +4,11 @@
 // Marks the helpers below as test code, so Clippy lets them unwrap.
 #![cfg(test)]
 
+use core::time::Duration;
 use kouneli_sim::{
     Channel, ChannelConfig, ClockError, Link, LinkConfig, Ppm, Radio, RadioConfig, SendError,
     SimInstant, SimRng,
 };
-use core::time::Duration;
 
 fn at_ms(ms: u64) -> SimInstant {
     SimInstant::from_start(Duration::from_millis(ms))

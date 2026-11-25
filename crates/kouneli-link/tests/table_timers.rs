@@ -7,12 +7,12 @@
 
 mod common;
 
+use common::{dest, exchange, only, open, peers};
 use kouneli_link::{
     CONTEXT_KEEPALIVE, CONTEXT_LINK_CLOSE, CloseReason, HANDSHAKE_TIMEOUT_US, KEEPALIVE_US,
     LinkError, LinkEvent, STALE_US,
 };
 use kouneli_wire::Packet;
-use common::{dest, exchange, only, open, peers};
 
 #[test]
 fn an_unanswered_handshake_times_out_at_both_ends() {

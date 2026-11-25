@@ -163,7 +163,9 @@ impl Engine {
             let aired = wait.deadline.is_some();
             for member in wait.proofs.missed() {
                 if aired {
-                    self.kouneli_mode.exchange.missed(&wait.group, &member, now.0);
+                    self.kouneli_mode
+                        .exchange
+                        .missed(&wait.group, &member, now.0);
                 }
                 if let Some((resolver, identity)) = wait.resolvers.remove(&member) {
                     let copy = (&member, &identity, wait.class);

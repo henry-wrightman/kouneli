@@ -11,6 +11,7 @@ mod common;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use common::{LINK, NOW, aspect, engine, engine_with};
 use kouneli_core::Backend;
 use kouneli_mode::{
     Capabilities, FIRST_SPREAD_MS, KEY_MESSAGE, MESSAGE_VERSION, RESEND_JITTER_MS, RESEND_MS,
@@ -20,7 +21,6 @@ use kouneli_route::{AdmissionConfig, Millis, Rate, RouterConfig};
 use kouneli_types::limits::MTU;
 use kouneli_types::{Destination, GroupId, Priority};
 use kouneli_wire::Packet;
-use common::{LINK, NOW, aspect, engine, engine_with};
 
 const GROUP: GroupId = GroupId::from_bytes([7; 16]);
 

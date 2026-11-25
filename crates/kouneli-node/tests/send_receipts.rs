@@ -9,11 +9,11 @@
 
 mod common;
 
+use common::{LINK, NOW, aspect, engine, pump};
 use kouneli_core::Inbound;
 use kouneli_node::{Engine, PROOF_WAIT, QUEUE_WAIT_MAX};
 use kouneli_route::Millis;
 use kouneli_types::{Delivery, Destination, Priority, SendReceipt};
-use common::{LINK, NOW, aspect, engine, pump};
 
 /// `a` and `b`, with `b`'s destination announced to `a` and a stream
 /// subscribed to it: a node proves only what it hands to a stream (D47).

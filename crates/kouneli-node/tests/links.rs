@@ -7,13 +7,13 @@
 
 mod common;
 
+use bytes::Bytes;
+use common::{LINK, NOW, aspect, engine, keys, pump};
 use kouneli_link::LinkTable;
 use kouneli_node::INBOUND_PACKETS_PER_SECOND;
 use kouneli_route::Millis;
 use kouneli_types::{Destination, Priority, SendError};
 use kouneli_wire::{DestinationType, Flags, Packet, PacketType, Propagation};
-use bytes::Bytes;
-use common::{LINK, NOW, aspect, engine, keys, pump};
 
 /// Every frame `from` has waiting at `now`, delivered to `to`.
 fn pump_at(from: &mut kouneli_node::Engine, to: &mut kouneli_node::Engine, now: Millis) -> usize {

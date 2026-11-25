@@ -10,10 +10,10 @@ use std::future::Future;
 use std::net::SocketAddr;
 use std::time::Duration;
 
+use bytes::Bytes;
 use kouneli_core::{Aspect, InboundConfig, Network, Priority, SendError};
 use kouneli_iface::{Interface, TcpConfig, connect_tcp, listen_tcp, open_udp};
 use kouneli_runner::{Node, NodeOptions};
-use bytes::Bytes;
 use support::TestNode;
 use tokio::time::{sleep, timeout};
 

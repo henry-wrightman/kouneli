@@ -12,6 +12,7 @@
 )]
 mod chain;
 
+use chain::{BACK, LATER, NOW, ON, aspect, flood, node, parse, take, transport_id};
 use kouneli_core::Inboxes;
 use kouneli_node::{
     Engine, PATH_REQUEST_INTERVAL, PATH_REQUESTS_PASSED_ON_IN_ALL_PER_MINUTE,
@@ -21,7 +22,6 @@ use kouneli_route::Millis;
 use kouneli_types::limits::{MAX_HOPS, MTU};
 use kouneli_types::{Destination, InterfaceId, Priority, SendError};
 use kouneli_wire::{CONTEXT_PATH_RESPONSE, Packet, PacketType, PathRequest};
-use chain::{BACK, LATER, NOW, ON, aspect, flood, node, parse, take, transport_id};
 
 /// A third interface on the first relay.
 const OTHER: InterfaceId = InterfaceId::new(3);

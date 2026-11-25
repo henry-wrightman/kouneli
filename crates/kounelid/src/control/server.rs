@@ -250,7 +250,8 @@ fn status(context: &Context) -> String {
             engine.deliveries_proven(),
         )
     });
-    let (offered, kouneli_node) = watch.inspect(|engine| (engine.kouneli_mode(), engine.kouneli_node()));
+    let (offered, kouneli_node) =
+        watch.inspect(|engine| (engine.kouneli_mode(), engine.kouneli_node()));
     let mut lines = vec![
         format!("identity {:?}", context.network.local_identity()),
         format!("interfaces {}", watch.interfaces()),

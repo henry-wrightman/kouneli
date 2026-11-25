@@ -10,14 +10,14 @@ mod common;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use kouneli_core::{Kouneli, Backend, InboundConfig, Inboxes, Network, group_id};
+use bytes::Bytes;
+use common::block_on;
+use kouneli_core::{Backend, InboundConfig, Inboxes, Kouneli, Network, group_id};
 use kouneli_types::limits::{GROUP_MEMBERS_MAX, GROUPS_MAX};
 use kouneli_types::{
     Aspect, Delivery, Destination, GroupDelivery, GroupError, GroupId, GroupReceipt, IdentityHash,
     LinkQuality, Priority, ReceiptResolver, SendError, SendReceipt,
 };
-use bytes::Bytes;
-use common::block_on;
 
 /// How the fake backend answers a send to one destination.
 #[derive(Clone)]

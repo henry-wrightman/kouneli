@@ -95,7 +95,8 @@ fn compat_1_kouneli_takes_a_stamped_announce() {
 fn compat_1_with_stamps_enforced_the_reference_ignores_amis_announces() {
     let (kounelid, reference) = costly(&["--stamping", "--enforce-stamps"]);
     let heard = wait_within(&reference.events, Duration::from_secs(10), |line| {
-        line.contains("\"event\": \"announce\"") && field(line, "destination") == kounelid.destination
+        line.contains("\"event\": \"announce\"")
+            && field(line, "destination") == kounelid.destination
     });
     assert!(
         heard.is_none(),

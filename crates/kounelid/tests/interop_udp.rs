@@ -41,7 +41,10 @@ fn pair() -> (Amid, Reference) {
 /// and waits until it has.
 fn reference_finds(reference: &mut Reference, kounelid: &Amid) {
     let until = Instant::now().checked_add(Duration::from_secs(15)).unwrap();
-    let ask = format!(r#"{{"cmd": "request_path", "to": "{}"}}"#, kounelid.destination);
+    let ask = format!(
+        r#"{{"cmd": "request_path", "to": "{}"}}"#,
+        kounelid.destination
+    );
     let check = format!(r#"{{"cmd": "has_path", "to": "{}"}}"#, kounelid.destination);
     let mut asked = Instant::now();
     reference.command(&ask);
@@ -93,7 +96,12 @@ fn compat_1_over_udp_links_open_and_carry_messages_both_ways() {
     reference.command(r#"{"cmd": "announce"}"#);
     assert!(kounelid.send_when_known(&reference.destination, "opens"));
     assert!(reference.wait("link_established").is_some());
-    assert!(kounelid.send(&reference.destination, "on it").status.success());
+    assert!(
+        kounelid
+            .send(&reference.destination, "on it")
+            .status
+            .success()
+    );
     let got = reference
         .wait("channel_message")
         .expect("nothing on Kouneli's link");
@@ -127,7 +135,10 @@ fn compat_1_over_udp_delivery_proofs_cross_both_ways() {
     reference_finds(&mut reference, &kounelid);
     reference.send_to(&kounelid, b"\x04prove me");
     assert!(wait_for(&messages, |_| true).is_some());
-    assert!(reference.wait("delivered").is_some(), "no proof from Kouneli");
+    assert!(
+        reference.wait("delivered").is_some(),
+        "no proof from Kouneli"
+    );
 }
 
 #[test]

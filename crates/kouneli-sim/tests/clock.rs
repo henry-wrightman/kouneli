@@ -3,8 +3,8 @@
 // Marks the helpers below as test code, so Clippy lets them unwrap.
 #![cfg(test)]
 
-use kouneli_sim::{ClockError, SimClock, SimInstant};
 use core::time::Duration;
+use kouneli_sim::{ClockError, SimClock, SimInstant};
 
 #[test]
 fn starts_at_zero() {

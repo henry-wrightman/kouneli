@@ -8,12 +8,12 @@
 
 mod common;
 
+use common::{LINK, NOW, aspect, engine, engine_with, keys, pump};
 use kouneli_core::Inbound;
 use kouneli_node::Engine;
 use kouneli_route::{AdmissionConfig, Millis, Rate, RouterConfig};
 use kouneli_types::{Delivery, Destination, InterfaceId, Priority};
 use kouneli_wire::{DestinationType, Packet, PacketType};
-use common::{LINK, NOW, aspect, engine, engine_with, keys, pump};
 
 const FORGED: usize = 50;
 /// An interface the links in these tests don't use.

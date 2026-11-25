@@ -6,10 +6,10 @@
 
 mod common;
 
+use common::hex_array;
 use kouneli_crypto::{
     CryptoError, Ed25519Public, Ed25519Secret, Signature, X25519Public, X25519Secret,
 };
-use common::hex_array;
 
 const ALICE: &str = "77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a";
 const ALICE_PUBLIC: &str = "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a";

@@ -8,12 +8,14 @@
 
 mod common;
 
+use common::{LINK, NOW, aspect, engine, keys, pump};
 use kouneli_link::seal_single;
 use kouneli_node::INBOUND_PACKETS_PER_SECOND;
 use kouneli_route::Millis;
 use kouneli_types::{Aspect, InterfaceId, Priority, SendError};
-use kouneli_wire::{Announce, DestinationType, Flags, Packet, PacketType, Propagation, packet_hash};
-use common::{LINK, NOW, aspect, engine, keys, pump};
+use kouneli_wire::{
+    Announce, DestinationType, Flags, Packet, PacketType, Propagation, packet_hash,
+};
 
 fn data(destination: kouneli_types::Destination, payload: &[u8]) -> Vec<u8> {
     Packet {

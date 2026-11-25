@@ -5,9 +5,9 @@
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
 
+use bytes::Bytes;
 use kouneli_core::{Aspect, InboundConfig, Network, Priority, SendError};
 use kouneli_sim::{LinkConfig, SimNet};
-use bytes::Bytes;
 
 fn aspect() -> Aspect {
     Aspect::new("sim.zone").unwrap()

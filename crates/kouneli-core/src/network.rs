@@ -3,11 +3,11 @@
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use bytes::Bytes;
 use kouneli_types::{
     Aspect, Destination, GroupError, GroupId, GroupReceipt, IdentityHash, LinkQuality, Priority,
     SendError, SendOptions, SendReceipt,
 };
-use bytes::Bytes;
 
 use crate::groups::{Groups, rotated};
 use crate::{Backend, Inbound, Inboxes};

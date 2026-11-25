@@ -3,7 +3,6 @@
 //! priority, with no I/O. The caller hands it packets with the interface and time they
 //! arrived, and takes frames to send.
 
-mod kouneli_mode;
 mod announce;
 mod error;
 mod forward;
@@ -12,6 +11,7 @@ mod group_member;
 mod group_sender;
 mod group_wait;
 mod held;
+mod kouneli_mode;
 mod path;
 mod plain;
 mod proofs;

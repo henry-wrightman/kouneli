@@ -7,10 +7,10 @@
 
 mod common;
 
+use common::{chunk, feed, frames, start};
 use kouneli_transfer::{
     CHUNK_LEN, Delivered, Frame, MIN_RATE_BYTES_PER_S, Reassembly, STALL_US, TransferError,
 };
-use common::{chunk, feed, frames, start};
 
 fn refuse(id: u32) -> Option<Vec<u8>> {
     Some(Frame::Refuse { id }.encode().unwrap())

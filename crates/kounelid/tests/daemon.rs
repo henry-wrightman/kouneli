@@ -9,11 +9,11 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use bytes::Bytes;
 use kouneli_core::{Aspect, Network, Priority, SendError};
 use kouneli_runner::keys::KeysError;
 use kounelid::cli::{Command, parse};
 use kounelid::daemon::{RunError, start};
-use bytes::Bytes;
 use tokio::time::{sleep, timeout};
 
 /// A fresh, private data directory, removed when dropped.
@@ -21,7 +21,8 @@ struct Data(PathBuf);
 
 impl Data {
     fn new(name: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("kounelid-daemon-{}-{name}", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("kounelid-daemon-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&path);
         fs::create_dir(&path).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
@@ -176,7 +177,10 @@ fn an_rnode_that_isnt_plugged_in_doesnt_stop_the_daemon() {
 /// Starts the daemon with RNode settings `edit` changes, built by hand
 /// because the flags would refuse them while parsing, and returns why it
 /// refused. Nothing is set up first: not even the keys file.
-fn refused_rnode(name: &str, edit: impl FnOnce(&mut kouneli_iface::rnode::RnodeConfig)) -> RunError {
+fn refused_rnode(
+    name: &str,
+    edit: impl FnOnce(&mut kouneli_iface::rnode::RnodeConfig),
+) -> RunError {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

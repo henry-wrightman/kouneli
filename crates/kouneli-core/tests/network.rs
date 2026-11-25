@@ -9,13 +9,13 @@ mod common;
 
 use std::sync::Mutex;
 
-use kouneli_core::{Kouneli, Backend, InboundConfig, Inboxes, Network};
+use bytes::Bytes;
+use common::block_on;
+use kouneli_core::{Backend, InboundConfig, Inboxes, Kouneli, Network};
 use kouneli_types::{
     Aspect, Delivery, Destination, GroupId, IdentityHash, LinkQuality, Priority, SendError,
     SendReceipt,
 };
-use bytes::Bytes;
-use common::block_on;
 
 /// A backend that delivers every send back to its own node.
 struct Loopback {

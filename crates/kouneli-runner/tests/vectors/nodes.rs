@@ -5,13 +5,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
+use bytes::Bytes;
 use kouneli_core::{
     Aspect, Destination, GroupError, GroupId, Inbound, InboundConfig, Network, Priority, SendError,
     SendOptions,
 };
 use kouneli_iface::TcpConfig;
 use kouneli_runner::NodeOptions;
-use bytes::Bytes;
 use tokio::runtime::Runtime;
 
 use super::{Case, Harness};

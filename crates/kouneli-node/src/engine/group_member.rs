@@ -66,7 +66,11 @@ impl Engine {
         }
         let budget = &mut self.budget;
         let admit = || budget.allow(interface, Flow::Anonymous, now);
-        let Some((_, contents)) = self.kouneli_mode.exchange.open(&group, packet.payload, admit) else {
+        let Some((_, contents)) = self
+            .kouneli_mode
+            .exchange
+            .open(&group, packet.payload, admit)
+        else {
             return;
         };
         self.seen.insert(hash);
@@ -82,7 +86,11 @@ impl Engine {
 
     /// This node's destinations in `group`, by their place in it.
     fn own_members(&self, group: &GroupId) -> Vec<Destination> {
-        let members = self.kouneli_mode.exchange.members(group).unwrap_or_default();
+        let members = self
+            .kouneli_mode
+            .exchange
+            .members(group)
+            .unwrap_or_default();
         members
             .iter()
             .filter(|d| self.destinations.contains_key(d))
@@ -164,7 +172,11 @@ impl Engine {
             // A single packet's proof wait starts as it leaves (D61), or at
             // its air report where the driver reports one (D97), and a
             // group packet's deadline.
-            let reports = self.kouneli_mode.airs.contains_key(&frame.0).then_some(frame.0);
+            let reports = self
+                .kouneli_mode
+                .airs
+                .contains_key(&frame.0)
+                .then_some(frame.0);
             self.receipts.left(&frame.1, reports, now);
             self.group_frame_left(frame.0, &frame.1, now);
             return Some(frame);

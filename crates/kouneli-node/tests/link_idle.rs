@@ -7,13 +7,13 @@
 
 mod common;
 
+use common::{LINK, NOW, aspect, engine, pump};
 use kouneli_link::{CONTEXT_CHANNEL, CONTEXT_LINK_CLOSE, CONTEXT_LINK_PROOF};
 use kouneli_node::{Engine, LINK_IDLE_US};
 use kouneli_route::Millis;
 use kouneli_types::limits::MTU;
 use kouneli_types::{Destination, Priority};
 use kouneli_wire::{Packet, PacketType};
-use common::{LINK, NOW, aspect, engine, pump};
 
 /// `us` microseconds after `base`.
 fn at(base: Millis, us: u64) -> Millis {

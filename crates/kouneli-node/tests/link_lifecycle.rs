@@ -7,13 +7,13 @@
 
 mod common;
 
+use common::{LINK, NOW, aspect, engine, keys, pump};
 use kouneli_link::HANDSHAKE_TIMEOUT_US;
 use kouneli_node::{Engine, LINK_IDLE_US};
 use kouneli_route::Millis;
 use kouneli_types::limits::OUTBOUND_QUEUE_PER_CLASS;
 use kouneli_types::{Delivery, Destination, IdentityHash, InterfaceId, Priority};
 use kouneli_wire::{DestinationType, Packet, PacketType};
-use common::{LINK, NOW, aspect, engine, keys, pump};
 
 fn kinds(engine: &mut Engine, now: Millis) -> Vec<(InterfaceId, PacketType, DestinationType)> {
     std::iter::from_fn(|| engine.next_frame(now))

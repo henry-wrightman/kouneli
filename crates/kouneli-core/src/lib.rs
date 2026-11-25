@@ -11,12 +11,12 @@ mod groups;
 mod inbound;
 mod network;
 
-pub use kouneli_types::{
-    Aspect, Delivery, Destination, GroupDelivery, GroupError, GroupId, GroupReceipt, IdentityHash,
-    LinkQuality, Priority, ReceiptResolver, SendError, SendOptions, SendReceipt,
-};
 pub use backend::Backend;
 pub use config::InboundConfig;
 pub use groups::group_id;
 pub use inbound::{Inbound, InboundMessage, Inboxes};
+pub use kouneli_types::{
+    Aspect, Delivery, Destination, GroupDelivery, GroupError, GroupId, GroupReceipt, IdentityHash,
+    LinkQuality, Priority, ReceiptResolver, SendError, SendOptions, SendReceipt,
+};
 pub use network::{Kouneli, Network};

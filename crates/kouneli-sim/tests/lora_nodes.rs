@@ -7,6 +7,7 @@
 
 use std::time::Duration;
 
+use bytes::Bytes;
 use kouneli_core::{Aspect, Delivery, Inbound, InboundConfig, Network, Priority, SendReceipt};
 use kouneli_iface::rnode::packet_airtime;
 use kouneli_node::GROUP_PROOF_LEN;
@@ -14,7 +15,6 @@ use kouneli_sim::{
     Access, AirConfig, AirId, AirRadioConfig, Bandwidth, CodingRate, ConnectError, DutyCycleLimit,
     LoraParams, Ppm, SimNet, SimNode, SpreadingFactor,
 };
-use bytes::Bytes;
 
 fn lora() -> LoraParams {
     let sf = SpreadingFactor::new(7).unwrap();
@@ -212,7 +212,9 @@ fn a_radio_on_a_channel_gives_its_node_the_channels_timing() {
     net.join_air(&b, air, limited).unwrap();
     let timing = |node: &SimNode| {
         let engine = node.network().backend().engine();
-        engine.air_timing(kouneli_types::InterfaceId::new(1)).unwrap()
+        engine
+            .air_timing(kouneli_types::InterfaceId::new(1))
+            .unwrap()
     };
     let expected = packet_airtime(&lora(), GROUP_PROOF_LEN).unwrap();
     let a = timing(&a);

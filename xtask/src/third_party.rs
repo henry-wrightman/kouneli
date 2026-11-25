@@ -147,7 +147,10 @@ mod tests {
 
     #[test]
     fn limited_crates_keep_to_their_features() {
-        assert_eq!(problem("kouneli-core", &dep("tokio", &["sync"], false)), None);
+        assert_eq!(
+            problem("kouneli-core", &dep("tokio", &["sync"], false)),
+            None
+        );
         let found = problem("kouneli-core", &dep("tokio", &["sync", "rt"], false));
         assert!(found.is_some_and(|p| p.contains("found rt")));
         let found = problem("kouneli-core", &dep("tokio", &["sync"], true));

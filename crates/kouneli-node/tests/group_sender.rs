@@ -10,11 +10,11 @@
 mod common;
 mod group_bus;
 
+use common::LINK;
+use group_bus::{Bus, GROUP, READY, hear, is_group_packet, receipts, take};
 use kouneli_node::Capabilities;
 use kouneli_route::Millis;
 use kouneli_types::{Delivery, Destination, Priority, SendReceipt};
-use common::LINK;
-use group_bus::{Bus, GROUP, READY, hear, is_group_packet, receipts, take};
 
 #[test]
 fn one_packet_reaches_both_members_whose_proofs_settle_their_receipts() {

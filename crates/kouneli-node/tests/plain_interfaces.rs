@@ -11,12 +11,12 @@
 mod chain;
 mod common;
 
+use common::{LINK, NOW, aspect, engine, pump};
 use kouneli_core::Inbound;
 use kouneli_node::Engine;
 use kouneli_route::Millis;
 use kouneli_types::{Destination, InterfaceId, Priority, SendError};
 use kouneli_wire::{NameHash, Packet, PacketType, RANDOM_HASH_LEN, sign_announce};
-use common::{LINK, NOW, aspect, engine, pump};
 
 /// A and B, with B's destination announced to A and subscribed.
 fn pair() -> (Engine, Engine, Destination, Inbound) {

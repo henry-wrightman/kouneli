@@ -7,10 +7,10 @@
 
 mod common;
 
+use common::{dest, exchange, only, open, peers};
 use kouneli_link::{CONTEXT_LINK_CLOSE, CloseReason, LinkError, LinkEvent, LinkId, LinkTable};
 use kouneli_types::limits::LINK_TABLE_MAX;
 use kouneli_wire::{IdentityKeys, Packet};
-use common::{dest, exchange, only, open, peers};
 
 /// Opens a link that `attacker` starts and completes to `table`.
 fn completed(attacker: &mut LinkTable, table: &mut LinkTable, keys: &IdentityKeys) {

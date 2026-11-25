@@ -5,12 +5,12 @@
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
 
+use bytes::Bytes;
 use kouneli_link::LinkId;
 use kouneli_node::LINK_IDLE_US;
 use kouneli_route::Millis;
 use kouneli_types::{Destination, Priority};
 use kouneli_wire::{DestinationType, Packet, PacketType, Propagation};
-use bytes::Bytes;
 
 mod chain;
 
@@ -197,7 +197,11 @@ fn a_link_is_left_when_its_next_relay_changes_and_restarts_once_idle() {
     announce.transport_id = Some([9; 16]);
     announce.flags.propagation = Propagation::Transport;
     let later = Millis(LATER.0.checked_mul(2).unwrap());
-    line[0].receive(ON, &announce.encode(kouneli_types::limits::MTU).unwrap(), later);
+    line[0].receive(
+        ON,
+        &announce.encode(kouneli_types::limits::MTU).unwrap(),
+        later,
+    );
     line[0].send(&to, Priority::Payment, b"y", later).unwrap();
     // The message goes the new way as a single packet, and the link is
     // left (D86).

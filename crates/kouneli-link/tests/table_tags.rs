@@ -13,10 +13,10 @@
 )]
 mod common;
 
+use common::{Peers, dest, only, open, peers};
 use kouneli_link::{KEEPALIVE_US, LinkPacket, LinkTable};
 use kouneli_types::limits::LINK_TABLE_MAX;
 use kouneli_wire::IdentityKeys;
-use common::{Peers, dest, only, open, peers};
 
 /// Reads a message's first byte as its tag, as a node reads its class. A
 /// lower tag is a higher class.

@@ -189,7 +189,8 @@ impl NodeThread {
     /// Whether the node offers Kouneli mode ([`NodeOptions::kouneli_mode`]).
     #[must_use]
     pub fn offers_kouneli_mode(&self) -> bool {
-        self.node.inspect(|engine| !engine.kouneli_mode().is_empty())
+        self.node
+            .inspect(|engine| !engine.kouneli_mode().is_empty())
     }
 
     /// Whether the node relays and forwards for others.

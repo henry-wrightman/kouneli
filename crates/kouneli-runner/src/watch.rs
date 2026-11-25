@@ -6,7 +6,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use kouneli_core::{Kouneli, Aspect, Backend as _, Destination};
+use kouneli_core::{Aspect, Backend as _, Destination, Kouneli};
 use kouneli_node::Engine;
 
 use crate::node::Shared;

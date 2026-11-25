@@ -300,7 +300,10 @@ mod tests {
             };
             assert_eq!((config.skip_links, config.kouneli_mode), flags, "{line}");
         }
-        for line in ["run --data d --no-links yes", "run --data d --kouneli-mode yes"] {
+        for line in [
+            "run --data d --no-links yes",
+            "run --data d --kouneli-mode yes",
+        ] {
             assert_eq!(parse(args(line)), Err(ArgsError::Unknown("yes".into())));
         }
     }

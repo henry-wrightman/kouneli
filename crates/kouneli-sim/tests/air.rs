@@ -6,10 +6,10 @@
 // Marks the helpers below as test code, so Clippy lets them unwrap and index.
 #![cfg(test)]
 
+use core::time::Duration;
 use kouneli_sim::{
     Access, AirError, AirRadioConfig, DutyCycleLimit, MAX_RADIOS, Ppm, SendError, SimInstant,
 };
-use core::time::Duration;
 
 mod air_common;
 

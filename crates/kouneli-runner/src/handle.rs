@@ -5,11 +5,11 @@
 use std::future::Future;
 use std::sync::Arc;
 
+use bytes::Bytes;
 use kouneli_core::{
-    Kouneli, Aspect, Destination, GroupError, GroupId, GroupReceipt, IdentityHash, Inbound,
+    Aspect, Destination, GroupError, GroupId, GroupReceipt, IdentityHash, Inbound, Kouneli,
     LinkQuality, Network, Priority, SendError, SendOptions, SendReceipt,
 };
-use bytes::Bytes;
 
 use crate::Backend;
 

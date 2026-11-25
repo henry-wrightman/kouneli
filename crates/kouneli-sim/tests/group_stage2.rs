@@ -12,11 +12,11 @@
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
 
+use core::time::Duration;
 use kouneli_sim::{
     Access, Air, AirConfig, AirRadioConfig, Bandwidth, CodingRate, LoraParams, Ppm, RadioId,
     SimInstant, SimRng, SpreadingFactor,
 };
-use core::time::Duration;
 
 const COPY: usize = 483;
 const GROUP: usize = 467;

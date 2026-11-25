@@ -22,8 +22,8 @@ use crate::clock::{ClockError, SimInstant};
 use crate::config::{ConfigError, MAX_LINK_CAPACITY};
 use crate::duty::{DutyCycleLimit, DutyCycleLimiter};
 use crate::link::SendError;
-use kouneli_iface::radio::{LoraParams, MAX_LORA_PAYLOAD};
 use core::time::Duration;
+use kouneli_iface::radio::{LoraParams, MAX_LORA_PAYLOAD};
 use std::collections::VecDeque;
 
 /// Settings for a [`Radio`].

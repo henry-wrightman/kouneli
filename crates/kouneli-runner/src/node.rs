@@ -9,9 +9,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::Poll;
 
 use kouneli_core::Backend as _;
-use kouneli_core::{Kouneli, Aspect, Destination, InboundConfig, Inboxes};
+use kouneli_core::{Aspect, Destination, InboundConfig, Inboxes, Kouneli};
 use kouneli_iface::{Interface, InterfaceId};
-use kouneli_node::{Capabilities, Engine, IdentityKeys, Millis, NodeBackend, NodeError, RouterConfig};
+use kouneli_node::{
+    Capabilities, Engine, IdentityKeys, Millis, NodeBackend, NodeError, RouterConfig,
+};
 use tokio::sync::{Notify, mpsc};
 
 use crate::emission::EmissionStore;

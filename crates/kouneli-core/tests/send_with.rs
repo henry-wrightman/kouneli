@@ -11,12 +11,12 @@ mod common;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use kouneli_core::{Kouneli, Backend, InboundConfig, Inboxes, Network};
+use bytes::Bytes;
+use common::block_on;
+use kouneli_core::{Backend, InboundConfig, Inboxes, Kouneli, Network};
 use kouneli_types::{
     Aspect, Destination, IdentityHash, LinkQuality, Priority, SendError, SendOptions, SendReceipt,
 };
-use bytes::Bytes;
-use common::block_on;
 
 /// What the backend was asked to do: a plain send, or a hold of so long.
 #[derive(Debug, PartialEq, Eq)]

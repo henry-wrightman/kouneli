@@ -5,11 +5,11 @@
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
 
+use bytes::Bytes;
 use kouneli_route::Millis;
 use kouneli_types::limits::MAX_HOPS;
 use kouneli_types::{Priority, SendError};
 use kouneli_wire::{DestinationType, PacketType, Propagation};
-use bytes::Bytes;
 
 mod chain;
 
@@ -201,7 +201,11 @@ fn a_packet_for_the_relays_own_destination_is_delivered_not_forwarded() {
     let mut packet = parse(&sent[0]);
     packet.transport_id = Some(transport_id(2));
     packet.flags.propagation = Propagation::Transport;
-    r.receive(BACK, &packet.encode(kouneli_types::limits::MTU).unwrap(), NOW);
+    r.receive(
+        BACK,
+        &packet.encode(kouneli_types::limits::MTU).unwrap(),
+        NOW,
+    );
     assert_eq!(
         stream.try_recv().unwrap().payload,
         Bytes::from_static(b"hi")

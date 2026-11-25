@@ -8,12 +8,12 @@
 
 use std::time::Duration;
 
+use bytes::Bytes;
 use kouneli_core::{Aspect, Delivery, Destination, Inbound, InboundConfig, Network, Priority};
 use kouneli_sim::{
     Access, AirConfig, AirId, AirRadioConfig, Bandwidth, CodingRate, LinkConfig, LoraParams, Ppm,
     SimNet, SimNode, SpreadingFactor,
 };
-use bytes::Bytes;
 
 const SIZES: [usize; 3] = [4, 8, 21];
 
@@ -144,7 +144,10 @@ fn group_1_committees_of_4_8_and_21_get_a_copy_each_over_wifi() {
 
 /// Sends again to each member `receipt` hasn't proven, then to each of those
 /// still not proven, for three rounds in all. Returns those never proven.
-fn resend_until_proven(c: &mut Committee, receipt: &kouneli_core::GroupReceipt) -> Vec<Destination> {
+fn resend_until_proven(
+    c: &mut Committee,
+    receipt: &kouneli_core::GroupReceipt,
+) -> Vec<Destination> {
     let mut waiting: Vec<_> = receipt
         .members()
         .iter()

@@ -4,12 +4,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
+use bytes::Bytes;
 use kouneli_core::{
     Aspect, Destination, GroupError, GroupId, Inbound, InboundConfig, Network, Priority, SendError,
     SendOptions,
 };
 use kouneli_sim::{LinkConfig, SimNet, SimNode};
-use bytes::Bytes;
 
 use super::{Case, Harness};
 

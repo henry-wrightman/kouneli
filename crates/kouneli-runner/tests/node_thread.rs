@@ -18,13 +18,13 @@ use std::task::{Context, Poll, Wake, Waker};
 use std::thread::{self, Thread};
 use std::time::{Duration, Instant};
 
+use bytes::Bytes;
 use kouneli_core::{Aspect, Delivery, Destination, InboundConfig, Network, Priority, SendError};
 use kouneli_iface::BluetoothLink;
 use kouneli_iface::TcpConfig;
 use kouneli_node::IdentityKeys;
 use kouneli_runner::emission::EmissionStore;
 use kouneli_runner::{NodeOptions, NodeThread};
-use bytes::Bytes;
 
 /// Wakes the thread polling a future.
 struct Unpark(Thread);

@@ -31,12 +31,12 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
+use bytes::Bytes;
 use kouneli_core::{Aspect, Destination, InboundConfig, Network, Priority, SendError};
 use kouneli_iface::{FrameDecoder, TcpConfig, encode_frame};
 use kouneli_node::{IdentityKeys, Millis};
 use kouneli_runner::emission::EmissionStore;
 use kouneli_runner::{Node, NodeOptions};
-use bytes::Bytes;
 use rig::{Amid, Dir, Reference, WAIT, field, free_port, wait_within};
 use tokio::time::sleep;
 

@@ -7,7 +7,9 @@
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
 
-use kouneli_mode::{Acceptance, GroupKey, HELD_MAX, KeyMessage, MemberKeys, ROTATION_SECS, Refusal};
+use kouneli_mode::{
+    Acceptance, GroupKey, HELD_MAX, KeyMessage, MemberKeys, ROTATION_SECS, Refusal,
+};
 use kouneli_types::{Aspect, Destination, GroupId, IdentityHash};
 use kouneli_wire::{IdentityKeys, NameHash, destination_hash};
 

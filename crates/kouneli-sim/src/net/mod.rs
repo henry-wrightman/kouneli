@@ -7,7 +7,7 @@ use core::time::Duration;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use kouneli_core::{Kouneli, Aspect, Backend as _, Destination, InboundConfig, Inboxes};
+use kouneli_core::{Aspect, Backend as _, Destination, InboundConfig, Inboxes, Kouneli};
 use kouneli_node::{
     Engine, IdentityKeys, Millis, NodeBackend, NodeError, RouterConfig, SECRET_KEY_LEN,
 };

@@ -168,7 +168,12 @@ async fn wait(
 }
 
 /// Feeds what the wait turned up to the engine.
-fn apply(network: &Kouneli<Backend>, shared: &Shared, interfaces: &mut Vec<Interface>, events: Events) {
+fn apply(
+    network: &Kouneli<Backend>,
+    shared: &Shared,
+    interfaces: &mut Vec<Interface>,
+    events: Events,
+) {
     let now = clock::now();
     let mut engine = network.backend().engine();
     // A packet's proofs may be among what arrived: its report goes first.

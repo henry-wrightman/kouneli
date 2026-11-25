@@ -185,7 +185,9 @@ fn coding_rate(value: &str) -> Option<CodingRate> {
 mod tests {
     use std::path::PathBuf;
 
-    use kouneli_iface::radio::{Bandwidth, Channel, CodingRate, Region, RegionError, SpreadingFactor};
+    use kouneli_iface::radio::{
+        Bandwidth, Channel, CodingRate, Region, RegionError, SpreadingFactor,
+    };
     use kouneli_iface::rnode::{ConfigError, RnodeConfig};
 
     use super::{

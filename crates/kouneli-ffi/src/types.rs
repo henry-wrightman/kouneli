@@ -288,7 +288,10 @@ mod tests {
 
     #[test]
     fn every_delivery_crosses_unchanged() {
-        assert_eq!(KouneliDelivery::from(Delivery::Pending), KouneliDelivery::Pending);
+        assert_eq!(
+            KouneliDelivery::from(Delivery::Pending),
+            KouneliDelivery::Pending
+        );
         assert_eq!(
             KouneliDelivery::from(Delivery::Delivered),
             KouneliDelivery::Delivered

@@ -94,7 +94,12 @@ impl Engine {
     /// signature check spends the interface's proofs budget and the node's
     /// (ADR 0013). A message of an unknown version or type, or any while
     /// the node doesn't offer *groups*, is dropped and counted.
-    pub(super) fn take_kouneli_message(&mut self, message: &[u8], interface: InterfaceId, now: Millis) {
+    pub(super) fn take_kouneli_message(
+        &mut self,
+        message: &[u8],
+        interface: InterfaceId,
+        now: Millis,
+    ) {
         let Some((_, node)) = self.kouneli_mode.node.filter(|_| self.offers_groups()) else {
             self.drop_kouneli_message();
             return;

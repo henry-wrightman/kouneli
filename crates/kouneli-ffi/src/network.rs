@@ -6,13 +6,14 @@ use std::sync::Arc;
 
 use std::time::Duration;
 
+use bytes::Bytes;
 use kouneli_core::{Inbound, Network, SendOptions, SendReceipt};
 use kouneli_runner::NetworkHandle;
-use bytes::Bytes;
 
 use crate::group::KouneliGroupReceipt;
 use crate::types::{
-    self, KouneliDelivery, KouneliError, KouneliLinkQuality, KouneliMessage, KouneliPriority, KouneliSendError,
+    self, KouneliDelivery, KouneliError, KouneliLinkQuality, KouneliMessage, KouneliPriority,
+    KouneliSendError,
 };
 
 /// A running node's section 12 API.
@@ -104,7 +105,8 @@ impl KouneliNetwork {
     ///
     /// [`KouneliError::InvalidInput`] if `group` isn't 16 bytes.
     pub fn forget_group(&self, group: Vec<u8>) -> Result<(), KouneliError> {
-        let group = types::group(&group).ok_or_else(|| KouneliError::invalid("a group is 16 bytes"))?;
+        let group =
+            types::group(&group).ok_or_else(|| KouneliError::invalid("a group is 16 bytes"))?;
         self.0.forget_group(&group);
         Ok(())
     }

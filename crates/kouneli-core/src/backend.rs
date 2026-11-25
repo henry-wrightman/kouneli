@@ -1,11 +1,11 @@
 //! The internal backend trait (spec §4, decision register D29). No backend
 //! type appears in the public API: [`crate::Kouneli`] wraps one.
 
+use bytes::Bytes;
 use kouneli_types::{
     Aspect, Destination, GroupId, IdentityHash, LinkQuality, Priority, SendError, SendOptions,
     SendReceipt,
 };
-use bytes::Bytes;
 
 /// What a node needs from the protocol underneath. A backend hands what it
 /// receives to the node's [`crate::Inboxes`].

@@ -65,7 +65,14 @@ fn control(serial: &str) -> u16 {
     adb(serial, &["shell", "am", "force-stop", "kouneli.rig"]);
     adb(
         serial,
-        &["shell", "am", "start", "-W", "-n", "kouneli.rig/.RigActivity"],
+        &[
+            "shell",
+            "am",
+            "start",
+            "-W",
+            "-n",
+            "kouneli.rig/.RigActivity",
+        ],
     );
     let port = forward(serial, CONTROL_PORT);
     ports.push((serial.to_owned(), port));

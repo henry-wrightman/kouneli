@@ -4,13 +4,13 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use bytes::Bytes;
 use kouneli_core::Backend;
 use kouneli_route::Millis;
 use kouneli_types::{
     Aspect, Destination, GroupId, IdentityHash, LinkQuality, Priority, SendError, SendOptions,
     SendReceipt,
 };
-use bytes::Bytes;
 
 use crate::Engine;
 

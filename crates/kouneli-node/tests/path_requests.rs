@@ -7,6 +7,7 @@
 
 mod common;
 
+use common::{LINK, NOW, aspect, engine, keys, pump};
 use kouneli_core::{InboundConfig, Inboxes};
 use kouneli_node::{ANNOUNCE_INTERVAL, Engine, PATH_ANSWER_INTERVAL, PATH_REQUEST_INTERVAL};
 use kouneli_route::{Millis, RouterConfig};
@@ -15,7 +16,6 @@ use kouneli_types::{Destination, InterfaceId, Priority, SendError};
 use kouneli_wire::{
     Announce, CONTEXT_PATH_RESPONSE, Packet, PacketType, PathRequest, path_request_destination,
 };
-use common::{LINK, NOW, aspect, engine, keys, pump};
 
 const OTHER: InterfaceId = InterfaceId::new(2);
 

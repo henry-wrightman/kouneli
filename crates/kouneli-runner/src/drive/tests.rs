@@ -3,8 +3,10 @@
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use kouneli_core::{Kouneli, Aspect, InboundConfig, Inboxes};
-use kouneli_iface::{Interface, InterfaceId, QUEUE_LEN, TcpConfig, connect_tcp, listen_tcp, open_udp};
+use kouneli_core::{Aspect, InboundConfig, Inboxes, Kouneli};
+use kouneli_iface::{
+    Interface, InterfaceId, QUEUE_LEN, TcpConfig, connect_tcp, listen_tcp, open_udp,
+};
 use kouneli_node::{ANNOUNCE_INTERVAL, Engine, IdentityKeys, Millis, NodeBackend, RouterConfig};
 use tokio::time::Instant;
 

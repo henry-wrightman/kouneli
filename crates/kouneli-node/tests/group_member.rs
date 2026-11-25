@@ -12,6 +12,7 @@ mod common;
 
 use core::time::Duration;
 
+use common::{LINK, NOW, aspect, engine, keys, pump};
 use kouneli_core::{Inbound, Inboxes};
 use kouneli_crypto::Signature;
 use kouneli_mode::{GroupContents, GroupKey, KeyMessage, expected_map, member_index, rank};
@@ -23,7 +24,6 @@ use kouneli_wire::{
     DestinationType, Flags, NameHash, Packet, PacketType, Propagation, destination_hash,
     packet_hash,
 };
-use common::{LINK, NOW, aspect, engine, keys, pump};
 
 const GROUP: GroupId = GroupId::from_bytes([7; 16]);
 /// A member ahead of everyone, so the node under test is never rank 0.

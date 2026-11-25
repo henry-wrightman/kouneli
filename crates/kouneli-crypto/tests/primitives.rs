@@ -6,11 +6,11 @@
 
 mod common;
 
+use common::{hex, hex_array};
 use kouneli_crypto::{
     CryptoError, constant_time_eq, fill_random, hkdf_sha256, hmac_sha256, sha256, sha256_parts,
     truncated_hash, verify_hmac_sha256,
 };
-use common::{hex, hex_array};
 
 #[test]
 fn sha256_matches_fips_180_2() {

@@ -10,10 +10,10 @@ mod support;
 use std::future::Future;
 use std::time::Duration;
 
+use bytes::Bytes;
 use kouneli_core::{Aspect, Delivery, InboundConfig, Network, Priority, SendError, SendReceipt};
 use kouneli_iface::{TcpConfig, connect_tcp, listen_tcp};
 use kouneli_runner::NodeOptions;
-use bytes::Bytes;
 use support::TestNode;
 use tokio::time::{sleep, timeout};
 
@@ -27,7 +27,14 @@ fn run<F: Future>(future: F) -> F::Output {
 
 /// `a` and `b` joined over TCP, with `b`'s destination registered and
 /// subscribed. A first send to it goes as a single packet.
-async fn pair(b_proves: bool) -> (TestNode, TestNode, kouneli_core::Destination, kouneli_core::Inbound) {
+async fn pair(
+    b_proves: bool,
+) -> (
+    TestNode,
+    TestNode,
+    kouneli_core::Destination,
+    kouneli_core::Inbound,
+) {
     let a = support::start_with(InboundConfig::default(), NodeOptions::default());
     let b_options = NodeOptions::default().prove_deliveries(b_proves);
     let b = support::start_with(InboundConfig::default(), b_options);

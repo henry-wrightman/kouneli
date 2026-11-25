@@ -15,13 +15,13 @@
 
 use std::time::Duration;
 
+use bytes::Bytes;
 use kouneli_core::{Aspect, GroupReceipt, Inbound, InboundConfig, Network, Priority};
 use kouneli_node::PROOF_WAIT;
 use kouneli_sim::{
     Access, AirConfig, AirRadioConfig, Bandwidth, CodingRate, LoraParams, Ppm, SimNet, SimNode,
     SpreadingFactor,
 };
-use bytes::Bytes;
 
 fn aspect() -> Aspect {
     Aspect::new("sim.committee").unwrap()

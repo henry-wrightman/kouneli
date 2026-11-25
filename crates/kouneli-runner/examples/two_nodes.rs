@@ -19,13 +19,13 @@ use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use bytes::Bytes;
 use kouneli_core::{
     Aspect, Delivery, Destination, InboundConfig, Network, Priority, SendOptions, SendReceipt,
 };
 use kouneli_iface::TcpConfig;
 use kouneli_runner::emission::EmissionStore;
 use kouneli_runner::{Node, NodeOptions, keys};
-use bytes::Bytes;
 use tokio::time::timeout;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -128,7 +128,8 @@ struct DataDir(PathBuf);
 
 impl DataDir {
     fn new(name: &str) -> Result<Self> {
-        let path = std::env::temp_dir().join(format!("kouneli-example-{}-{name}", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("kouneli-example-{}-{name}", std::process::id()));
         DirBuilder::new().mode(0o700).create(&path)?;
         Ok(Self(path))
     }

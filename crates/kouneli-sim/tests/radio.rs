@@ -4,11 +4,11 @@
 // Marks the helpers below as test code, so Clippy lets them unwrap.
 #![cfg(test)]
 
+use core::time::Duration;
 use kouneli_sim::{
     Bandwidth, Channel, ChannelConfig, CodingRate, DutyCycleError, DutyCycleLimit, LoraParams, Ppm,
     Radio, RadioConfig, SendError, SendOutcome, SimInstant, SimRng, SpreadingFactor,
 };
-use core::time::Duration;
 
 type Interval = (SimInstant, SimInstant);
 

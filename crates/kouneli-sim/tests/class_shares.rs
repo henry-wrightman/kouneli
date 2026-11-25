@@ -8,9 +8,9 @@
 
 use core::time::Duration;
 
+use bytes::Bytes;
 use kouneli_core::{Aspect, Destination, Inbound, InboundConfig, Network, Priority, SendError};
 use kouneli_sim::{LinkConfig, SimNet, SimNode};
-use bytes::Bytes;
 
 /// The weighted classes, highest first, and their weights (D70).
 const WEIGHTED: [(Priority, usize); 4] = [

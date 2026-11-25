@@ -7,7 +7,9 @@ use kouneli_link::LinkId;
 use kouneli_route::{Millis, ReverseTable};
 use kouneli_types::limits::{MAX_HOPS, MTU};
 use kouneli_types::{Destination, InterfaceId, Priority};
-use kouneli_wire::{DestinationType, Flags, Packet, PacketType, Propagation, TransportId, packet_hash};
+use kouneli_wire::{
+    DestinationType, Flags, Packet, PacketType, Propagation, TransportId, packet_hash,
+};
 
 use crate::budget::Flow;
 use crate::relay_links::RelayLinks;

@@ -166,7 +166,11 @@ fn compat_1_each_side_takes_the_others_link_acknowledgements() {
     const LINK_DATA: u8 = 0x0c;
     const LINK_PROOF: u8 = 0x0f;
     const CHANNEL: u8 = 0x0e;
-    assert_eq!(on_link(&seen, false, LINK_DATA, CHANNEL), 1, "Kouneli resent");
+    assert_eq!(
+        on_link(&seen, false, LINK_DATA, CHANNEL),
+        1,
+        "Kouneli resent"
+    );
     assert_eq!(
         on_link(&seen, true, LINK_DATA, CHANNEL),
         1,
@@ -185,7 +189,12 @@ fn links_both_ways(kounelid: &Amid, reference: &mut Reference) {
     reference.command(r#"{"cmd": "announce"}"#);
     assert!(kounelid.send_when_known(&reference.destination, "opens a link"));
     assert!(reference.wait("link_established").is_some());
-    assert!(kounelid.send(&reference.destination, "on it").status.success());
+    assert!(
+        kounelid
+            .send(&reference.destination, "on it")
+            .status
+            .success()
+    );
     assert!(reference.wait("channel_message").is_some());
     reference.link_to(kounelid);
     assert!(reference.wait("link_established").is_some());

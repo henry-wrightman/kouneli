@@ -9,10 +9,10 @@ mod support;
 
 use std::time::Duration;
 
+use bytes::Bytes;
 use kouneli_core::{Aspect, Destination, InboundConfig, Network, Priority, SendError};
 use kouneli_iface::{Interface, TcpConfig, connect_tcp, listen_tcp};
 use kouneli_runner::{Node, NodeOptions};
-use bytes::Bytes;
 use support::TestNode;
 use tokio::time::{sleep, timeout};
 
