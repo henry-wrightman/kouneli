@@ -1757,6 +1757,49 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **Not observed:** a real TNC, a software TNC such as Direwolf, the AX.25 KISS interface, or what the reference does with frames from the TNC on other ports.
 - **Revisit when:** the pin moves, or a real or software TNC is at hand for the KISS interface (item 12).
 
+### D102. The KISS session (ADR 0015 decision 3)
+
+- **Why:** item 12's KISS interface, first its part with no I/O. D101 settles what to do where ADR 0015 left the reference's behaviour to observation.
+- **Choice:**
+  - **`ami-iface::kiss::KissConfig`:**
+    - the region and the channel in hertz;
+    - the bit rate on air;
+    - the transmit power the operator declares, checked against the region, since Ami can't set or read a TNC's;
+    - the TNC settings: TX delay, persistence, slot time and TX tail;
+    - READY flow control, on or off;
+    - the TNC's largest frame.
+  - **What it refuses:**
+    - the amateur region, until a TNC can identify (spec §7);
+    - a TNC whose frames can't hold a 500-byte packet;
+    - a delay over 2,550 ms, the most its 10 ms units can hold.
+
+    `KissConfig::gate` refuses the same.
+  - **Airtime:** the packet plus 4 bytes of HDLC flags and checksum, with 20% more for bit stuffing, at the bit rate. It is keyed for TX delay and tail as the TNC is sent them, rounded up to 10 ms. The gate (D99) charges it against the region's limit (RADIO-1).
+  - **`KissSession` at start:**
+    - it writes nothing until 2 s after the port opens, as the reference waits (D101);
+    - then it writes TX delay, persistence, slot time and TX tail, in ADR 0015's order rather than the reference's (the TNC takes either), and full duplex off;
+    - with flow control it adds the reference's `0F 01`, so a TNC that doesn't know `0x0F` never sees it without flow control.
+  - **Sending:**
+    - `KissSession::frame` makes each packet one data frame on port 0, or names why it never can (empty, or over the MTU);
+    - the driver writes it once the gate has admitted it, then calls `sent`;
+    - with flow control, nothing more goes until a `0x0F` frame with at least one byte comes back, on any port, as the reference takes it, or until 5 s pass, as the reference waits. A timeout is counted;
+    - READY carries no sequence, so a late one releases the next frame early, as with the reference. Flow control protects the TNC's buffer; the gate alone keeps the airtime limit.
+  - **Receiving,** from the start, since the TNC is in KISS mode before its settings arrive:
+    - data on port 0 at least a packet header long goes up, unchecked;
+    - these are dropped and counted:
+      - data on other ports;
+      - other commands, and READY frames;
+      - short data frames of UTF-8 with no control characters, padded with zeros or not: other stations' identification, not malformed;
+    - other short frames, and frames the decoder drops, are counted as malformed.
+
+    A callsign of 19 bytes or more would go up as a packet and fail to parse there.
+- **A fuzz target** feeds the session reads, sends and time, interleaved.
+- **What it doesn't do:**
+  - the driver thread, the serial or TCP transport, and `amid`'s flags (the next PRs);
+  - bound the TNC's own channel access. Its persistence and slot time can hold a frame on a busy channel, and the driver PR chooses the allowance the gate charges for it (`HostLink::device_delay`);
+  - identification (ADR 0015's step 4).
+- **Revisit when:** a real or software TNC shows a different start-up time or READY behaviour.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
