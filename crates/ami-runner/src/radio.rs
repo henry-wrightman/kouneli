@@ -1,15 +1,16 @@
-//! Opening RNodes (decision register D67): a task on the caller's runtime
-//! that opens the port on the blocking pool, hands the node the interface,
-//! and opens it again whenever it closes, such as after the device was
-//! unplugged, waiting as dialling does. Every opening shares the RNode's
-//! airtime history, so reopening never starts a fresh budget.
+//! Opening radios, RNodes and KISS TNCs (decision register D67, D104): a
+//! task on the caller's runtime that opens the port on the blocking pool,
+//! hands the node the interface, and opens it again whenever it closes, such
+//! as after the device was unplugged, waiting as dialling does. Every
+//! opening shares the radio's airtime history, so reopening never starts a
+//! fresh budget.
 
 use std::io::{self, Read, Write};
 use std::sync::Arc;
 
-use ami_iface::InterfaceId;
 use ami_iface::radio::{AirtimeLimit, LoraParams};
 use ami_iface::rnode::{LISTEN_BACKOFF_MAX, Rnode, packet_airtime, start_delay};
+use ami_iface::{Interface, InterfaceId};
 use ami_node::{AirTiming, Engine, GROUP_PROOF_LEN};
 
 use std::time::Instant as StdInstant;
@@ -33,8 +34,19 @@ impl Node {
         P: Read + Write + Send + 'static,
         F: Fn() -> io::Result<P> + Send + Sync + 'static,
     {
+        self.open_radio(move |id, port| rnode.start(id, port), open);
+    }
+
+    /// Opens a radio on the port `open` gives, as [`Node::open_rnode`]
+    /// does, starting each opening's interface with `start`.
+    pub(crate) fn open_radio<P, S, F>(&self, start: S, open: F)
+    where
+        P: Read + Write + Send + 'static,
+        S: Fn(InterfaceId, P) -> io::Result<Interface> + Send + Sync + 'static,
+        F: Fn() -> io::Result<P> + Send + Sync + 'static,
+    {
         let (shared, adding) = self.parts();
-        tokio::spawn(reopen(rnode, Arc::new(open), Tasks { shared, adding }));
+        tokio::spawn(reopen(start, Arc::new(open), Tasks { shared, adding }));
     }
 
     /// Opens `rnode` on the serial port at `path`, as
@@ -45,9 +57,10 @@ impl Node {
     }
 }
 
-async fn reopen<P, F>(rnode: Rnode, open: Arc<F>, tasks: Tasks)
+async fn reopen<P, S, F>(start: S, open: Arc<F>, tasks: Tasks)
 where
     P: Read + Write + Send + 'static,
+    S: Fn(InterfaceId, P) -> io::Result<Interface> + Send + Sync + 'static,
     F: Fn() -> io::Result<P> + Send + Sync + 'static,
 {
     let mut wait = REDIAL_MIN;
@@ -60,7 +73,7 @@ where
         {
             None => return,
             Some(Ok(Ok(port))) => {
-                if let Ok(interface) = rnode.start(id, port) {
+                if let Ok(interface) = start(id, port) {
                     let since = Instant::now();
                     if !tasks.add(interface) || !held(&tasks, id).await {
                         return;

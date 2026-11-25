@@ -68,6 +68,29 @@ A value of 0, or above its maximum, is refused rather than lowered, so a mistake
 - **Unplugged.** If the port can't be opened, or the device is unplugged, `amid` keeps trying, from a second apart up to a minute, and runs meanwhile. It says so once at start if the port doesn't exist; after that, a port that won't open is silent, so check the path if the interface doesn't appear.
 - **The radio stays off for now.** `amid` finds and configures the device but never turns its radio on, until a real RNode has confirmed what the device does (ADR 0005). Nothing is transmitted.
 
+## A KISS TNC
+
+`--kiss PORT` opens a packet radio through a KISS TNC on a serial port, at the baud rate `--kiss-baud` gives (ADR 0015, D104). `--kiss-tcp IP:PORT` reaches a software TNC's KISS port on this host instead, such as `127.0.0.1:8001`. It takes an IP address, not a name, and one that isn't loopback is refused, since across a network nothing bounds when a frame reaches the radio (D103). The TNC must already be in KISS mode.
+
+These must be given with either, since they decide what is legal to transmit:
+
+| Flag | Value |
+| --- | --- |
+| `--kiss-baud` | The serial port's baud rate: 1200, 2400, 4800, 9600, 19200, 38400, 57600 or 115200 (serial only) |
+| `--kiss-region` | `eu868` or `us915` |
+| `--kiss-frequency` | The channel's centre frequency in hertz |
+| `--kiss-width` | The channel's width in hertz, such as `12500` or `25000` |
+| `--kiss-bit-rate` | The radio's bit rate on air, such as `1200` or `9600` |
+| `--kiss-tx-power` | The power set on the radio, in whole dBm. Ami can't set or read it, so this is a declaration, checked against the region |
+| `--kiss-max-frame` | The longest packet the TNC takes in one frame. Ami doesn't split packets, so it must be at least 500 |
+
+The TNC's own settings default to common packet radio values: `--kiss-tx-delay` 300 ms, `--kiss-persistence` 63, `--kiss-slot-time` 100 ms and `--kiss-tx-tail` 30 ms. `--kiss-flow-control` turns on READY flow control, which few TNCs besides the reference's know (D101).
+
+- **The region's rules are checked before anything starts,** as for an RNode. `amateur` is refused until a TNC can identify its station (spec §7). So is a channel no row of spec §7 covers: many narrowband radios fit none yet.
+- **Airtime,** once transmission is on, is charged for each frame at the bit rate, with room for the TNC's framing, TX delay and tail, and its channel access (D102, D103). Already now, a persistence and slot time that could hold a frame over 10 s on a clear channel are refused.
+- **Nothing is transmitted or received for now.** `amid` opens the TNC and sets it up, but until the regulations are settled (Phase 3 item 8, D104) every packet to send is refused and every packet received is dropped, as the RNode's radio stays off. So no path is learned over a TNC the node can't send on. `amid status` doesn't show these counts yet.
+- **Unplugged or disconnected,** the TNC is opened again, from a second apart up to a minute, as an RNode is, and `amid` says once at start if a serial port doesn't exist yet. An RNode and a KISS TNC can't be given the same port.
+
 ## Relaying for others
 
 `--transport` makes the node a relay (D39, D40). Without one, nodes reach only their neighbours.

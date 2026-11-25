@@ -2,13 +2,11 @@
 //! transmit gate and a blocking port on their own thread, behind the same
 //! `Interface` as TCP and UDP. A fake TNC on a loopback TCP port, as a
 //! software TNC would be, reads what the driver writes and answers as the
-//! reference's TNC was observed to (D101). Nothing transmits.
+//! reference's TNC was observed to (D101). Nothing transmits: the TNC is
+//! fake. The tests that send turn on the switch only the crate can (D104).
 
-// Marks this file as test code, so Clippy lets it unwrap and index.
-#![cfg(test)]
-
-use std::io::{ErrorKind, Read, Write};
-use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::io::{Read, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::Instant;
@@ -16,12 +14,9 @@ use std::time::Instant;
 use core::num::NonZeroU32;
 use core::time::Duration;
 
-use ami_iface::kiss::{
-    CHANNEL_ACCESS_BASE, Kiss, KissConfig, KissConfigError, KissLink, TncSettings, channel_access,
-    connect_tnc,
-};
-use ami_iface::radio::{ChannelSpan, Region};
-use ami_iface::{FrameDecoder, Framing, Interface, InterfaceId, InterfaceKind};
+use crate::kiss::{Kiss, KissConfig, KissLink, TncSettings, channel_access, connect_tnc};
+use crate::radio::{ChannelSpan, Region};
+use crate::{FrameDecoder, Framing, Interface, InterfaceId, InterfaceKind};
 use ami_types::limits::MTU;
 
 const ID: InterfaceId = InterfaceId::new(9);
@@ -135,7 +130,7 @@ fn tnc_pair() -> (TcpStream, Tnc) {
 /// A KISS interface for `config` connected over TCP to a fake TNC.
 fn connected(config: KissConfig) -> (Interface, Tnc) {
     let (port, tnc) = tnc_pair();
-    let kiss = Kiss::new(config, KissLink::Tcp).unwrap();
+    let kiss = Kiss::new(config, KissLink::Tcp).unwrap().transmitting();
     (kiss.start(ID, port).unwrap(), tnc)
 }
 
@@ -277,7 +272,7 @@ fn radio_1_every_start_of_one_tnc_shares_its_airtime_history_body() {
     // charged about 0.83 s.
     let mut tight = config(false);
     tight.channel.frequency_hz = 868_300_000;
-    let kiss = Kiss::new(tight, KissLink::Tcp).unwrap();
+    let kiss = Kiss::new(tight, KissLink::Tcp).unwrap().transmitting();
     let (port, tnc) = tnc_pair();
     let first = kiss.start(ID, port).unwrap();
     tnc.until(|frame| frame[0] == 0x05);
@@ -314,48 +309,6 @@ fn the_interface_closes_when_the_tnc_hangs_up_and_the_thread_when_it_is_dropped_
     assert_eq!(closed, Err(RecvTimeoutError::Disconnected));
 }
 
-#[test]
-fn radio_1_the_channel_access_allowance_covers_the_tncs_persistence() {
-    // It sends at once with chance 101 in 256, else waits a slot: 9 waits
-    // to have sent with 99% chance, a slot more for TNCs that wait before
-    // every draw, after 50 ms for the TNC itself.
-    assert_eq!(channel_access(&tnc(100, ms(40))), Some(ms(450)));
-    assert_eq!(channel_access(&tnc(255, ms(40))), Some(ms(90)));
-    assert_eq!(
-        channel_access(&tnc(0, Duration::ZERO)),
-        Some(CHANNEL_ACCESS_BASE)
-    );
-    // Slots count as the TNC is sent them, rounded up to 10 ms.
-    assert_eq!(channel_access(&tnc(100, ms(35))), Some(ms(450)));
-    // 1 in 256 a slot would need over 47 s: refused, not capped.
-    assert_eq!(channel_access(&tnc(0, ms(40))), None);
-    let mut slow = config(false);
-    slow.tnc = tnc(0, ms(40));
-    assert_eq!(
-        Kiss::new(slow, KissLink::Tcp).err(),
-        Some(KissConfigError::ChannelAccess)
-    );
-}
-
-#[test]
-fn a_configuration_the_region_refuses_or_a_remote_tnc_starts_nothing() {
-    let mut amateur = config(false);
-    amateur.region = Region::Amateur;
-    let serial = KissLink::Serial {
-        baud: NonZeroU32::new(9_600).unwrap(),
-    };
-    assert_eq!(
-        Kiss::new(amateur, serial).err(),
-        Some(KissConfigError::Amateur)
-    );
-    assert!(Kiss::new(config(false), serial).is_ok());
-    let remote: SocketAddr = "192.0.2.1:8001".parse().unwrap();
-    assert_eq!(
-        connect_tnc(remote).unwrap_err().kind(),
-        ErrorKind::InvalidInput
-    );
-}
-
 #[cfg(all(feature = "serial", unix))]
 #[test]
 fn a_kiss_tnc_on_a_serial_port_at_9600_baud_is_set_up() {
@@ -364,7 +317,7 @@ fn a_kiss_tnc_on_a_serial_port_at_9600_baud_is_set_up() {
 
 #[cfg(all(feature = "serial", unix))]
 fn a_kiss_tnc_on_a_serial_port_at_9600_baud_is_set_up_body() {
-    use ami_iface::serial::open_port_at;
+    use crate::serial::open_port_at;
     use nix::pty::openpty;
     use nix::unistd::ttyname;
 
@@ -383,4 +336,34 @@ fn a_kiss_tnc_on_a_serial_port_at_9600_baud_is_set_up_body() {
     }
     assert_eq!(frames[0], [0x01, 0x1E]);
     assert_eq!(frames[4], [0x05, 0x00]);
+}
+
+#[test]
+fn until_transmission_is_turned_on_the_tnc_is_held_both_ways() {
+    within(until_transmission_is_turned_on_the_tnc_is_held_both_ways_body);
+}
+
+fn until_transmission_is_turned_on_the_tnc_is_held_both_ways_body() {
+    // As `amid` and the runner open it: the TNC is set up, but nothing goes
+    // to it or comes from it until item 8 settles the regulations (D104).
+    let (port, mut tnc) = tnc_pair();
+    let kiss = Kiss::new(config(false), KissLink::Tcp).unwrap();
+    let mut interface = kiss.start(ID, port).unwrap();
+    tnc.until(|frame| frame[0] == 0x05);
+    interface.send(packet(0x41, 40)).unwrap();
+    soon(Duration::from_secs(3), || {
+        interface.stats().refused_radio == 1
+    });
+    assert!(
+        tnc.frames.recv_timeout(ms(1_500)).is_err(),
+        "nothing written"
+    );
+    // Refused before the gate charges anything.
+    assert_eq!(kiss.gate.lock().unwrap().free_at(), Duration::ZERO);
+    // A packet from the TNC is dropped and counted, not handed up.
+    tnc.send(&packet(0x42, 40));
+    soon(Duration::from_secs(5), || {
+        interface.stats().dropped_incoming == 1
+    });
+    assert!(interface.try_recv().is_none());
 }

@@ -8,12 +8,14 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use ami_core::Network;
+use ami_iface::kiss::{Kiss, KissConfig};
 use ami_iface::radio::Region;
 use ami_iface::rnode::{ConfigError, Rnode};
 use ami_iface::{TcpConfig, open_udp};
 use ami_node::NodeError;
 use ami_runner::emission::{EmissionError, EmissionStore};
 use ami_runner::keys::{KeysError, load_or_create};
+use ami_runner::{KissOpenError, KissPort};
 use ami_runner::{Node, NodeOptions};
 
 use crate::cli::RunConfig;
@@ -37,9 +39,11 @@ pub enum RunError {
     Control(io::Error),
     /// The RNode's settings were refused (spec §7).
     Radio(ConfigError),
-    /// The RNode's region is amateur, refused until a radio can identify its
+    /// A radio's region is amateur, refused until a radio can identify its
     /// station with a callsign (spec §7, ADR 0015).
     Amateur,
+    /// The KISS TNC's settings or port were refused (spec §7, D104).
+    Kiss(KissOpenError),
 }
 
 impl fmt::Display for RunError {
@@ -52,9 +56,10 @@ impl fmt::Display for RunError {
             Self::Stopped(addr) => write!(f, "{addr}: the node stopped"),
             Self::Control(error) => write!(f, "control socket: {error}"),
             Self::Radio(error) => write!(f, "RNode: {error}"),
+            Self::Kiss(error) => write!(f, "KISS: {error}"),
             Self::Amateur => f.write_str(
-                "RNode: amateur use needs a radio that identifies with the operator's \
-                 callsign, which none does yet",
+                "the amateur region is refused: amateur use needs a radio that identifies \
+                 with the operator's callsign, which none does yet",
             ),
         }
     }
@@ -78,20 +83,7 @@ pub async fn run(config: RunConfig) -> Result<Infallible, RunError> {
 ///
 /// As [`run`].
 pub async fn start(config: &RunConfig) -> Result<Node, RunError> {
-    // Checked before anything opens, so refused settings start nothing.
-    if config
-        .rnode
-        .as_ref()
-        .is_some_and(|(_, settings)| settings.region == Region::Amateur)
-    {
-        return Err(RunError::Amateur);
-    }
-    let rnode = config
-        .rnode
-        .as_ref()
-        .map(|(port, settings)| Rnode::new(*settings).map(|rnode| (port.clone(), rnode)))
-        .transpose()
-        .map_err(RunError::Radio)?;
+    let rnode = check_radios(config)?;
     let keys = load_or_create(&config.data).map_err(RunError::Keys)?;
     let options = NodeOptions::default()
         .transport(config.transport)
@@ -120,6 +112,33 @@ pub async fn start(config: &RunConfig) -> Result<Node, RunError> {
     }
     open_interfaces(&node, config, rnode).await?;
     Ok(node)
+}
+
+/// Checks the radios' settings before anything opens, so refused settings
+/// start nothing, and returns the RNode to open, if any.
+fn check_radios(config: &RunConfig) -> Result<Option<(PathBuf, Rnode)>, RunError> {
+    let amateur = config
+        .rnode
+        .as_ref()
+        .is_some_and(|(_, settings)| settings.region == Region::Amateur)
+        || config
+            .kiss
+            .as_deref()
+            .is_some_and(|(_, settings)| settings.region == Region::Amateur);
+    if amateur {
+        return Err(RunError::Amateur);
+    }
+    if let Some((port, settings)) = config.kiss.as_deref() {
+        port.check().map_err(RunError::Kiss)?;
+        Kiss::new(*settings, port.link())
+            .map_err(|error| RunError::Kiss(KissOpenError::Refused(error)))?;
+    }
+    config
+        .rnode
+        .as_ref()
+        .map(|(port, settings)| Rnode::new(*settings).map(|rnode| (port.clone(), rnode)))
+        .transpose()
+        .map_err(RunError::Radio)
 }
 
 /// Opens every interface `config` names on `node`, and `rnode` if any.
@@ -153,7 +172,38 @@ async fn open_interfaces(
         // ADR 0005: the radio stays off until hardware confirms the device.
         node.open_rnode_at(rnode, port);
     }
+    if let Some((port, settings)) = config.kiss.as_deref() {
+        log_kiss(port, settings);
+        node.open_kiss(*settings, port.clone())
+            .map_err(RunError::Kiss)?;
+    }
     Ok(())
+}
+
+/// The KISS TNC's settings as the region took them (D104).
+fn log_kiss(port: &KissPort, config: &KissConfig) {
+    let at = match port {
+        KissPort::Serial { path, baud } => format!("{} at {baud} baud", path.display()),
+        KissPort::Tcp(addr) => format!("{addr}"),
+    };
+    log(&format!(
+        "KISS TNC on {at}: {:?} at {} Hz, {} Hz wide, {} bit/s, {} dBm declared, flow control {}; \
+         nothing transmitted until the regulations are settled",
+        config.region,
+        config.channel.frequency_hz,
+        config.channel.width_hz,
+        config.bits_per_second,
+        config.tx_power_dbm,
+        if config.flow_control { "on" } else { "off" },
+    ));
+    if let KissPort::Serial { path, .. } = port
+        && !path.exists()
+    {
+        log(&format!(
+            "{} doesn't exist yet; trying again until it does",
+            path.display()
+        ));
+    }
 }
 
 /// Adds `interface`, letting the driver make room when too many are

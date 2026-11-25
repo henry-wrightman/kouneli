@@ -4,7 +4,7 @@ What changed in the public API (spec §12), in the vectors (`spec/vectors/`), an
 
 ## Since `4d84530`
 
-A single packet's proof wait on LoRa (D97), `amid` refusing amateur use (ADR 0015), `ami-iface`'s radio parts made radio-neutral (D99), and a KISS TNC's session and driver (D102, D103). The commit to move to is named once this change merges. Nothing breaks the build, and §12 and the vectors are unchanged.
+A single packet's proof wait on LoRa (D97), `amid` refusing amateur use (ADR 0015), `ami-iface`'s radio parts made radio-neutral (D99), and a KISS TNC's session, driver and opening, with nothing transmitted yet (D102 to D104). The commit to move to is named once this change merges. Nothing breaks the build, and §12 and the vectors are unchanged.
 
 - **On a LoRa radio with air timing (D90), a single packet's proof wait counts from when the radio reports it ended on the air,** and from each later frame of the node's own there while the wait runs: a member can't send its proof while the sender is still transmitting. Elsewhere it still counts from when the packet leaves the queue (D61).
 - **The bound:** a queue wait (60 s) and the proof wait after the packet was handed to the radio, 70 s by default. A packet the radio never reports sent, such as one its airtime limit refused, stays `Pending` until then, unless the interface closes first, when its wait counts from the handover again.
@@ -22,8 +22,12 @@ A single packet's proof wait on LoRa (D97), `amid` refusing amateur use (ADR 001
 - **The KISS driver (D103):**
   - `kiss::Kiss` and `KissLink`;
   - `kiss::channel_access`, `CHANNEL_ACCESS_BASE` and `CHANNEL_ACCESS_MAX`, and `KissConfigError::ChannelAccess`;
-  - `kiss::connect_tnc`, for a software TNC on this host, and `TCP_LINK_BAUD`. The runner and `amid` don't open one yet.
+  - `kiss::connect_tnc`, for a software TNC on this host, and `TCP_LINK_BAUD`;
   - `InterfaceKind::Kiss`. `InterfaceKind` is `#[non_exhaustive]`, so this breaks no build.
+- **Opening a KISS TNC (D104):**
+  - `ami_runner::KissPort`, `KissPort::check`, `KissOpenError` and `Node::open_kiss`;
+  - `amid run --kiss` or `--kiss-tcp` with its flags (`running-amid.md`).
+  - **Nothing is transmitted yet,** and nothing received is used. Until item 8 settles the regulations, a KISS interface is held both ways: every packet to send is counted as refused by the radio, every packet received is counted as dropped, and the TNC is only set up.
 
 ## From `fe86421` to `4d84530`
 

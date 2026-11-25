@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use ami_iface::kiss::KissConfigError;
 use ami_iface::rnode::ConfigError;
 
 use crate::cli::REPEAT_MAX;
@@ -35,6 +36,14 @@ pub enum ArgsError {
     /// `--region amateur`, refused until a radio can identify its station
     /// with a callsign (spec §7, ADR 0015).
     Amateur,
+    /// A setting a KISS TNC needs, not given.
+    KissNeeds(&'static str),
+    /// A KISS setting given without `--kiss` or `--kiss-tcp`.
+    NoKiss(&'static str),
+    /// KISS settings the region refuses (spec §7, D104).
+    KissRefused(KissConfigError),
+    /// Two flags that can't be given together.
+    Conflict(&'static str, &'static str),
 }
 
 impl fmt::Display for ArgsError {
@@ -51,8 +60,12 @@ impl fmt::Display for ArgsError {
             Self::RnodeNeeds(flag) => write!(f, "--rnode needs {flag}"),
             Self::NoRnode(flag) => write!(f, "{flag} needs --rnode"),
             Self::Refused(error) => write!(f, "the radio settings: {error}"),
+            Self::KissNeeds(flag) => write!(f, "--kiss or --kiss-tcp needs {flag}"),
+            Self::NoKiss(flag) => write!(f, "{flag} needs --kiss or --kiss-tcp"),
+            Self::KissRefused(error) => write!(f, "the KISS settings: {error}"),
+            Self::Conflict(a, b) => write!(f, "{a} and {b} can't both be given"),
             Self::Amateur => f.write_str(
-                "--region amateur is refused: amateur use needs a radio that identifies \
+                "the amateur region is refused: amateur use needs a radio that identifies \
                  with the operator's callsign, which none does yet",
             ),
         }

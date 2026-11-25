@@ -12,6 +12,12 @@
 //!
 //! A [`Kiss`] keeps one airtime history and one clock for every time its
 //! port is opened, as an RNode does (D67).
+//!
+//! **Nothing transmits yet.** A TNC sends whatever data frame it is given,
+//! so until item 8 settles the regulations the interface is held both ways,
+//! as the RNode's radio stays off (D69, D104): every packet to send is
+//! refused and counted, and every packet received is dropped and counted,
+//! so the node learns no path it can't use. The TNC is still set up.
 
 use core::num::NonZeroU32;
 use core::time::Duration;
@@ -106,6 +112,9 @@ pub struct Kiss {
     link: HostLink,
     gate: Arc<Mutex<TransmitGate>>,
     epoch: Instant,
+    /// Whether packets may reach the TNC, and packets from it the node: off
+    /// until item 8 settles the regulations (D104).
+    transmit: bool,
 }
 
 impl Kiss {
@@ -125,7 +134,18 @@ impl Kiss {
             link,
             gate: Arc::new(Mutex::new(gate)),
             epoch: Instant::now(),
+            transmit: false,
         })
+    }
+
+    /// Lets packets reach the TNC, and packets from it the node. Only this
+    /// crate can, and only its tests do: a TNC sends what it is given, so transmission waits for item 8
+    /// to settle the regulations, as the RNode's radio stays off (D69,
+    /// D104).
+    #[cfg(test)]
+    pub(crate) const fn transmitting(mut self) -> Self {
+        self.transmit = true;
+        self
     }
 
     /// Its configuration.
@@ -161,6 +181,7 @@ impl Kiss {
             uplink,
             outgoing,
             hangup: HangupWatch::default(),
+            transmit: self.transmit,
             malformed: 0,
             started: Instant::now(),
         };
@@ -183,6 +204,9 @@ struct Driver<P> {
     uplink: Uplink,
     outgoing: mpsc::Receiver<Vec<u8>>,
     hangup: HangupWatch,
+    /// Whether packets may reach the TNC, and packets from it the node
+    /// (D104).
+    transmit: bool,
     /// The session's malformed frames already counted.
     malformed: u64,
     /// When this port opened: the session's clock.
@@ -231,6 +255,13 @@ impl<P: Read + Write> Driver<P> {
     /// false once the interface is gone.
     fn apply(&mut self, out: KissOutput) -> io::Result<bool> {
         self.write(&out.writes)?;
+        if !self.transmit {
+            // Held both ways, as the RNode's radio is off: no path is
+            // learned over an interface that can't send (D104).
+            let count = u64::try_from(out.packets.len()).unwrap_or(u64::MAX);
+            self.uplink.dropped_incoming(count);
+            return Ok(true);
+        }
         Ok(out
             .packets
             .into_iter()
@@ -258,7 +289,9 @@ impl<P: Read + Write> Driver<P> {
                     Err(TryRecvError::Empty) => return Ok(true),
                     Err(TryRecvError::Disconnected) => return Ok(false),
                 };
-                let frame = KissSession::frame(&packet).ok();
+                // Until transmission is on, every packet is refused, before
+                // the gate charges anything (D104).
+                let frame = KissSession::frame(&packet).ok().filter(|_| self.transmit);
                 let slot = frame.as_ref().and_then(|_| gate.admit(&packet, now).ok());
                 frame.zip(slot).map(|(frame, slot)| (packet, frame, slot))
             };
@@ -290,3 +323,6 @@ impl<P: Read + Write> Driver<P> {
         self.port.flush()
     }
 }
+
+#[cfg(test)]
+mod tests;

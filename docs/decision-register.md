@@ -1833,6 +1833,28 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - rely on a software TNC taking frames that aren't AX.25, which ADR 0015 asks to check before the TCP link is relied on.
 - **Revisit when:** a real or software TNC is measured, or the human settles RADIO-1 for radios that do their own channel access.
 
+### D104. Opening a KISS TNC from the runner and `amid`, with nothing transmitted yet (ADR 0015)
+
+- **Why:** item 12's KISS interface, its last part for licence-free gear: something has to open the TNC. A TNC sends whatever data frame it is given, while the RNode's radio stays off until hardware confirms it (D69), and item 8 settles the regulations "before anything transmits".
+- **Choice (the human's on transmission, 2026-11-25):**
+  - **Nothing is transmitted yet, and nothing received is used.** The driver opens the TNC and writes its settings, and holds the interface both ways:
+    - every packet to send is refused before the gate charges anything, counted as refused by the radio;
+    - every packet received is dropped, counted as dropped. Otherwise the node would learn paths over an interface it can't send on, and with `--transport` relay their announces.
+    - Only `ami-iface` can turn this off, and only its tests do. So turning it off after item 8 is a change to Ami's code, as turning the RNode's radio on is.
+    - `amid status` doesn't show these counts yet.
+  - **`ami_runner::KissPort`:** a serial port with its baud rate, or a software TNC's loopback address. `Node::open_kiss(config, port)` builds the `Kiss` from that port, so the gate charges writes at the rate the port opens at. It refuses up front (`KissOpenError`), rather than retrying forever, a port that could never open: a baud rate a serial port can't take, a non-loopback address, or a serial port in a build without serial support. It opens the TNC again whenever it closes, sharing one airtime history, as `open_rnode` does (D67). The reopening loop now takes a start function, shared by both radios.
+  - **`amid run --kiss PORT --kiss-baud BAUD` or `--kiss-tcp ADDR`:**
+    - **Given with either:** region, frequency, channel width, bit rate, declared power and the TNC's largest frame. Each decides what is legal, so none has a default.
+    - **Defaults:** the TNC's own settings default to 300 ms TX delay, persistence 63, 100 ms slots and 30 ms tail. `--kiss-flow-control` turns READY on.
+    - **Checked twice,** while parsing and at the top of `start`, before the keys file is touched (D68):
+      - amateur is refused with the same error as for an RNode;
+      - a non-loopback address, a baud rate a port can't take, or a baud rate with TCP is refused while parsing, and the first two again at start;
+      - an RNode and a KISS TNC given the same port are refused.
+    - **Logging:** as for an RNode, `amid` logs the settings, and says once at start if a serial port doesn't exist yet.
+  - **`cli.rs` stays under its size:** the flags without a value move to one function, and the usage text to its own file.
+- **What it doesn't do:** identification (ADR 0015's step 4), which amateur use waits for; or turn transmission on, which waits for item 8.
+- **Revisit when:** item 8 settles the regulations, when transmission is turned on in code.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
