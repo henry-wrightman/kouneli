@@ -99,7 +99,8 @@ impl KissSession {
     /// # Errors
     ///
     /// [`KissConfigError`] if the region refuses the configuration, the TNC
-    /// can't take a whole packet, or a setting is too long.
+    /// can't take a whole packet, a setting is too long, or its channel
+    /// access could take longer than [`super::CHANNEL_ACCESS_MAX`].
     pub fn new(config: KissConfig) -> Result<Self, KissConfigError> {
         let settings = config.check()?;
         Ok(Self {

@@ -20,6 +20,7 @@ pub mod rnode;
 #[cfg(all(feature = "serial", unix))]
 pub mod serial;
 mod tcp;
+mod timed_read;
 mod udp;
 
 pub use ami_types::InterfaceId;

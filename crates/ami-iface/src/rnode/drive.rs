@@ -8,9 +8,10 @@
 //! feature, opens a serial port that way.
 
 use core::time::Duration;
-use std::io::{self, ErrorKind, Read, Write};
+use std::io::{self, Read, Write};
 
 use super::{Event, Output, Session};
+use crate::timed_read::retried;
 
 /// Largest read from the port: bounds the frames one read yields.
 pub const READ_LEN: usize = 512;
@@ -88,14 +89,6 @@ pub fn drive<P: Read + Write>(
         });
         apply(port, session.on_read(bytes, at), at, record)?;
     }
-}
-
-/// A read error that only means nothing arrived in time.
-pub(super) const fn retried(kind: ErrorKind) -> bool {
-    matches!(
-        kind,
-        ErrorKind::Interrupted | ErrorKind::TimedOut | ErrorKind::WouldBlock
-    )
 }
 
 /// Writes what the session asked for, then records it and its events.

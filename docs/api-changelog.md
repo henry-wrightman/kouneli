@@ -4,7 +4,7 @@ What changed in the public API (spec §12), in the vectors (`spec/vectors/`), an
 
 ## Since `4d84530`
 
-A single packet's proof wait on LoRa (D97), `amid` refusing amateur use (ADR 0015), and `ami-iface`'s radio parts made radio-neutral (D99). The commit to move to is named once this change merges. Nothing breaks the build, and §12 and the vectors are unchanged.
+A single packet's proof wait on LoRa (D97), `amid` refusing amateur use (ADR 0015), `ami-iface`'s radio parts made radio-neutral (D99), and a KISS TNC's session and driver (D102, D103). The commit to move to is named once this change merges. Nothing breaks the build, and §12 and the vectors are unchanged.
 
 - **On a LoRa radio with air timing (D90), a single packet's proof wait counts from when the radio reports it ended on the air,** and from each later frame of the node's own there while the wait runs: a member can't send its proof while the sender is still transmitting. Elsewhere it still counts from when the packet leaves the queue (D61).
 - **The bound:** a queue wait (60 s) and the proof wait after the packet was handed to the radio, 70 s by default. A packet the radio never reports sent, such as one its airtime limit refused, stays `Pending` until then, unless the interface closes first, when its wait counts from the handover again.
@@ -15,10 +15,15 @@ A single packet's proof wait on LoRa (D97), `amid` refusing amateur use (ADR 001
   - `radio::ChannelSpan` (a channel's centre and width in hertz); `Region::rules` takes it or a `Channel`.
   - `radio::BitRateAirtime`, `radio::AirtimeModel` and `radio::HostLink`; `radio::TransmitGate::with` builds a gate from a region's rules, an airtime model and a host link. `TransmitGate`, `Refusal`, `Slot`, `MAX_BACKLOG`, `PART_HEADER_ALLOWANCE` and `packet_airtime` are also in `radio` now.
   - `serial::open_port_at(path, baud)` and `serial::BAUD_RATES`, with the `serial` feature; `rnode::open_port` is the same port at 115,200 baud.
-- **`ami-iface::kiss`, new (D102):** a KISS TNC's session with no I/O. Nothing opens one yet.
+- **`ami-iface::kiss`, new (D102):** a KISS TNC's session with no I/O.
   - `KissConfig`, `TncSettings` and `KissConfigError`;
   - `KissSession`, with `KissOutput`, `KissStats` and `KissSendError`;
   - `OPEN_DELAY`, `READY_TIMEOUT`, `FRAME_OVERHEAD_BYTES` and `STUFFING_PERCENT`.
+- **The KISS driver (D103):**
+  - `kiss::Kiss` and `KissLink`;
+  - `kiss::channel_access`, `CHANNEL_ACCESS_BASE` and `CHANNEL_ACCESS_MAX`, and `KissConfigError::ChannelAccess`;
+  - `kiss::connect_tnc`, for a software TNC on this host, and `TCP_LINK_BAUD`. The runner and `amid` don't open one yet.
+  - `InterfaceKind::Kiss`. `InterfaceKind` is `#[non_exhaustive]`, so this breaks no build.
 
 ## From `fe86421` to `4d84530`
 
