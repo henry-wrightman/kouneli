@@ -1607,14 +1607,15 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **A member that misses gets a copy, and the key again.**
     - Out of range of the packet, it gets the copy once.
     - If its proof is lost, it gets the message twice, as decision 7 allows.
-    - Either way it is marked missed, so it isn't expected until it takes the key again (D88), which it does before the next packet.
+    - Either way it is marked missed, so it isn't expected until it takes the key again (D88).
+    - The key goes again when the member is next due one: an hour, plus up to 10 minutes, after its last key message (ADR 0016 decision 1). So it goes at once only if that time has passed. In 100 runs straight after the keys were exchanged, it came back within 150 s of the copy 92 times, and within 13 minutes every time. Packets sent before then reach the member as copies.
   - **The proof budget caps honest senders too, across every sender.**
     - A member proves at most 9 s of proofs an hour, whoever sends: about 58 proofs at SF7 (154 ms each) and 10 at SF10 (903 ms each).
     - With two senders taking turns every two and a half minutes at SF10, the members proved 16 packets in 42 minutes. Then both missed the same packet, and each got a copy, so the message twice.
     - So past about 10 group packets an hour at SF10, each further packet costs:
       - the packet itself;
       - a copy per member that missed;
-      - the key sent again to each of them, and their acceptances.
+      - the key sent again to each of them, at most once an hour each, and their acceptances.
 
       That is more than stage 1.
   - **Copies need a proof wait that covers the copies ahead of them.** A single packet's proof wait counts from when the engine hands it to the driver. The copies leave together, and at SF10 each is 4.3 s on the air. With the default 10 s, three copies at SF10 all ended unconfirmed although every member had the message: the third ends about 13 s after it left. This was seen while building the tests, not pinned by one. For 20 copies the last ends about 87 s later.
