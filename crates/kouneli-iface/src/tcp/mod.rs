@@ -1,0 +1,256 @@
+//! The TCP driver (decision register D27, D28): framed packets over one
+//! connection per interface.
+//!
+//! Accepted connections are untrusted: the acceptor holds a bounded number,
+//! a bounded number from any one address, and closes one that sends no valid
+//! frame for a while. Dialled connections are the node's own choice, so they
+//! have no idle timeout and use TCP keepalive instead. Either way a peer that
+//! stops reading is closed after the write timeout. Listeners bind only the
+//! addresses given (D12).
+//!
+//! Every function here spawns tasks on the caller's Tokio runtime, and
+//! panics outside one, as Tokio does.
+
+mod slots;
+
+use std::io;
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use kouneli_types::InterfaceId;
+use kouneli_types::limits::MTU;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
+use tokio::net::{TcpListener, TcpSocket, TcpStream};
+use tokio::sync::{mpsc, oneshot};
+use tokio::task::AbortHandle;
+use tokio::time::{Instant, timeout};
+
+use crate::driver::Uplink;
+use crate::{FrameDecoder, Interface, InterfaceKind, encode_frame};
+use slots::{Slot, Slots};
+
+/// Largest read from a connection: bounds the frames one read yields.
+const READ_LEN: usize = 4_096;
+
+/// Longest wait honoured for any timeout: a day.
+const MAX_WAIT: Duration = Duration::from_secs(86_400);
+
+/// TCP driver settings. All *provisional*.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TcpConfig {
+    /// How long an accepted connection may go without a valid frame.
+    pub idle: Duration,
+    /// How long one write may wait for the peer to read.
+    pub write_timeout: Duration,
+    /// How long dialling may take.
+    pub connect_timeout: Duration,
+    /// Connections an acceptor holds at once.
+    pub max_connections: usize,
+    /// Connections an acceptor holds from any one address.
+    pub max_per_address: usize,
+}
+
+impl Default for TcpConfig {
+    fn default() -> Self {
+        Self {
+            idle: Duration::from_secs(600),
+            write_timeout: Duration::from_secs(30),
+            connect_timeout: Duration::from_secs(10),
+            max_connections: 16,
+            max_per_address: 4,
+        }
+    }
+}
+
+/// Dials `addr` and returns the connection as interface `id`, with TCP
+/// keepalive on and no idle timeout.
+///
+/// # Errors
+///
+/// Whatever connecting returns, or [`io::ErrorKind::TimedOut`] after
+/// [`TcpConfig::connect_timeout`].
+pub async fn connect_tcp(
+    id: InterfaceId,
+    addr: SocketAddr,
+    config: TcpConfig,
+) -> io::Result<Interface> {
+    let socket = if addr.is_ipv4() {
+        TcpSocket::new_v4()?
+    } else {
+        TcpSocket::new_v6()?
+    };
+    socket.set_keepalive(true)?;
+    let stream = timeout(config.connect_timeout.min(MAX_WAIT), socket.connect(addr))
+        .await
+        .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
+    Ok(start(id, stream, config, None, None))
+}
+
+/// Listens on `addr`, one of the addresses configured (D12).
+///
+/// # Errors
+///
+/// Whatever binding returns.
+pub async fn listen_tcp(addr: SocketAddr, config: TcpConfig) -> io::Result<TcpAcceptor> {
+    Ok(TcpAcceptor {
+        listener: TcpListener::bind(addr).await?,
+        config,
+        slots: Slots::new(config.max_connections, config.max_per_address),
+    })
+}
+
+/// Accepts connections within [`TcpConfig::max_connections`] and
+/// [`TcpConfig::max_per_address`].
+#[derive(Debug)]
+pub struct TcpAcceptor {
+    listener: TcpListener,
+    config: TcpConfig,
+    slots: Slots,
+}
+
+impl TcpAcceptor {
+    /// The address listened on.
+    ///
+    /// # Errors
+    ///
+    /// Whatever the socket returns.
+    pub fn local_addr(&self) -> io::Result<SocketAddr> {
+        self.listener.local_addr()
+    }
+
+    /// Waits for the next connection the acceptor has room for and returns
+    /// it as interface `id`. Connections past a limit are closed at once.
+    ///
+    /// # Errors
+    ///
+    /// Any accept error, such as a connection that failed while being
+    /// accepted or running out of file descriptors. The caller waits a moment
+    /// and accepts again.
+    pub async fn accept(&self, id: InterfaceId) -> io::Result<Interface> {
+        loop {
+            let (stream, peer) = self.listener.accept().await?;
+            let Some(slot) = self.slots.reserve(peer.ip()) else {
+                drop(stream);
+                continue;
+            };
+            return Ok(start(
+                id,
+                stream,
+                self.config,
+                Some(self.config.idle),
+                Some(slot),
+            ));
+        }
+    }
+}
+
+/// Starts the reader and writer. Either one ending stops the other, which
+/// closes the connection.
+fn start(
+    id: InterfaceId,
+    stream: TcpStream,
+    config: TcpConfig,
+    idle: Option<Duration>,
+    slot: Option<Slot>,
+) -> Interface {
+    let (read, write) = stream.into_split();
+    let (mut interface, uplink, outgoing) = Interface::new(id, InterfaceKind::Tcp, None);
+    let (reader_tx, reader_rx) = oneshot::channel();
+    let writer = tokio::spawn(write_frames(
+        write,
+        outgoing,
+        config.write_timeout,
+        reader_rx,
+    ));
+    let reader = Reader {
+        uplink,
+        idle,
+        writer: writer.abort_handle(),
+        _slot: slot,
+    };
+    let reader = tokio::spawn(reader.run(read)).abort_handle();
+    let _ = reader_tx.send(reader.clone());
+    interface.hold([writer.abort_handle(), reader]);
+    interface
+}
+
+/// Writes queued packets until the interface is dropped, a write fails, or
+/// the peer doesn't read for `write_timeout`; then stops the reader.
+async fn write_frames(
+    mut write: OwnedWriteHalf,
+    mut outgoing: mpsc::Receiver<Vec<u8>>,
+    write_timeout: Duration,
+    reader: oneshot::Receiver<AbortHandle>,
+) {
+    let limit = write_timeout.min(MAX_WAIT);
+    while let Some(packet) = outgoing.recv().await {
+        match timeout(limit, write.write_all(&encode_frame(&packet))).await {
+            Ok(Ok(())) => {}
+            _ => break,
+        }
+    }
+    let _ = timeout(limit, write.shutdown()).await;
+    if let Ok(reader) = reader.await {
+        reader.abort();
+    }
+}
+
+struct Reader {
+    uplink: Uplink,
+    idle: Option<Duration>,
+    writer: AbortHandle,
+    _slot: Option<Slot>,
+}
+
+impl Reader {
+    /// Reads frames until the peer closes, errs, or (if accepted) sends no
+    /// valid frame for the idle time; then stops the writer.
+    async fn run(self, mut read: OwnedReadHalf) {
+        let mut decoder = FrameDecoder::new(MTU);
+        let mut buf = vec![0_u8; READ_LEN];
+        let idle = self.idle.map(|idle| idle.min(MAX_WAIT));
+        let mut deadline = idle.map(after);
+        loop {
+            let Some(read_len) = read_some(&mut read, &mut buf, deadline).await else {
+                break;
+            };
+            let Some(bytes) = buf.get(..read_len) else {
+                break;
+            };
+            let dropped = decoder.dropped();
+            let frames = decoder.push(bytes);
+            self.uplink
+                .bad_frames(decoder.dropped().saturating_sub(dropped));
+            if !frames.is_empty() {
+                deadline = idle.map(after);
+            }
+            if !frames.into_iter().all(|frame| self.uplink.deliver(frame)) {
+                break;
+            }
+        }
+        self.writer.abort();
+    }
+}
+
+/// The length of the next read, or `None` if the peer closed, the read
+/// failed, or `deadline` passed first. With no deadline it waits for ever.
+async fn read_some(
+    read: &mut OwnedReadHalf,
+    buf: &mut [u8],
+    deadline: Option<Instant>,
+) -> Option<usize> {
+    let result = match deadline {
+        Some(at) => timeout(at.saturating_duration_since(Instant::now()), read.read(buf))
+            .await
+            .ok()?,
+        None => read.read(buf).await,
+    };
+    result.ok().filter(|&len| len > 0)
+}
+
+/// Now plus `wait`, which callers hold to [`MAX_WAIT`] so it can't overflow.
+fn after(wait: Duration) -> Instant {
+    let now = Instant::now();
+    now.checked_add(wait).unwrap_or(now)
+}

@@ -1,0 +1,72 @@
+//! What an application holds (decision register D33): the section 12 API
+//! and nothing else, so it can't take the engine's lock and hold it across
+//! an await.
+
+use std::future::Future;
+use std::sync::Arc;
+
+use kouneli_core::{
+    Kouneli, Aspect, Destination, GroupError, GroupId, GroupReceipt, IdentityHash, Inbound,
+    LinkQuality, Network, Priority, SendError, SendOptions, SendReceipt,
+};
+use bytes::Bytes;
+
+use crate::Backend;
+
+/// The section 12 API of a running [`crate::Node`]. Cheap to clone.
+#[derive(Clone, Debug)]
+pub struct NetworkHandle(pub(crate) Arc<Kouneli<Backend>>);
+
+impl Network for NetworkHandle {
+    fn local_identity(&self) -> IdentityHash {
+        self.0.local_identity()
+    }
+
+    fn max_payload(&self, to: &Destination) -> usize {
+        self.0.max_payload(to)
+    }
+
+    fn send(
+        &self,
+        to: &Destination,
+        class: Priority,
+        payload: Bytes,
+    ) -> impl Future<Output = Result<SendReceipt, SendError>> + Send {
+        self.0.send(to, class, payload)
+    }
+
+    fn send_with(
+        &self,
+        to: &Destination,
+        class: Priority,
+        payload: Bytes,
+        options: &SendOptions,
+    ) -> impl Future<Output = Result<SendReceipt, SendError>> + Send {
+        self.0.send_with(to, class, payload, options)
+    }
+
+    fn define_group(&self, members: &[Destination]) -> Result<GroupId, GroupError> {
+        self.0.define_group(members)
+    }
+
+    fn forget_group(&self, group: &GroupId) {
+        self.0.forget_group(group);
+    }
+
+    fn send_group(
+        &self,
+        group: &GroupId,
+        class: Priority,
+        payload: Bytes,
+    ) -> impl Future<Output = Result<GroupReceipt, SendError>> + Send {
+        self.0.send_group(group, class, payload)
+    }
+
+    fn subscribe(&self, aspect: &Aspect) -> Inbound {
+        self.0.subscribe(aspect)
+    }
+
+    fn link_quality(&self, peer: &IdentityHash) -> Option<LinkQuality> {
+        self.0.link_quality(peer)
+    }
+}

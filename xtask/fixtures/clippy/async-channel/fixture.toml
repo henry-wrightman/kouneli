@@ -2,4 +2,4 @@ description = "Clippy rejects the unbounded `async_channel::unbounded` (stub cra
 expect = "disallowed method `async_channel::unbounded`"
 
 [append]
-"crates/ami-types/Cargo.toml" = "\n[dependencies]\nasync-channel = { path = \"../../../stubs/async-channel\" }\n"
+"crates/kouneli-types/Cargo.toml" = "\n[dependencies]\nasync-channel = { path = \"../../../stubs/async-channel\" }\n"

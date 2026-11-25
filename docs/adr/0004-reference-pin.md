@@ -119,21 +119,21 @@ Its declared dependencies are `cryptography` and `pyserial`. The rig pins those 
   - The release notes plan the rollout. Neither later release exists yet:
     - 1.6.1 sends stamps by default but doesn't require them.
     - 1.6.2 requires them, dropping announces, path requests and link requests that lack them.
-  - Before the pin moves to 1.6.2 or later, Ami must generate and check stamps.
+  - Before the pin moves to 1.6.2 or later, Kouneli must generate and check stamps.
   - That conflicts with spec §13, which leaves proof of work out of v0. It needs a spec change when the pin moves.
-  - Until then, Ami accepts stamps it receives and produces none.
-  - In 1.6.0, a destination may set a cost for link requests, and an operator may turn on stamping and enforcement. *Observed (2026-11-17):* with default settings the cost is neither announced nor enforced, so Ami opens links. With enforcement on, the reference ignores Ami's announces, which carry no stamp. See "Stamps and link costs" below.
-- **The interop rig (item 5)** confirms every *observe* fact by capturing the pinned reference's packets. It also produces the known-answer values for `ami-crypto` and `ami-wire` (items 7 and 8).
+  - Until then, Kouneli accepts stamps it receives and produces none.
+  - In 1.6.0, a destination may set a cost for link requests, and an operator may turn on stamping and enforcement. *Observed (2026-11-17):* with default settings the cost is neither announced nor enforced, so Kouneli opens links. With enforcement on, the reference ignores Kouneli's announces, which carry no stamp. See "Stamps and link costs" below.
+- **The interop rig (item 5)** confirms every *observe* fact by capturing the pinned reference's packets. It also produces the known-answer values for `kouneli-crypto` and `kouneli-wire` (items 7 and 8).
 - **Moving the pin** is a deliberate PR that updates this ADR's hashes, reruns the interop suite, and reruns `interop/known_answers.py` so the known answers come from the new release.
 - **License.** The reference uses the "Reticulum License". The spec §17 review of it remains deferred (decision register).
 
 ## Observed by the interop rig (2026-11-16)
 
-The rig (decision register D49) ran the pinned reference against `amid` on 127.0.0.1 over TCP and captured every frame. These facts are now confirmed or corrected:
+The rig (decision register D49) ran the pinned reference against `kounelid` on 127.0.0.1 over TCP and captured every frame. These facts are now confirmed or corrected:
 
 - **Name hash and destination hashes (§5).**
   - The name hash is 10 bytes: an announce's payload is 148 bytes, the public key (64), name hash (10), random part (10) and signature (64). *Confirmed*
-  - The reference takes Ami's announces, so Ami derives single destinations the same way. *Confirmed*
+  - The reference takes Kouneli's announces, so Kouneli derives single destinations the same way. *Confirmed*
   - A plain destination is the SHA-256 of its name hash, cut to 16 bytes: `rnstransport.path.request` is `6b9f6601…` and `rnstransport.tunnel.synthesize` is `91bf0910…`. *Confirmed*
 - **Announces (§8).**
   - A minimal announce is 167 bytes.
@@ -141,7 +141,7 @@ The rig (decision register D49) ran the pinned reference against `amid` on 127.0
 
   Both directions work. *Confirmed*
 - **Path requests (D44).**
-  - The reference answers Ami's request (a plain data packet to `rnstransport.path.request` carrying the destination and a 16-byte tag) for its own destination with its announce, context `0x0B`. *Confirmed for a reference that isn't a transport node*
+  - The reference answers Kouneli's request (a plain data packet to `rnstransport.path.request` carrying the destination and a 16-byte tag) for its own destination with its announce, context `0x0B`. *Confirmed for a reference that isn't a transport node*
   - The reference's own requests weren't captured.
 - **Single packets (§9, D22).**
   - Both directions open. A 10-byte plaintext travels as 96 bytes: the ephemeral key (32), IV (16), one AES block (16) and HMAC (32).
@@ -149,41 +149,41 @@ The rig (decision register D49) ran the pinned reference against `amid` on 127.0
 - **Delivery proofs (D47).** *Corrected*
   - The reference proves a single packet with an implicit proof: the 64-byte signature alone, to the packet's hash cut to 16 bytes, context 0.
   - The signature is over the packet's full 32-byte hash. *Confirmed by verifying a captured proof*
-  - The reference takes implicit proofs. *Confirmed by an interop test.* It also took Ami's explicit 96-byte proofs. *Observed once, by running that test against the code before D52; not in the suite.*
-  - Ami used to read only explicit proofs, so it ignored the reference's. Since D52 it reads both and sends implicit ones.
+  - The reference takes implicit proofs. *Confirmed by an interop test.* It also took Kouneli's explicit 96-byte proofs. *Observed once, by running that test against the code before D52; not in the suite.*
+  - Kouneli used to read only explicit proofs, so it ignored the reference's. Since D52 it reads both and sends implicit ones.
 - **Links (§9, D23).** *Corrected*
   - The reference adds 3 signalling bytes to both its link request (67 bytes, seen as `20 40 00`) and its link proof (99 bytes, seen as `20 01 f4`). Read as a 3-bit field and a 21-bit MTU, they say 16,384 in the request and 500 in the proof. *Inferred*
   - The reference signs the link ID, its X25519 key, its Ed25519 key and the signalling bytes. *Confirmed by verifying a captured proof's signature against each candidate*
   - The link ID is the hash of the request without the signalling bytes. *Confirmed by hashing a captured request and comparing with the reference's own link ID*
-  - The reference takes Ami's 64-byte request, but answers with signalling. Ami's strict parsers refused both the longer request and the longer proof, so no link opened in either direction. Since D50 Ami takes them, and links open both ways.
+  - The reference takes Kouneli's 64-byte request, but answers with signalling. Kouneli's strict parsers refused both the longer request and the longer proof, so no link opened in either direction. Since D50 Kouneli takes them, and links open both ways.
 - **Messages on links (D24).**
-  - The reference's channel reads Ami's envelope: a 2-byte message type, a 2-byte sequence number and a 2-byte length, sealed in context `0x0E`. It takes Ami's types 1 and 2 as user message types, and hands over Ami's frame (D26) unchanged. Ami reads the reference's envelope the same way. *Confirmed both ways*
+  - The reference's channel reads Kouneli's envelope: a 2-byte message type, a 2-byte sequence number and a 2-byte length, sealed in context `0x0E`. It takes Kouneli's types 1 and 2 as user message types, and hands over Kouneli's frame (D26) unchanged. Kouneli reads the reference's envelope the same way. *Confirmed both ways*
   - Each side acknowledges a message with a 96-byte proof on the link, context 0: the packet's hash, then a signature. Each side takes the other's acknowledgement, so neither resends. *Confirmed*
 - **Keepalives and closing (D25).** D25's guess about the keepalive's form is confirmed. The close timing is new.
-  - **Keepalive form.** The reference's keepalive is one byte in the clear, context `0xFA`: `0xFF` to ask. *Confirmed*. The answer is presumably `0xFE`. *Inferred*: it was never seen, because Ami doesn't answer. Ami's own keepalives are sealed and counted.
+  - **Keepalive form.** The reference's keepalive is one byte in the clear, context `0xFA`: `0xFF` to ask. *Confirmed*. The answer is presumably `0xFE`. *Inferred*: it was never seen, because Kouneli doesn't answer. Kouneli's own keepalives are sealed and counted.
   - **Keepalive timing.** The initiator asks after about 205 times the link's round trip (360 / 1.75), at least 5 seconds; presumably at most 360. *Inferred from 5 seconds at about 1 ms, 14.1 seconds at 69 ms, and none within 95 seconds at 1 and 3 seconds*. The slower round trips came from `frame_proxy.py`'s delay: 0.025, 0.5 and 1.5 seconds each way.
-  - **When it closes.** Unanswered, it asks again one interval later. About 5 seconds after that, it closes the link with a sealed close packet, context `0xFC`, 80 bytes. A reference responder closes a link it hears nothing on after about as long, so Ami's 6-minute keepalives (D25) never keep one open. *Observed: 15 seconds on 127.0.0.1, 34 at 69 ms*
-  - **Ami's side.** Ami takes the reference's close packet. Its next send goes as a single packet and opens a new link, so nothing is lost. D51 records why Ami doesn't adopt these keepalives.
+  - **When it closes.** Unanswered, it asks again one interval later. About 5 seconds after that, it closes the link with a sealed close packet, context `0xFC`, 80 bytes. A reference responder closes a link it hears nothing on after about as long, so Kouneli's 6-minute keepalives (D25) never keep one open. *Observed: 15 seconds on 127.0.0.1, 34 at 69 ms*
+  - **Kouneli's side.** Kouneli takes the reference's close packet. Its next send goes as a single packet and opens a new link, so nothing is lost. D51 records why Kouneli doesn't adopt these keepalives.
 - **UDP (D28).** *Confirmed both ways, unicast on 127.0.0.1*
-  - Each datagram carries one packet, with no framing, between Ami's UDP interface and the reference's `UDPInterface`.
+  - Each datagram carries one packet, with no framing, between Kouneli's UDP interface and the reference's `UDPInterface`.
   - Announces, path requests, single packets, links, link messages and delivery proofs all cross.
   - UDP has no connection, so neither side announces when the other appears. A node that starts after its peer finds it by asking for the path. Each side answers the other's request for its own destination (D44).
-  - Broadcast isn't tested: Ami's socket bound to the unspecified address, and a socket hearing its own broadcasts (D28).
-- **On connecting,** the reference sends a plain packet with a 176-byte payload to `rnstransport.tunnel.synthesize`. Ami ignores it. *Observed*
+  - Broadcast isn't tested: Kouneli's socket bound to the unspecified address, and a socket hearing its own broadcasts (D28).
+- **On connecting,** the reference sends a plain packet with a 176-byte payload to `rnstransport.tunnel.synthesize`. Kouneli ignores it. *Observed*
 
 The `interop_frames` tests check the frame sizes on every run: announces, single packets and their proofs, link requests and proofs, the tunnel packet, and link acknowledgements. The keepalive and close sizes rest on captures, not tests.
 
 ## Observed with the reference as a transport node (2026-11-17)
 
-The reference ran with `enable_transport` as a TCP server, with two `amid`s connected to it through `frame_proxy.py`.
+The reference ran with `enable_transport` as a TCP server, with two `kounelid`s connected to it through `frame_proxy.py`.
 
 - **Relaying announces (D21).**
   - It relays an announce with a type-2 header and its own transport ID, one more hop, and the context byte and random part unchanged.
   - It sends the relay on every interface, including the one the announce came in on, and sends it once more about 6 seconds later.
 
   *Observed*
-- **Forwarding packets.** A packet that `amid` addressed to it with a type-2 header leaves for a neighbour one hop away with a type-1 header and one more hop. Links and single packets cross. *Confirmed by an interop test*
-- **Answers for others (D44, D45).** Asked by `amid` for a destination in its path table, it answers with that destination's announce:
+- **Forwarding packets.** A packet that `kounelid` addressed to it with a type-2 header leaves for a neighbour one hop away with a type-1 header and one more hop. Links and single packets cross. *Confirmed by an interop test*
+- **Answers for others (D44, D45).** Asked by `kounelid` for a destination in its path table, it answers with that destination's announce:
   - context `0x0B`;
   - a type-2 header with its own transport ID;
   - the original random part.
@@ -191,8 +191,8 @@ The reference ran with `enable_transport` as a TCP server, with two `amid`s conn
   *Confirmed by an interop test*
 - **How announces are ordered (§8).** *Corrected*
   - The reference's random part is 5 random bytes, then its emission time: Unix seconds as a 5-byte big-endian number. Three of its announces 3 seconds apart ended `…713c`, `…713f` and `…7142`.
-  - Over one connection, it took a new announce for a destination only when those last 5 bytes were higher than any earlier one. Of 11 random ones from Ami, it took the 4 that were each a new highest. It took all 11 from a test build that wrote the time there.
-  - Ami filled all 10 bytes at random, so a reference dropped most of its later announces, and kept the old path after Ami restarted or moved. Spec §8 now requires the layout and increasing times, Ami follows it (decision register D58), and an interop test checks that the reference takes each fresh announce from a restarted `amid`.
+  - Over one connection, it took a new announce for a destination only when those last 5 bytes were higher than any earlier one. Of 11 random ones from Kouneli, it took the 4 that were each a new highest. It took all 11 from a test build that wrote the time there.
+  - Kouneli filled all 10 bytes at random, so a reference dropped most of its later announces, and kept the old path after Kouneli restarted or moved. Spec §8 now requires the layout and increasing times, Kouneli follows it (decision register D58), and an interop test checks that the reference takes each fresh announce from a restarted `kounelid`.
 - **Still to observe:**
   - With time-based announces 9 seconds apart, the transport node took all 11 but relayed only the first 6. It may limit how often it relays a destination's announces.
   - When each announce came over a new connection, which ones it dropped depended on more than their times.
@@ -201,19 +201,19 @@ The reference ran with `enable_transport` as a TCP server, with two `amid`s conn
 
 The reference instance has two settings, `enable_stamping` and `enforce_stamps`, both off by default; a destination sets its own link-request cost with `Destination.set_link_cost`. Observed with the pinned 1.6.0 run as a separate program, and pinned by `interop_costs`:
 
-- **With default settings, nothing is stamped or enforced.** With the link cost at 0, 8 and 16, every announce was the same 148 bytes, with no app data, and Ami took each. With a cost of 8, Ami's link request, which carries no stamp, opened a link, and its single packet arrived. *Confirmed by an interop test*
-- **With stamping on, announces carry a stamp, and Ami takes them.** 18 bytes follow the signature, where app data goes: a byte `0xc1`, a zero byte, 14 bytes (the reference's `STAMPLENGTH`) and two zero bytes. The signature covers them, so Ami's verifier, which signs over app data, accepts the announce; they reach Ami as the announce's app data, which no application sees yet. They were the same in every announce, and a link cost set later didn't change them. Making the stamp takes work, and the announce waits for it: at the reference's default value of 25, about a minute on one core on average, often more. *Confirmed by an interop test; the layout is observed, not explained*
+- **With default settings, nothing is stamped or enforced.** With the link cost at 0, 8 and 16, every announce was the same 148 bytes, with no app data, and Kouneli took each. With a cost of 8, Kouneli's link request, which carries no stamp, opened a link, and its single packet arrived. *Confirmed by an interop test*
+- **With stamping on, announces carry a stamp, and Kouneli takes them.** 18 bytes follow the signature, where app data goes: a byte `0xc1`, a zero byte, 14 bytes (the reference's `STAMPLENGTH`) and two zero bytes. The signature covers them, so Kouneli's verifier, which signs over app data, accepts the announce; they reach Kouneli as the announce's app data, which no application sees yet. They were the same in every announce, and a link cost set later didn't change them. Making the stamp takes work, and the announce waits for it: at the reference's default value of 25, about a minute on one core on average, often more. *Confirmed by an interop test; the layout is observed, not explained*
   - **2026-11-20.** The interop driver now asks for stamps of value 8 (`[stamps] destination_value`), which take a moment, because value 25 made `interop_costs` fail when the stamp took longer than its wait. In a capture at value 8, with no link cost set, the 18 bytes had the same shape, but the last two were `0x80 0x0c`, not zeros. In the pinned source, those two bytes are the destination's announced link cost in fixed point, low byte first: 12.5 here, the default when none is set. That doesn't match the earlier observation that a later link cost left them unchanged, which isn't explained yet. *Observed*
-- **With enforcement on, the reference ignores Ami's announces,** which carry no stamp. Ami still learns the reference's path from its stamped announce, but the reference never learns Ami's, so it can't reach Ami. *Confirmed by an interop test*
-- So with default settings, which the reference ships, Ami interoperates. An operator who turns on enforcement shuts Ami out until Ami makes stamps. When the pin moves to a release that stamps or enforces by default (see Consequences), `interop_costs` fails.
+- **With enforcement on, the reference ignores Kouneli's announces,** which carry no stamp. Kouneli still learns the reference's path from its stamped announce, but the reference never learns Kouneli's, so it can't reach Kouneli. *Confirmed by an interop test*
+- So with default settings, which the reference ships, Kouneli interoperates. An operator who turns on enforcement shuts Kouneli out until Kouneli makes stamps. When the pin moves to a release that stamps or enforces by default (see Consequences), `interop_costs` fails.
 
 ## Known answers (2026-11-17)
 
-`interop/known_answers.py` calls the reference's library, run as a separate program, on fixed inputs, and Ami's tests check the values it writes (Phase 1 items 5, 7 and 8):
+`interop/known_answers.py` calls the reference's library, run as a separate program, on fixed inputs, and Kouneli's tests check the values it writes (Phase 1 items 5, 7 and 8):
 
-- **`ami-crypto`:** SHA-256 and the truncated hash, HKDF-SHA256 (64 bytes, with salt and context, and with neither, as links and single packets use), X25519 public keys and agreement both ways, and an Ed25519 public key and signature. Ami produces each byte for byte; Ed25519 is deterministic, so Ami's signature is the reference's. Ami also opens the reference's token. *Confirmed*
-- **`ami-wire`:** a 64-byte secret gives the same public keys and identity hash in both, so the secret's layout matches (X25519, then Ed25519). The name hash of `kizuna.zone` and the destination hash match. The reference's signed announces, without and with app data, verify and re-encode to their exact bytes, and the app data reads back. The emission time reads as the time it was made. *Confirmed*
-- **`ami-link`:** a single packet the reference sealed for that identity opens to its plaintext. *Confirmed*
+- **`kouneli-crypto`:** SHA-256 and the truncated hash, HKDF-SHA256 (64 bytes, with salt and context, and with neither, as links and single packets use), X25519 public keys and agreement both ways, and an Ed25519 public key and signature. Kouneli produces each byte for byte; Ed25519 is deterministic, so Kouneli's signature is the reference's. Kouneli also opens the reference's token. *Confirmed*
+- **`kouneli-wire`:** a 64-byte secret gives the same public keys and identity hash in both, so the secret's layout matches (X25519, then Ed25519). The name hash of `kizuna.zone` and the destination hash match. The reference's signed announces, without and with app data, verify and re-encode to their exact bytes, and the app data reads back. The emission time reads as the time it was made. *Confirmed*
+- **`kouneli-link`:** a single packet the reference sealed for that identity opens to its plaintext. *Confirmed*
 - A token, a sealed packet and an announce carry randomness or the time, so they are recorded once and checked by opening or verifying, not reproduced.
 
 ## Not verified

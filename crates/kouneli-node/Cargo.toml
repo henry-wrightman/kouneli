@@ -1,0 +1,23 @@
+[package]
+name = "kouneli-node"
+description = "The Reticulum-compatible backend: a node engine with no I/O"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kouneli-types.workspace = true
+kouneli-crypto.workspace = true
+kouneli-wire.workspace = true
+kouneli-route.workspace = true
+kouneli-link.workspace = true
+kouneli-delivery.workspace = true
+kouneli-mode.workspace = true
+kouneli-transfer.workspace = true
+kouneli-core.workspace = true
+bytes.workspace = true
+
+[lints]
+workspace = true

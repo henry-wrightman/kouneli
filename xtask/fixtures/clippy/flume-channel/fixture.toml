@@ -2,4 +2,4 @@ description = "Clippy rejects the unbounded `flume::unbounded` (stub crate)."
 expect = "disallowed method `flume::unbounded`"
 
 [append]
-"crates/ami-types/Cargo.toml" = "\n[dependencies]\nflume = { path = \"../../../stubs/flume\" }\n"
+"crates/kouneli-types/Cargo.toml" = "\n[dependencies]\nflume = { path = \"../../../stubs/flume\" }\n"

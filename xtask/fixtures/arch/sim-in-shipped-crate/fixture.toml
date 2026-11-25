@@ -1,7 +1,7 @@
 description = "A shipped crate depends on the simulator."
-expect = "ami-ffi may not depend on ami-sim"
+expect = "kouneli-ffi may not depend on kouneli-sim"
 
 [[replace]]
-file = "crates/ami-ffi/Cargo.toml"
-from = "ami-core.workspace = true\n"
-to = "ami-core.workspace = true\nami-sim = { path = \"../ami-sim\" }\n"
+file = "crates/kouneli-ffi/Cargo.toml"
+from = "kouneli-core.workspace = true\n"
+to = "kouneli-core.workspace = true\nkouneli-sim = { path = \"../kouneli-sim\" }\n"

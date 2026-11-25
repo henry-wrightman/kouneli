@@ -13,24 +13,24 @@ Status: accepted (2026-11-21, the human), Phase 3 item 1. It takes effect with t
 - Committees have 4 to 21 validators.
 - The committee gets proposals, TCs and forwarded transactions, up to 380 bytes each. Votes go only to the next leader.
 - Each member's result is handled on its own, so one unreachable validator never blocks the others.
-- Each node's peers file names every member's Ami identity and zone destination.
+- Each node's peers file names every member's Kouneli identity and zone destination.
 - Committees change in Kizuna's Phase 2.
 - Kizuna has three `Network` implementations of its own: `kz-sim`'s, and two test doubles. They return the API's types, so they need to build them.
 
-**What Ami has.**
+**What Kouneli has.**
 - `GroupId`: 16 bytes.
 - `GroupReceipt`: `Clone`, with one field, `members`.
-- `send_group` in `ami-core`, which returns `Unsupported`.
+- `send_group` in `kouneli-core`, which returns `Unsupported`.
 - `SendError::PayloadTooLarge` already says that for a group send, `max` is the smallest limit among the members.
-- `AmiNetwork::send_group` in the bindings.
-- `ami-core` was at 1,213 of its 1,500 lines, tests included. (This said 637, counting `src/` only. Stage 1 took it to about 1,690, and the human raised the budget to 2,500 on 2026-11-21.)
+- `KouneliNetwork::send_group` in the bindings.
+- `kouneli-core` was at 1,213 of its 1,500 lines, tests included. (This said 637, counting `src/` only. Stage 1 took it to about 1,690, and the human raised the budget to 2,500 on 2026-11-21.)
 
 **What the pinned reference offers.** Read from its source (1.6.0), and not yet observed by the interop rig, its group destinations:
 - are encrypted with a key that every member must already hold;
 - are never announced and have no path, so relays never forward them; a group packet that arrives having been forwarded is dropped as a protocol violation;
 - have an address that is the hash of an application name, not of a member list.
 
-So without Ami-only extensions, one transmission reaches only the members that hear the sender directly, on a medium they share, and only those that hold the key.
+So without Kouneli-only extensions, one transmission reaches only the members that hear the sender directly, on a medium they share, and only those that hold the key.
 
 **What it costs on LoRa.** Estimated with the LoRa time-on-air formula at SF10, 125 kHz, CR 4/5, an 8-symbol preamble and CRC on; not measured. The formula gives 1.19 s for a 120-byte frame, where Kagai et al. measured 1.3 s (Kizuna ADR 0005). An SX127x frame carries at most 255 bytes, so a packet above that takes two frames.
 
@@ -51,17 +51,17 @@ On LoRa at 1%, one copy per member can't carry a committee's traffic. Even one t
 ## Options
 
 - **A. One copy per member, behind `send_group`.**
-  - `ami-core` sends one `send` to each member and keeps each result.
+  - `kouneli-core` sends one `send` to each member and keeps each result.
   - It works over every interface and every number of hops, against the reference too, because each copy is an ordinary single packet.
   - Costs N−1 transmissions.
 - **B. One transmission to the members who hear the sender directly.**
   - The packet is encrypted with a key the group shares, as the reference's group destinations are, on interfaces where members are direct neighbours on a shared medium (LoRa, UDP broadcast). The rest get option A's copies.
   - On LoRa it saves a transmission for every neighbour after the first.
-  - It needs the key handed to each member and replaced when membership changes, which no part of Ami does yet.
+  - It needs the key handed to each member and replaced when membership changes, which no part of Kouneli does yet.
   - It needs an on-air address. The reference's is a name hash, not a `GroupId`.
   - It needs to know which members are one hop away. The path table knows hops, but on a shared medium not whether everyone hears everyone.
-  - Proofs: a member that takes a group packet has no single-packet proof to send. Ami could prove it with its own identity, which would be Ami-only behaviour (item 3).
-- **C. Relays forward one copy per hop toward members.** An Ami-mode extension: a signed membership list travels with the packet or ahead of it, and relays forward toward the members they have paths to. This is the only option that saves airtime across hops. It needs item 3's negotiation and the most new wire format.
+  - Proofs: a member that takes a group packet has no single-packet proof to send. Kouneli could prove it with its own identity, which would be Kouneli-only behaviour (item 3).
+- **C. Relays forward one copy per hop toward members.** An Kouneli-mode extension: a signed membership list travels with the packet or ahead of it, and relays forward toward the members they have paths to. This is the only option that saves airtime across hops. It needs item 3's negotiation and the most new wire format.
 
 Deterministic transmit slots (§11) are about when each member transmits, not how a message reaches all of them. They fit with B and C alike, and need the simulator's collisions first (Phase 3 item 11).
 
@@ -70,7 +70,7 @@ Deterministic transmit slots (§11) are about when each member transmits, not ho
 1. **The API, once, for every stage.**
    - **Defining a group:** `define_group(&self, members: &[Destination]) -> Result<GroupId, GroupError>`.
      - Members are destinations, because sends go to destinations: Kizuna's zone destination for each member.
-     - The id is `group_id(members)`, a public function in `ami-core`, so Kizuna's simulator derives the same id. It is the first 16 bytes of SHA-256 over the ASCII bytes `ami.group`, then each distinct member's 16-byte destination in ascending byte order.
+     - The id is `group_id(members)`, a public function in `kouneli-core`, so Kizuna's simulator derives the same id. It is the first 16 bytes of SHA-256 over the ASCII bytes `ami.group`, then each distinct member's 16-byte destination in ascending byte order.
      - A changed list is a new group: §11's "fixed" list. Defining the same list again returns the same id.
      - At most 64 members a group, counting duplicates once, and 16 groups a node; Kizuna needs 21, and one or two at a time. `GroupError` names the bound that was hit, an empty list, or a closed node.
    - **Forgetting:** `forget_group(&self, group: &GroupId)` removes the group for every caller on the node, since an id is shared by everyone who defines the same list. Forgetting an unknown id does nothing, and receipts already returned stay valid.
@@ -89,9 +89,9 @@ Deterministic transmit slots (§11) are about when each member transmits, not ho
      - `delivered()` waits until none is pending; with no members it returns at once.
 
      A public constructor from the per-member results lets other `Network` implementations build one, as `SendReceipt::accepted` and `tracked` do.
-2. **Stage 1 is option A** (Phase 3 item 9), in `ami-core` over `Backend::send`, so the reference backend and the simulator get it alike. No wire change. Kizuna moves committee traffic to `send_group` and keeps its per-member handling.
+2. **Stage 1 is option A** (Phase 3 item 9), in `kouneli-core` over `Backend::send`, so the reference backend and the simulator get it alike. No wire change. Kizuna moves committee traffic to `send_group` and keeps its per-member handling.
 3. **Stage 2 is option B on LoRa,** before the field test. It waits for:
-   - item 3 (Ami mode), for the key exchange, the on-air address and the proofs;
+   - item 3 (Kouneli mode), for the key exchange, the on-air address and the proofs;
    - item 11 (collisions in the simulator), to measure B against A;
    - an interop observation of the reference's group destinations.
 
@@ -110,7 +110,7 @@ Deterministic transmit slots (§11) are about when each member transmits, not ho
   - its three `Network` implementations add `define_group` and `forget_group`;
   - `kz-sim` uses `group_id` and builds receipts with the constructor;
   - `kz-net` defines its committee as a group and reads each member's result from the receipt instead of from separate sends.
-- **The bindings:** `AmiNetwork` gains `defineGroup` and `forgetGroup`. `sendGroup` returns an `AmiGroupReceipt` object: `members()` as a list of records (destination, receipt or error), since iterators and borrowed results don't cross UniFFI, and `delivery()` and `delivered()` as counts. Built with typed `TooManyMembers` and `TooManyGroups` errors carrying their bound.
+- **The bindings:** `KouneliNetwork` gains `defineGroup` and `forgetGroup`. `sendGroup` returns an `KouneliGroupReceipt` object: `members()` as a list of records (destination, receipt or error), since iterators and borrowed results don't cross UniFFI, and `delivery()` and `delivered()` as counts. Built with typed `TooManyMembers` and `TooManyGroups` errors carrying their bound.
 - **A new invariant, proposed as GROUP-1:** a group send tries every member except the node's own, and no member's failure stops the others. The human adds it to `spec/invariants.toml` with stage 1's tests.
 - **API vectors** for groups in `spec/vectors/` (API-2), shared with Kizuna, including `group_id` on fixed lists.
 - **D6 is superseded** once the patch lands. `GroupId`'s doc comment, which says `send_group` returns `Unsupported`, changes with stage 1.
@@ -118,5 +118,5 @@ Deterministic transmit slots (§11) are about when each member transmits, not ho
 ## Not verified
 
 - **The reference's group destinations.** Read from its source, not yet observed. The interop rig observes them before stage 2 relies on them.
-- **The airtime figures.** Estimated from the time-on-air formula and Ami's packet overhead, checked against one measured figure from Kagai et al., not from Ami on a radio. Phase 3 item 16 measures them.
+- **The airtime figures.** Estimated from the time-on-air formula and Kouneli's packet overhead, checked against one measured figure from Kagai et al., not from Kouneli on a radio. Phase 3 item 16 measures them.
 - **Whether Kizuna's LoRa zones fit within one hop,** which decides whether stage 3 is needed.

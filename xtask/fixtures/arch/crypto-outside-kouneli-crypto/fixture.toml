@@ -1,0 +1,7 @@
+description = "kouneli-wire hashes with sha2 itself instead of through kouneli-crypto."
+expect = "kouneli-wire may not depend on sha2"
+
+[[replace]]
+file = "crates/kouneli-wire/Cargo.toml"
+from = "kouneli-crypto.workspace = true\n"
+to = "kouneli-crypto.workspace = true\nsha2.workspace = true\n"

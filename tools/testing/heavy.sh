@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs a heavy test command under one lock shared by every Rust repository
-# on this machine (Ami and Kizuna), so their full suites, interop runs and
+# on this machine (Kouneli and Kizuna), so their full suites, interop runs and
 # mutation runs queue instead of overlapping (docs/testing.md). macOS has no
 # flock, so the lock is a directory: mkdir is atomic. A lock whose holder
 # has gone is stale and taken over.

@@ -1,0 +1,52 @@
+# Fuzz targets for kouneli-iface (spec §6, §15). Run with
+# `cargo +nightly fuzz run <target>` from this directory, or all of them with
+# the CI fuzz script.
+#
+# This is its own workspace and never ships. libfuzzer-sys is approved for fuzz
+# crates only (decision register D4).
+
+[package]
+name = "kouneli-iface-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+kouneli-iface = { path = ".." }
+kouneli-types = { path = "../../kouneli-types" }
+kouneli-wire = { path = "../../kouneli-wire" }
+
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "framing"
+path = "fuzz_targets/framing.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rnode"
+path = "fuzz_targets/rnode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "bluetooth"
+path = "fuzz_targets/bluetooth.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "kiss"
+path = "fuzz_targets/kiss.rs"
+test = false
+doc = false
+bench = false

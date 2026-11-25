@@ -1,6 +1,6 @@
-"""Drives the pinned reference Reticulum as a peer for Ami's interop tests.
+"""Drives the pinned reference Reticulum as a peer for Kouneli's interop tests.
 
-Ami's own code. It uses only the reference's public API as the manual
+Kouneli's own code. It uses only the reference's public API as the manual
 describes it, and runs the reference as a separate program (spec §4, ADR
 0004). It writes its own config: one interface on 127.0.0.1 (a TCP client or
 server, or a UDP socket), no shared instance, transport only when asked, and
@@ -32,7 +32,7 @@ default as in the reference:
 With stamping on, the announces it emits carry stamps of value
 STAMP_VALUE, not the reference's default of 25: a stamp is proof of work,
 on one core, so 25 takes about a minute on average and often several,
-which no test should wait for. Ami takes a stamp of any value.
+which no test should wait for. Kouneli takes a stamp of any value.
 """
 
 import json
@@ -48,7 +48,7 @@ LINKS = []
 
 class Raw(RNS.MessageBase):
     """A channel message carried as raw bytes, so the tests see exactly what
-    Ami sent and choose exactly what Ami gets. One subclass per type."""
+    Kouneli sent and choose exactly what Kouneli gets. One subclass per type."""
 
     MSGTYPE = None
 
@@ -133,7 +133,7 @@ def write_config(config_dir, port, transport):
             f"  destination_value = {STAMP_VALUE}\n"
             "\n"
             "[interfaces]\n"
-            "  [[Ami]]\n" + interface_config(port)
+            "  [[Kouneli]]\n" + interface_config(port)
         )
 
 
@@ -217,7 +217,7 @@ def handle(command, inbound):
         envelope = LINKS[-1].get_channel().send(message)
         emit("channel_sent", sequence=getattr(envelope, "sequence", None))
         # The receipt of the packet that carried it, if the envelope exposes
-        # one, says when Ami's acknowledgement was taken.
+        # one, says when Kouneli's acknowledgement was taken.
         receipt = getattr(getattr(envelope, "packet", None), "receipt", None)
         if receipt is not None:
             receipt.set_delivery_callback(lambda r: emit("channel_delivered"))

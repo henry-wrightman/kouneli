@@ -1,10 +1,10 @@
 """Writes known-answer values from the pinned reference Reticulum (ADR 0004,
-Phase 1 items 5 and 7) for Ami's tests.
+Phase 1 items 5 and 7) for Kouneli's tests.
 
-Ami's own code. It calls the reference's library, run as a separate program
+Kouneli's own code. It calls the reference's library, run as a separate program
 (spec §4), and copies none of its source. Inputs are fixed bytes, so every
 deterministic value can be produced again. A token, a sealed packet and an
-announce include randomness or the time; they are recorded once, and Ami's
+announce include randomness or the time; they are recorded once, and Kouneli's
 tests check them by opening or verifying them, not by producing them. So
 running it again changes those lines, and the tests that read their exact
 values, such as an announce's emission time, follow the new fixture.
@@ -42,7 +42,7 @@ def line(name, value):
 
 
 def crypto_values():
-    out = "# Known answers from the reference (rns %s): ami-crypto.\n" % RNS.__version__
+    out = "# Known answers from the reference (rns %s): kouneli-crypto.\n" % RNS.__version__
     out += line("message", MESSAGE)
     out += line("sha256", RNS.Identity.full_hash(MESSAGE))
     out += line("truncated_hash", RNS.Identity.truncated_hash(MESSAGE))
@@ -70,7 +70,7 @@ def crypto_values():
 
 def wire_values():
     identity = RNS.Identity.from_bytes(IDENTITY_SECRET)
-    out = "# Known answers from the reference (rns %s): ami-wire.\n" % RNS.__version__
+    out = "# Known answers from the reference (rns %s): kouneli-wire.\n" % RNS.__version__
     out += line("identity_secret", IDENTITY_SECRET)
     out += line("identity_public", identity.get_public_key())
     out += line("identity_hash", identity.hash)
@@ -89,7 +89,7 @@ def signed_announces(identity):
     """The wire bytes of two announces of `kizuna.zone`, without and with
     app data, from a reference instance with no interfaces, so nothing is
     sent anywhere."""
-    config = tempfile.mkdtemp(prefix="ami-kat-")
+    config = tempfile.mkdtemp(prefix="kouneli-kat-")
     os.chmod(config, 0o700)
     with open(os.path.join(config, "config"), "w") as f:
         f.write(

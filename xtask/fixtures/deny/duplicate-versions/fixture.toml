@@ -2,7 +2,7 @@ description = "Two versions of the same crate."
 expect = "duplicate entries for crate 'dup'"
 
 [append]
-"crates/ami-types/Cargo.toml" = "\n[dependencies]\ndup_a = { package = \"dup\", path = \"../../../stubs/dup-a\" }\ndup_b = { package = \"dup\", path = \"../../../stubs/dup-b\" }\n"
+"crates/kouneli-types/Cargo.toml" = "\n[dependencies]\ndup_a = { package = \"dup\", path = \"../../../stubs/dup-a\" }\ndup_b = { package = \"dup\", path = \"../../../stubs/dup-b\" }\n"
 
 [[replace]]
 file = "deny.toml"

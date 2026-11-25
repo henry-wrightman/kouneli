@@ -2,4 +2,4 @@ description = "Clippy rejects the unbounded `crossbeam_channel::unbounded` (stub
 expect = "disallowed method `crossbeam_channel::unbounded`"
 
 [append]
-"crates/ami-types/Cargo.toml" = "\n[dependencies]\ncrossbeam-channel = { path = \"../../../stubs/crossbeam-channel\" }\n"
+"crates/kouneli-types/Cargo.toml" = "\n[dependencies]\ncrossbeam-channel = { path = \"../../../stubs/crossbeam-channel\" }\n"

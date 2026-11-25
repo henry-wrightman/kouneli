@@ -2,7 +2,7 @@
 # branch protection turns on "Require review from Code Owners".
 #
 # This mirrors the agent guide: protected paths and the harness are human-only,
-# and the core crates need a human merge after review. Docs, `ami-sim` and
+# and the core crates need a human merge after review. Docs, `kouneli-sim` and
 # coverage-only tests are left unowned so agents may merge them after CI.
 
 # Protected paths (hard rule 1).
@@ -25,13 +25,13 @@
 /.gitleaks*             @henry-wrightman
 
 # Crates that need a human merge (autonomy table).
-/crates/ami-types/      @henry-wrightman
-/crates/ami-crypto/     @henry-wrightman
-/crates/ami-wire/       @henry-wrightman
-/crates/ami-route/      @henry-wrightman
-/crates/ami-link/       @henry-wrightman
-/crates/ami-iface/      @henry-wrightman
-/crates/ami-core/       @henry-wrightman
-/crates/ami-ffi/        @henry-wrightman
-/crates/ami-runner/     @henry-wrightman
-/crates/amid/           @henry-wrightman
+/crates/kouneli-types/      @henry-wrightman
+/crates/kouneli-crypto/     @henry-wrightman
+/crates/kouneli-wire/       @henry-wrightman
+/crates/kouneli-route/      @henry-wrightman
+/crates/kouneli-link/       @henry-wrightman
+/crates/kouneli-iface/      @henry-wrightman
+/crates/kouneli-core/       @henry-wrightman
+/crates/kouneli-ffi/        @henry-wrightman
+/crates/kouneli-runner/     @henry-wrightman
+/crates/kounelid/           @henry-wrightman

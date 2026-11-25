@@ -15,24 +15,24 @@ dependencies = [
 ]
 
 [[package]]
-name = "ami-core"
+name = "kouneli-core"
 version = "0.0.0"
 dependencies = [
- "ami-crypto",
- "ami-link",
- "ami-route",
- "ami-types",
- "ami-wire",
+ "kouneli-crypto",
+ "kouneli-link",
+ "kouneli-route",
+ "kouneli-types",
+ "kouneli-wire",
  "bytes",
  "tokio",
 ]
 
 [[package]]
-name = "ami-crypto"
+name = "kouneli-crypto"
 version = "0.0.0"
 dependencies = [
  "aes",
- "ami-types",
+ "kouneli-types",
  "cbc",
  "ed25519-dalek",
  "getrandom 0.2.17",
@@ -45,87 +45,87 @@ dependencies = [
 ]
 
 [[package]]
-name = "ami-delivery"
+name = "kouneli-delivery"
 version = "0.0.0"
 dependencies = [
- "ami-crypto",
- "ami-link",
- "ami-route",
- "ami-types",
- "ami-wire",
+ "kouneli-crypto",
+ "kouneli-link",
+ "kouneli-route",
+ "kouneli-types",
+ "kouneli-wire",
 ]
 
 [[package]]
-name = "ami-ffi"
+name = "kouneli-ffi"
 version = "0.0.0"
 dependencies = [
- "ami-core",
- "ami-iface",
- "ami-runner",
+ "kouneli-core",
+ "kouneli-iface",
+ "kouneli-runner",
  "bytes",
  "uniffi",
 ]
 
 [[package]]
-name = "ami-iface"
+name = "kouneli-iface"
 version = "0.0.0"
 dependencies = [
- "ami-types",
- "ami-wire",
+ "kouneli-types",
+ "kouneli-wire",
  "nix",
  "tokio",
 ]
 
 [[package]]
-name = "ami-link"
+name = "kouneli-link"
 version = "0.0.0"
 dependencies = [
- "ami-crypto",
- "ami-types",
- "ami-wire",
+ "kouneli-crypto",
+ "kouneli-types",
+ "kouneli-wire",
 ]
 
 [[package]]
-name = "ami-mode"
+name = "kouneli-mode"
 version = "0.0.0"
 dependencies = [
- "ami-crypto",
- "ami-types",
- "ami-wire",
+ "kouneli-crypto",
+ "kouneli-types",
+ "kouneli-wire",
 ]
 
 [[package]]
-name = "ami-node"
+name = "kouneli-node"
 version = "0.0.0"
 dependencies = [
- "ami-core",
- "ami-crypto",
- "ami-delivery",
- "ami-link",
- "ami-mode",
- "ami-route",
- "ami-transfer",
- "ami-types",
- "ami-wire",
+ "kouneli-core",
+ "kouneli-crypto",
+ "kouneli-delivery",
+ "kouneli-link",
+ "kouneli-mode",
+ "kouneli-route",
+ "kouneli-transfer",
+ "kouneli-types",
+ "kouneli-wire",
  "bytes",
 ]
 
 [[package]]
-name = "ami-route"
+name = "kouneli-route"
 version = "0.0.0"
 dependencies = [
- "ami-types",
- "ami-wire",
+ "kouneli-types",
+ "kouneli-wire",
 ]
 
 [[package]]
-name = "ami-runner"
+name = "kouneli-runner"
 version = "0.0.0"
 dependencies = [
- "ami-core",
- "ami-iface",
- "ami-node",
- "ami-sim",
+ "kouneli-core",
+ "kouneli-iface",
+ "kouneli-node",
+ "kouneli-sim",
  "bytes",
  "nix",
  "tokio",
@@ -133,44 +133,44 @@ dependencies = [
 ]
 
 [[package]]
-name = "ami-sim"
+name = "kouneli-sim"
 version = "0.0.0"
 dependencies = [
- "ami-core",
- "ami-iface",
- "ami-node",
- "ami-types",
+ "kouneli-core",
+ "kouneli-iface",
+ "kouneli-node",
+ "kouneli-types",
  "bytes",
 ]
 
 [[package]]
-name = "ami-transfer"
+name = "kouneli-transfer"
 version = "0.0.0"
 dependencies = [
- "ami-crypto",
- "ami-types",
+ "kouneli-crypto",
+ "kouneli-types",
 ]
 
 [[package]]
-name = "ami-types"
+name = "kouneli-types"
 version = "0.0.0"
 
 [[package]]
-name = "ami-wire"
+name = "kouneli-wire"
 version = "0.0.0"
 dependencies = [
- "ami-crypto",
- "ami-types",
+ "kouneli-crypto",
+ "kouneli-types",
 ]
 
 [[package]]
-name = "amid"
+name = "kounelid"
 version = "0.0.0"
 dependencies = [
- "ami-core",
- "ami-iface",
- "ami-node",
- "ami-runner",
+ "kouneli-core",
+ "kouneli-iface",
+ "kouneli-node",
+ "kouneli-runner",
  "bytes",
  "tokio",
 ]

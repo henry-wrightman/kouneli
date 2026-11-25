@@ -1,7 +1,7 @@
-description = "ami-route depends on ami-link, which §3 doesn't allow."
-expect = "ami-route may not depend on ami-link"
+description = "kouneli-route depends on kouneli-link, which §3 doesn't allow."
+expect = "kouneli-route may not depend on kouneli-link"
 
 [[replace]]
-file = "crates/ami-route/Cargo.toml"
-from = "ami-wire.workspace = true\n"
-to = "ami-wire.workspace = true\nami-link.workspace = true\n"
+file = "crates/kouneli-route/Cargo.toml"
+from = "kouneli-wire.workspace = true\n"
+to = "kouneli-wire.workspace = true\nkouneli-link.workspace = true\n"

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs the pinned reference Reticulum into its own virtual environment
 # (ADR 0004): exact versions, checked hashes, wheels only. Prints the venv's
-# Python, which the interop tests take from AMI_INTEROP_PYTHON.
+# Python, which the interop tests take from KOUNELI_INTEROP_PYTHON.
 # Usage: interop/setup.sh [python]   (default: python3.12)
 set -eu
 

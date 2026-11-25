@@ -2,6 +2,6 @@ description = "A build script outside the crate."
 expect = "custom build script path"
 
 [[replace]]
-file = "crates/ami-types/Cargo.toml"
-from = "name = \"ami-types\"\n"
-to = "name = \"ami-types\"\nbuild = \"../../docs/build.rs\"\n"
+file = "crates/kouneli-types/Cargo.toml"
+from = "name = \"kouneli-types\"\n"
+to = "name = \"kouneli-types\"\nbuild = \"../../docs/build.rs\"\n"

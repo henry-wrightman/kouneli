@@ -1,6 +1,6 @@
 [package]
 name = "xtask"
-description = "Ami harness checks (dev-only, never shipped)"
+description = "Kouneli harness checks (dev-only, never shipped)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -1,4 +1,4 @@
-// A debug-only app that runs Ami nodes for the interop suite (ADR 0010):
+// A debug-only app that runs Kouneli nodes for the interop suite (ADR 0010):
 // the host drives it through adb, over a control channel on the device's
 // 127.0.0.1. Never published; `just interop-android` builds and installs it.
 
@@ -7,10 +7,10 @@ plugins {
 }
 
 android {
-    namespace = "ami.rig"
+    namespace = "kouneli.rig"
     compileSdk = 36
     defaultConfig {
-        applicationId = "ami.rig"
+        applicationId = "kouneli.rig"
         minSdk = 24
         targetSdk = 36
         versionCode = 1
@@ -31,6 +31,6 @@ dependencyLocking {
 }
 
 dependencies {
-    implementation(project(":ami"))
+    implementation(project(":kouneli"))
     implementation(libs.coroutines.core)
 }

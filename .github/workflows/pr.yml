@@ -61,7 +61,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           git diff "origin/$BASE_REF...HEAD" > "$RUNNER_TEMP/pr.diff"
-          cargo mutants --in-diff "$RUNNER_TEMP/pr.diff" --package ami-wire --package ami-route --package ami-link
+          cargo mutants --in-diff "$RUNNER_TEMP/pr.diff" --package kouneli-wire --package kouneli-route --package kouneli-link
 
   fuzz:
     name: Short fuzz

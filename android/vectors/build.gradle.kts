@@ -1,4 +1,4 @@
-// The API vectors (API-2) through the Kotlin UniFFI writes for `ami-ffi`,
+// The API vectors (API-2) through the Kotlin UniFFI writes for `kouneli-ffi`,
 // against the host library (ADR 0008). `just kotlin-check` builds the
 // library, writes its Kotlin and the vectors' JSON, and passes their paths.
 
@@ -25,9 +25,9 @@ dependencies {
     testRuntimeOnly(libs.junit.launcher)
 }
 
-// The generated bindings: `cargo xtask bindgen --out <ami.bindings>`.
+// The generated bindings: `cargo xtask bindgen --out <kouneli.bindings>`.
 sourceSets.main {
-    kotlin.srcDir(providers.gradleProperty("ami.bindings").orElse("build/no-bindings"))
+    kotlin.srcDir(providers.gradleProperty("kouneli.bindings").orElse("build/no-bindings"))
 }
 
 tasks.test {
@@ -37,8 +37,8 @@ tasks.test {
     // up to date and skip the tests. They take seconds: always run them.
     outputs.upToDateWhen { false }
     doFirst {
-        systemProperty("jna.library.path", required("ami.library"))
-        systemProperty("ami.vectors", required("ami.vectors"))
+        systemProperty("jna.library.path", required("kouneli.library"))
+        systemProperty("kouneli.vectors", required("kouneli.vectors"))
     }
     testLogging {
         events("passed", "skipped", "failed")

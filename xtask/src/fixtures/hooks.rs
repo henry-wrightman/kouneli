@@ -20,11 +20,11 @@ const BLOCKED: i32 = 2;
 const ALLOWED: [(&str, &str); 4] = [
     (
         "guard_paths",
-        r#"{"tool_input":{"file_path":"crates/ami-wire/src/lib.rs"}}"#,
+        r#"{"tool_input":{"file_path":"crates/kouneli-wire/src/lib.rs"}}"#,
     ),
     (
         "guard_paths",
-        r#"{"tool_input":{"file_path":".claude/worktrees/some-session/crates/ami-wire/src/lib.rs"}}"#,
+        r#"{"tool_input":{"file_path":".claude/worktrees/some-session/crates/kouneli-wire/src/lib.rs"}}"#,
     ),
     (
         "guard_shell",
@@ -32,7 +32,7 @@ const ALLOWED: [(&str, &str); 4] = [
     ),
     (
         "guard_shell",
-        r#"{"tool_input":{"command":"sed -i '' s/a/b/ .claude/worktrees/some-session/crates/ami-wire/src/lib.rs"}}"#,
+        r#"{"tool_input":{"command":"sed -i '' s/a/b/ .claude/worktrees/some-session/crates/kouneli-wire/src/lib.rs"}}"#,
     ),
 ];
 

@@ -1,0 +1,119 @@
+//! The node's own announces (spec §8, decision register D30, D44). Each is
+//! signed once and queued on the interfaces it is for, and the node keeps
+//! the last one it sent on each interface. A path request is answered with
+//! the one last sent on its interface, which a neighbour there that heard it
+//! takes as a duplicate, so answering spends no signature and none of the
+//! destination's announce rate at that neighbour (D20).
+
+use kouneli_crypto::fill_random;
+use kouneli_route::Millis;
+use kouneli_types::InterfaceId;
+use kouneli_types::limits::MTU;
+use kouneli_wire::{
+    EMISSION_RANDOM_LEN, NameHash, Packet, SignedAnnounce, destination_hash, random_hash_at,
+    sign_announce,
+};
+
+use super::Engine;
+
+impl Engine {
+    /// Signs a fresh announce for `name` and queues it on `interfaces`. An
+    /// interface that has just opened gets a fresh one too: a neighbour
+    /// that heard an earlier announce over a connection that has since
+    /// closed would take a copy of it as a duplicate and keep its old path.
+    pub(super) fn announce_fresh(
+        &mut self,
+        name: NameHash,
+        interfaces: &[InterfaceId],
+        now: Millis,
+    ) {
+        let Some(signed) = self.sign_announce(name, now) else {
+            return;
+        };
+        for interface in interfaces {
+            self.announced
+                .insert((signed.destination(), *interface), signed.clone());
+            self.queue_announce(&signed, *interface, 0);
+        }
+    }
+
+    /// Queues the announce for `name` last sent on `interface` again, with
+    /// this context byte, which isn't signed. With none sent there yet, a
+    /// fresh one is signed and kept for `interface`.
+    pub(super) fn announce_latest(
+        &mut self,
+        name: NameHash,
+        interface: InterfaceId,
+        context: u8,
+        now: Millis,
+    ) {
+        let key = (destination_hash(&name, &self.identity), interface);
+        let signed = match self.announced.get(&key).cloned() {
+            Some(signed) => signed,
+            None => {
+                let Some(signed) = self.sign_announce(name, now) else {
+                    return;
+                };
+                self.announced.insert(key, signed.clone());
+                signed
+            }
+        };
+        self.queue_announce(&signed, interface, context);
+    }
+
+    /// Signs an announce for `name` made at `now`. A time is used up only
+    /// once randomness has been drawn, so a failure leaves nothing to store.
+    pub(super) fn sign_announce(&mut self, name: NameHash, now: Millis) -> Option<SignedAnnounce> {
+        let mut random = [0_u8; EMISSION_RANDOM_LEN];
+        fill_random(&mut random).ok()?;
+        let time = self.emission.next(now)?;
+        let random = random_hash_at(random, time)?;
+        // Opens with Kouneli mode's field while the node offers it (ADR 0013).
+        sign_announce(&self.keys, &name, &random, None, self.announce_app_data()).ok()
+    }
+
+    /// Unix time is `unix_secs` at `now`, for announces' emission times
+    /// (spec §8, D58). Until a driver says, the node counts on from the
+    /// last time instead. Say again whenever the clock may have been set.
+    pub fn set_unix_time(&mut self, now: Millis, unix_secs: u64) {
+        self.emission.set_unix_time(now, unix_secs);
+    }
+
+    /// The driver stores emission times across restarts, and last stored
+    /// `stored`. From now on frames wait while the latest time used is past
+    /// the one stored: see [`Engine::emission_to_store`].
+    pub fn keep_emission_times(&mut self, stored: u64) {
+        self.emission.keep(stored);
+    }
+
+    /// The emission time to store before any more frames leave, if the
+    /// driver keeps them and a time past the one stored has been used: that
+    /// time plus [`crate::EMISSION_RESERVE`], so the driver writes again
+    /// only once the reserve is used up.
+    #[must_use]
+    pub fn emission_to_store(&self) -> Option<u64> {
+        self.emission.to_store()
+    }
+
+    /// The driver has stored emission time `time`.
+    pub fn emission_stored(&mut self, time: u64) {
+        self.emission.stored(time);
+    }
+
+    pub(super) fn queue_announce(
+        &mut self,
+        signed: &SignedAnnounce,
+        interface: InterfaceId,
+        context: u8,
+    ) {
+        let queued = Packet {
+            context,
+            ..signed.packet()
+        }
+        .encode(MTU)
+        .is_ok_and(|bytes| self.outbound.push_announce((interface, bytes)));
+        if !queued {
+            self.announces_dropped = self.announces_dropped.saturating_add(1);
+        }
+    }
+}

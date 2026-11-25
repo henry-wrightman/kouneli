@@ -1,6 +1,6 @@
 """A TCP proxy that records every frame between two Reticulum-framed peers.
 
-Ami's own code, standard library only. It listens on one address, connects
+Kouneli's own code, standard library only. It listens on one address, connects
 each accepted client to the target, passes bytes through unchanged, and
 writes each complete frame it sees as a JSON line: the direction ("a2b" from
 the client to the target, "b2a" back), the time in seconds it reached the
