@@ -1,0 +1,74 @@
+# Fuzz targets for kouneli-link (spec §6, §15). Run with
+# `cargo +nightly fuzz run <target>` from this directory, or all of them with
+# the CI fuzz script.
+#
+# This is its own workspace and never ships. libfuzzer-sys is approved for fuzz
+# crates only (decision register D4).
+
+[package]
+name = "kouneli-link-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+kouneli-link = { path = ".." }
+kouneli-wire = { path = "../../kouneli-wire" }
+kouneli-crypto = { path = "../../kouneli-crypto" }
+kouneli-types = { path = "../../kouneli-types" }
+
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "open_single"
+path = "fuzz_targets/open_single.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "proof"
+path = "fuzz_targets/proof.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "link_request"
+path = "fuzz_targets/link_request.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "link_proof"
+path = "fuzz_targets/link_proof.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "link_data"
+path = "fuzz_targets/link_data.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "envelope"
+path = "fuzz_targets/envelope.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "link_table"
+path = "fuzz_targets/link_table.rs"
+test = false
+doc = false
+bench = false

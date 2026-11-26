@@ -1,7 +1,0 @@
-description = "ami-wire hashes with sha2 itself instead of through ami-crypto."
-expect = "ami-wire may not depend on sha2"
-
-[[replace]]
-file = "crates/ami-wire/Cargo.toml"
-from = "ami-crypto.workspace = true\n"
-to = "ami-crypto.workspace = true\nsha2.workspace = true\n"

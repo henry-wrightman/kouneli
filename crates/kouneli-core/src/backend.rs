@@ -1,0 +1,98 @@
+//! The internal backend trait (spec §4, decision register D29). No backend
+//! type appears in the public API: [`crate::Kouneli`] wraps one.
+
+use bytes::Bytes;
+use kouneli_types::{
+    Aspect, Destination, GroupId, IdentityHash, LinkQuality, Priority, SendError, SendOptions,
+    SendReceipt,
+};
+
+/// What a node needs from the protocol underneath. A backend hands what it
+/// receives to the node's [`crate::Inboxes`].
+pub trait Backend: Send + Sync {
+    /// The node's identity.
+    fn local_identity(&self) -> IdentityHash;
+
+    /// The node's destination for `aspect`, which it starts accepting and
+    /// announcing.
+    fn register(&self, aspect: &Aspect) -> Destination;
+
+    /// Whether `to` is one of the node's own destinations, which a group send
+    /// leaves out (spec §12).
+    fn is_local(&self, to: &Destination) -> bool;
+
+    /// The largest payload `to` accepts, after the class byte (D29).
+    fn max_payload(&self, to: &Destination) -> usize;
+
+    /// Queues `payload`, already checked against [`Backend::max_payload`],
+    /// in `class`'s outbound queue.
+    ///
+    /// # Errors
+    ///
+    /// The section 12 reasons it can't be sent.
+    fn send(
+        &self,
+        to: &Destination,
+        class: Priority,
+        payload: Bytes,
+    ) -> Result<SendReceipt, SendError>;
+
+    /// Queues `payload`, already checked against [`Backend::max_payload`],
+    /// with `options`, whose hold isn't zero: held for up to
+    /// [`SendOptions::held_for`], sent again when `to` appears, until
+    /// delivered or the hold ends (spec §12, ADR 0012). Taking the options
+    /// lets later ones, such as custody, arrive without a new signature. A
+    /// backend that can't hold says so.
+    ///
+    /// # Errors
+    ///
+    /// The section 12 reasons it can't be held, or
+    /// [`SendError::Unsupported`] if this backend doesn't hold.
+    fn send_held(
+        &self,
+        to: &Destination,
+        class: Priority,
+        payload: Bytes,
+        options: &SendOptions,
+    ) -> Result<SendReceipt, SendError> {
+        let _ = (to, class, payload, options);
+        Err(SendError::Unsupported)
+    }
+
+    /// The node is closing: messages held for later sends end, their
+    /// receipts unconfirmed (spec §12). Nothing to do for a backend that
+    /// doesn't hold.
+    fn close(&self) {}
+
+    /// Sends `payload` in `class` to `group`'s `members`, the node's own left
+    /// out, in the order given, and returns each member's result, as a
+    /// group send's receipt lists them. `None` leaves the send to `kouneli-core`,
+    /// one copy per member (§12): a backend without group delivery, or with
+    /// no member it could reach by one transmission (ADR 0016).
+    fn send_group(
+        &self,
+        group: &GroupId,
+        members: &[Destination],
+        class: Priority,
+        payload: &Bytes,
+    ) -> Option<Vec<(Destination, Result<SendReceipt, SendError>)>> {
+        let _ = (group, members, class, payload);
+        None
+    }
+
+    /// The application defined `group`, whose distinct `members` are given.
+    /// Group delivery's stage 2 takes keys only for groups the node's own
+    /// application defined (ADR 0016). Nothing to do for a backend without
+    /// it.
+    fn group_defined(&self, group: &GroupId, members: &[Destination]) {
+        let _ = (group, members);
+    }
+
+    /// The application forgot `group`, and any keys for it go too.
+    fn group_forgotten(&self, group: &GroupId) {
+        let _ = group;
+    }
+
+    /// Recent round-trip time and loss to `peer`, if a link is open (D14).
+    fn link_quality(&self, peer: &IdentityHash) -> Option<LinkQuality>;
+}

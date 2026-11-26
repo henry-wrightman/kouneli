@@ -2,4 +2,4 @@ description = "The library target points at a non-standard file."
 expect = "custom target path in `[lib]`"
 
 [append]
-"crates/ami-types/Cargo.toml" = "\n[lib]\npath = \"src/other.rs\"\n"
+"crates/kouneli-types/Cargo.toml" = "\n[lib]\npath = \"src/other.rs\"\n"

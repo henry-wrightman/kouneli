@@ -1,4 +1,4 @@
-# Ami development commands. `just check` is the gate the Stop hook and CI run.
+# Kouneli development commands. `just check` is the gate the Stop hook and CI run.
 
 # Lint levels come only from the workspace config; flags from the environment
 # could lower them (for example `--cap-lints warn`).
@@ -6,7 +6,7 @@ export RUSTFLAGS := ""
 export CARGO_ENCODED_RUSTFLAGS := ""
 export RUSTDOCFLAGS := "-D warnings"
 
-# The Android targets `ami-ffi` builds for (ADR 0006).
+# The Android targets `kouneli-ffi` builds for (ADR 0006).
 android_targets := "aarch64-linux-android armv7-linux-androideabi x86_64-linux-android"
 
 # List the recipes.
@@ -55,11 +55,11 @@ gate base="origin/main":
     just check
     tools/testing/heavy.sh just mutants {{ quote(base) }}
 
-# Mutation testing of the protocol crates (spec §15, plus ami-node,
-# ami-delivery and ami-mode) changed since `base`, at two jobs at most. New
-# files must be added to git first. ami-delivery's and ami-mode's state
+# Mutation testing of the protocol crates (spec §15, plus kouneli-node,
+# kouneli-delivery and kouneli-mode) changed since `base`, at two jobs at most. New
+# files must be added to git first. kouneli-delivery's and kouneli-mode's state
 # machines are partly tested through the engine, so each one's mutants run
-# against ami-node's tests too, in a run of its own: the test packages given
+# against kouneli-node's tests too, in a run of its own: the test packages given
 # apply to every mutant in a run.
 mutants base="origin/main":
     #!/usr/bin/env bash
@@ -71,8 +71,8 @@ mutants base="origin/main":
     engine_tested=()
     for c in $(tools/testing/changed-crates.sh {{ quote(base) }}); do
         case "$c" in
-            ami-wire|ami-route|ami-link|ami-node) args+=(--package "$c") ;;
-            ami-delivery|ami-mode) engine_tested+=("$c") ;;
+            kouneli-wire|kouneli-route|kouneli-link|kouneli-node) args+=(--package "$c") ;;
+            kouneli-delivery|kouneli-mode) engine_tested+=("$c") ;;
         esac
     done
     if [ ${#args[@]} -eq 0 ] && [ ${#engine_tested[@]} -eq 0 ]; then echo "mutants: no protocol crate changed"; exit 0; fi
@@ -81,7 +81,7 @@ mutants base="origin/main":
     fi
     for c in ${engine_tested[@]+"${engine_tested[@]}"}; do
         cargo mutants --in-diff target/mutants.diff --jobs 2 --package "$c" \
-            --test-package "$c" --test-package ami-node
+            --test-package "$c" --test-package kouneli-node
     done
 
 # Fail if any file isn't formatted.
@@ -124,13 +124,13 @@ interop python="python3.12":
     #!/bin/sh
     set -eu
     python="$(sh interop/setup.sh {{python}})"
-    AMI_INTEROP_PYTHON="$python" tools/testing/heavy.sh cargo test -p amid --test 'interop*' --locked -- --ignored
+    KOUNELI_INTEROP_PYTHON="$python" tools/testing/heavy.sh cargo test -p kounelid --test 'interop*' --locked -- --ignored
 
 # Format the code.
 fmt:
     cargo fmt --all
 
-# The API vectors (API-2) through the Kotlin UniFFI writes for `ami-ffi`, on
+# The API vectors (API-2) through the Kotlin UniFFI writes for `kouneli-ffi`, on
 # the host JVM (ADR 0008): builds the host library, writes its Kotlin and the
 # vectors' JSON into target/kotlin, and runs android/vectors with the pinned
 # Gradle wrapper. Needs a JDK 17 or later (JAVA_HOME, or one macOS knows);
@@ -142,18 +142,18 @@ kotlin-check:
     [ -n "$java_home" ] || { echo "kotlin-check: set JAVA_HOME to a JDK 17 or later" >&2; exit 1; }
     case "$(uname -s)" in Darwin) ext=dylib ;; *) ext=so ;; esac
     out="$PWD/target/kotlin"
-    cargo build -p ami-ffi --locked
+    cargo build -p kouneli-ffi --locked
     rm -rf "$out/bindings"
-    cargo run -p xtask --features bindgen --locked -- bindgen --config crates/ami-ffi/bindgen.toml \
-        --library "target/debug/libami_ffi.$ext" --out "$out/bindings"
+    cargo run -p xtask --features bindgen --locked -- bindgen --config crates/kouneli-ffi/bindgen.toml \
+        --library "target/debug/libkouneli_ffi.$ext" --out "$out/bindings"
     cargo xtask vectors-json --out "$out/vectors.json"
     cd android
     JAVA_HOME="$java_home" ./gradlew --console=plain :vectors:test \
-        -Pami.bindings="$out/bindings" -Pami.library="$out/../debug" -Pami.vectors="$out/vectors.json"
+        -Pkouneli.bindings="$out/bindings" -Pkouneli.library="$out/../debug" -Pkouneli.vectors="$out/vectors.json"
 
-# The Android library, android/ami (ADR 0007, 0009): the Kotlin UniFFI writes
-# for `ami-ffi`, the Bluetooth LE transport and the start helper. Runs its
-# unit tests and lint, and builds the AAR into android/ami/build/outputs/aar,
+# The Android library, android/kouneli (ADR 0007, 0009): the Kotlin UniFFI writes
+# for `kouneli-ffi`, the Bluetooth LE transport and the start helper. Runs its
+# unit tests and lint, and builds the AAR into android/kouneli/build/outputs/aar,
 # with target/android/jniLibs inside when `just android` has built them.
 # Needs a JDK 17 or later and the Android SDK at ANDROID_HOME; no device.
 android-library:
@@ -164,14 +164,14 @@ android-library:
     [ -n "${ANDROID_HOME:-}" ] || { echo "android-library: set ANDROID_HOME to the Android SDK" >&2; exit 1; }
     case "$(uname -s)" in Darwin) ext=dylib ;; *) ext=so ;; esac
     out="$PWD/target/kotlin"
-    cargo build -p ami-ffi --locked
+    cargo build -p kouneli-ffi --locked
     rm -rf "$out/bindings"
-    cargo run -p xtask --features bindgen --locked -- bindgen --config crates/ami-ffi/bindgen.toml \
-        --library "target/debug/libami_ffi.$ext" --out "$out/bindings"
+    cargo run -p xtask --features bindgen --locked -- bindgen --config crates/kouneli-ffi/bindgen.toml \
+        --library "target/debug/libkouneli_ffi.$ext" --out "$out/bindings"
     jni="$PWD/target/android/jniLibs"
     cd android
-    JAVA_HOME="$java_home" ./gradlew --console=plain :ami:testDebugUnitTest :ami:lintRelease :ami:assembleRelease \
-        -Pami.bindings="$out/bindings" -Pami.jniLibs="$jni"
+    JAVA_HOME="$java_home" ./gradlew --console=plain :kouneli:testDebugUnitTest :kouneli:lintRelease :kouneli:assembleRelease \
+        -Pkouneli.bindings="$out/bindings" -Pkouneli.jniLibs="$jni"
 
 # The interop rig app (android/rig, ADR 0010), with the native libraries,
 # installed on each adb serial given, with its Bluetooth permissions granted.
@@ -186,30 +186,30 @@ android-rig +serials:
     just android
     built="$PWD/target/android"
     (cd android && JAVA_HOME="$java_home" ./gradlew --console=plain :rig:assembleDebug \
-        -Pami.bindings="$built/kotlin" -Pami.jniLibs="$built/jniLibs")
+        -Pkouneli.bindings="$built/kotlin" -Pkouneli.jniLibs="$built/jniLibs")
     for serial in {{ serials }}; do
         adb -s "$serial" install -r android/rig/build/outputs/apk/debug/rig-debug.apk
         for permission in BLUETOOTH_SCAN BLUETOOTH_CONNECT BLUETOOTH_ADVERTISE ACCESS_FINE_LOCATION; do
-            adb -s "$serial" shell pm grant ami.rig "android.permission.$permission" 2>/dev/null || true
+            adb -s "$serial" shell pm grant kouneli.rig "android.permission.$permission" 2>/dev/null || true
         done
     done
 
-# The Phase 1 interop suite with Ami on an Android device (ADR 0010): the
+# The Phase 1 interop suite with Kouneli on an Android device (ADR 0010): the
 # rig app on `serial`, the pinned reference on this machine's 127.0.0.1. UDP
 # needs an emulator. Tests run one at a time, against one rig.
 interop-android serial python="python3.12": (android-rig serial)
     #!/bin/sh
     set -eu
     python="$(sh interop/setup.sh {{python}})"
-    AMI_INTEROP_PYTHON="$python" AMI_INTEROP_ANDROID={{ quote(serial) }} tools/testing/heavy.sh \
-        cargo test -p amid --test 'interop*' --locked -- --ignored --test-threads 1
+    KOUNELI_INTEROP_PYTHON="$python" KOUNELI_INTEROP_ANDROID={{ quote(serial) }} tools/testing/heavy.sh \
+        cargo test -p kounelid --test 'interop*' --locked -- --ignored --test-threads 1
 
-# Ami to Ami over Bluetooth LE between two phones (D71, ADR 0010), with the
+# Kouneli to Kouneli over Bluetooth LE between two phones (D71, ADR 0010), with the
 # rig app on both. Needs Bluetooth on and the phones near each other.
 interop-ble a b: (android-rig a b)
-    AMI_INTEROP_BLE="{{ a }} {{ b }}" cargo test -p amid --test ble_phones --locked -- --ignored
+    KOUNELI_INTEROP_BLE="{{ a }} {{ b }}" cargo test -p kounelid --test ble_phones --locked -- --ignored
 
-# Clippy on `ami-ffi` and everything under it for each Android target, so
+# Clippy on `kouneli-ffi` and everything under it for each Android target, so
 # code that only Android compiles is linted too (ADR 0006). Needs only the
 # targets' standard libraries, which rustup adds once; no NDK or device.
 android-check:
@@ -217,11 +217,11 @@ android-check:
     set -euo pipefail
     for target in {{ android_targets }}; do
         rustup target add "$target" >/dev/null
-        cargo clippy -p ami-ffi --target "$target" --locked -- -D warnings
+        cargo clippy -p kouneli-ffi --target "$target" --locked -- -D warnings
     done
 
-# Builds `ami-ffi` for each Android target and writes its Kotlin, into
-# target/android: jniLibs/<abi>/libami_ffi.so for an Android library, and
+# Builds `kouneli-ffi` for each Android target and writes its Kotlin, into
+# target/android: jniLibs/<abi>/libkouneli_ffi.so for an Android library, and
 # kotlin/ (ADR 0006, Phase 2 item 7). Needs the Android NDK at
 # ANDROID_NDK_HOME, but no device. `api` is the lowest Android API level the
 # libraries run on.
@@ -251,10 +251,10 @@ android api="24":
         upper="$(echo "$target" | tr 'a-z-' 'A-Z_')"
         lower="${target//-/_}"
         env "CARGO_TARGET_${upper}_LINKER=$linker" "CC_$lower=$linker" "AR_$lower=$bin/llvm-ar" \
-            cargo build -p ami-ffi --release --locked --target "$target"
+            cargo build -p kouneli-ffi --release --locked --target "$target"
         mkdir -p "$out/jniLibs/$abi"
-        cp "target/$target/release/libami_ffi.so" "$out/jniLibs/$abi/"
+        cp "target/$target/release/libkouneli_ffi.so" "$out/jniLibs/$abi/"
     done
-    cargo run -p xtask --features bindgen --locked -- bindgen --config crates/ami-ffi/bindgen.toml \
-        --library target/aarch64-linux-android/release/libami_ffi.so --out "$out/kotlin"
+    cargo run -p xtask --features bindgen --locked -- bindgen --config crates/kouneli-ffi/bindgen.toml \
+        --library target/aarch64-linux-android/release/libkouneli_ffi.so --out "$out/kotlin"
     echo "android: libraries in $out/jniLibs, Kotlin in $out/kotlin"

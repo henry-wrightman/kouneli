@@ -6,7 +6,7 @@ Each entry says what was chosen, why, and when to revisit it. A decision that ne
 
 ## The MVP
 
-Two or more `amid` nodes on Linux exchange announces, single packets, links and chunked transfers with each other and with the pinned reference Reticulum, over TCP and UDP. Kizuna validators on one machine finalize transfers through Ami (Kizuna's milestone M2).
+Two or more `kounelid` nodes on Linux exchange announces, single packets, links and chunked transfers with each other and with the pinned reference Reticulum, over TCP and UDP. Kizuna validators on one machine finalize transfers through Kouneli (Kizuna's milestone M2).
 
 The MVP covers Phase 1 checklist items 4–14 without RNode. RNode and the real-radio measurements come straight after it, and Phase 1 still needs them to pass its gate.
 
@@ -14,7 +14,7 @@ The MVP covers Phase 1 checklist items 4–14 without RNode. RNode and the real-
 
 ### D1. Async runtime
 
-Tokio, kept to the edges: its runtime runs only in `ami-iface` and `amid`, and `ami-core` uses only its `sync` primitives. The full reasoning is in ADR 0003.
+Tokio, kept to the edges: its runtime runs only in `kouneli-iface` and `kounelid`, and `kouneli-core` uses only its `sync` primitives. The full reasoning is in ADR 0003.
 
 ### D2. Crypto libraries
 
@@ -24,7 +24,7 @@ Tokio, kept to the edges: its runtime runs only in `ami-iface` and `amid`, and `
   - `getrandom`, for the operating system's random number generator. The curve crates use `rand_core` for traits only, without its `getrandom` feature.
   - `zeroize` for secrets
   - `subtle` for constant-time comparison
-- **Use:** only inside `ami-crypto` (spec §9).
+- **Use:** only inside `kouneli-crypto` (spec §9).
 - **Token handling:** the MAC is checked in constant time before any decryption or padding check. Failure returns a single error with no detail, so the code never acts as a padding oracle.
 - **Why:** these crates are widely reviewed and used, and come with no C toolchain or `unsafe` of our own. Using one generation keeps `multiple-versions = "deny"` passing.
 - **Revisit when:** a crate has a security advisory, or the external review in Phase 4 asks for a change.
@@ -39,15 +39,15 @@ Tokio, kept to the edges: its runtime runs only in `ami-iface` and `amid`, and `
 
 | Crate | Where | Why |
 | --- | --- | --- |
-| `bytes` 1.x | `ami-core` and up | The §12 API uses `Bytes`. Spec §3 lets `ami-types` depend on nothing, so the §12 types that carry payloads live in `ami-core` (D5). |
-| `tokio` 1.x | Runtime in `ami-iface` and `amid`; `sync` only in `ami-core` | D1 |
-| `serialport` | `ami-iface`, behind a feature | RNode over USB. Default features stay off, so release builds don't link the system udev library, and ports are named in the configuration. `deny.toml` checks all features, so the udev crates still need approval. |
-| `toml` with `serde` | `amid` configuration; dev-dependency of `ami-core` for the vector runner | Both are approved today with reasons that start "xtask only", and `check-release-deps` fails any shipped crate that reaches them. Shipping them in `amid` means the human rewrites those reasons in `deny.toml`. The dev-dependency needs no change. |
-| `tracing` | `ami-core`, `ami-iface`, `amid`; `tracing-subscriber` with default features off (plain-text output only) in `amid` | Structured logs for operating relays. |
-| `proptest` | Dev-dependency only, if it passes `multiple-versions = "deny"` | The round-trip property tests that spec §6 requires. If it brings duplicate `rand` or `getrandom` versions, each fuzz target asserts the round trip instead, and unit tests replay its saved inputs. Not added so far: `ami-wire` uses fuzz targets plus seeded generators in its tests. |
+| `bytes` 1.x | `kouneli-core` and up | The §12 API uses `Bytes`. Spec §3 lets `kouneli-types` depend on nothing, so the §12 types that carry payloads live in `kouneli-core` (D5). |
+| `tokio` 1.x | Runtime in `kouneli-iface` and `kounelid`; `sync` only in `kouneli-core` | D1 |
+| `serialport` | `kouneli-iface`, behind a feature | RNode over USB. Default features stay off, so release builds don't link the system udev library, and ports are named in the configuration. `deny.toml` checks all features, so the udev crates still need approval. |
+| `toml` with `serde` | `kounelid` configuration; dev-dependency of `kouneli-core` for the vector runner | Both are approved today with reasons that start "xtask only", and `check-release-deps` fails any shipped crate that reaches them. Shipping them in `kounelid` means the human rewrites those reasons in `deny.toml`. The dev-dependency needs no change. |
+| `tracing` | `kouneli-core`, `kouneli-iface`, `kounelid`; `tracing-subscriber` with default features off (plain-text output only) in `kounelid` | Structured logs for operating relays. |
+| `proptest` | Dev-dependency only, if it passes `multiple-versions = "deny"` | The round-trip property tests that spec §6 requires. If it brings duplicate `rand` or `getrandom` versions, each fuzz target asserts the round trip instead, and unit tests replay its saved inputs. Not added so far: `kouneli-wire` uses fuzz targets plus seeded generators in its tests. |
 | `libfuzzer-sys` 0.4 | Fuzz crates only (`crates/<crate>/fuzz`), each its own workspace that never ships | Fuzz targets for every parser (spec §6, §15). It brings `arbitrary`, `cc`, `jobserver`, `libc`, `shlex` and `find-msvc-tools`. libFuzzer itself is NCSA-licensed. Approved by the human on 2026-11-14. Fuzz workspaces sit outside the root cargo-deny graph. |
 
-- **Not requested:** a command-line parser crate. `amid` has few flags, so it parses its arguments with the standard library.
+- **Not requested:** a command-line parser crate. `kounelid` has few flags, so it parses its arguments with the standard library.
 - **Approval:** merging this register approves these crates in principle. Each crate's first PR carries the `deny.toml` and root `Cargo.toml` patch for the human to apply. That patch lists every transitive crate with a major-version pin and a reason.
 
 ### D5. `Inbound` methods (spec §12 patch)
@@ -56,7 +56,7 @@ Tokio, kept to the edges: its runtime runs only in `ami-iface` and `amid`, and `
   - `try_recv`, which never waits
   - `async fn recv`, which works on any executor. After the node closes, it still returns the messages already queued, then `None`.
   - the number of queued messages and the number of dropped messages
-- **Where:** `Inbound` and the message type it yields live in `ami-core`, which may use Tokio's `sync` primitives to wake `recv` (D1). `ami-types` keeps the plain types: hashes, destinations, priority classes, limits, `SendError` and receipts.
+- **Where:** `Inbound` and the message type it yields live in `kouneli-core`, which may use Tokio's `sync` primitives to wake `recv` (D1). `kouneli-types` keeps the plain types: hashes, destinations, priority classes, limits, `SendError` and receipts.
 - **Why:** these match Kizuna's placeholder, which already has `try_recv` and the counters, and they force no runtime on applications (D1).
 - **Revisit when:** an application needs a `Stream`. One can be added later without breaking these methods.
 
@@ -76,7 +76,7 @@ Tokio, kept to the edges: its runtime runs only in `ami-iface` and `amid`, and `
 
 ADR 0004 confirms the 500-byte limit, the token format and the verification of relayed link proofs, and its spec patch removes those markers.
 
-- **Choice:** until the interop rig confirms the rest, Ami implements the spec text as written, taking the stricter reading wherever one exists:
+- **Choice:** until the interop rig confirms the rest, Kouneli implements the spec text as written, taking the stricter reading wherever one exists:
   - relayed link proofs are verified
   - older announcements are dropped
   - packets are limited to 500 bytes
@@ -89,7 +89,7 @@ ADR 0004 confirms the 500-byte limit, the token format and the verification of r
 
 ### D8. Limits
 
-Every limit is a named constant in `ami-types`. `amid` may lower one but never raise it above the hard cap. These are the starting values, all *provisional*:
+Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but never raise it above the hard cap. These are the starting values, all *provisional*:
 
 | Table or queue | Value |
 | --- | --- |
@@ -122,7 +122,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 ### D10. Identity keys
 
 - **Choice:**
-  - Keys are stored as a file in a data directory that the node is given: `amid`'s own, or the one an application passes when it links `ami-core` in-process (D11).
+  - Keys are stored as a file in a data directory that the node is given: `kounelid`'s own, or the one an application passes when it links `kouneli-core` in-process (D11).
   - The file is created in one step with mode 0600, so the umask never leaves it readable even for a moment. Creation never replaces existing keys: creators take a lock and look for the file again under it.
   - On load, the node refuses to start if any of these hold:
     - the file is a symlink
@@ -135,10 +135,10 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 
 ### D11. Control interface and Kizuna integration
 
-- **Control interface:** `amid` is controlled over a Unix socket with mode 0600, using length-prefixed frames. There is no network control port.
-- **Kizuna integration:** for the MVP, Kizuna links `ami-core` in-process. `amid` serves relays and testing.
+- **Control interface:** `kounelid` is controlled over a Unix socket with mode 0600, using length-prefixed frames. There is no network control port.
+- **Kizuna integration:** for the MVP, Kizuna links `kouneli-core` in-process. `kounelid` serves relays and testing.
 - **Why:** a local socket can't be reached from the network. Running in-process avoids an IPC protocol that nothing else needs yet.
-- **Revisit when:** several applications share one node on a device, which means `amid` takes clients over IPC.
+- **Revisit when:** several applications share one node on a device, which means `kounelid` takes clients over IPC.
 
 ### D12. Interface exposure
 
@@ -190,11 +190,11 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 
 ### D19. The announce context flag is unsigned
 
-- **Finding:** in the announce layout Ami assumes (ADR 0004, *observe*), the context flag isn't signed. The signed bytes are the same whether 32 bytes count as a ratchet or as the start of the app data. So one signature verifies two readings:
+- **Finding:** in the announce layout Kouneli assumes (ADR 0004, *observe*), the context flag isn't signed. The signed bytes are the same whether 32 bytes count as a ratchet or as the start of the app data. So one signature verifies two readings:
   - an attacker can strip a ratchet, whose bytes then lead the app data
   - or promote the first 32 bytes of app data to a ratchet
 - **Choice:** accept it for compatibility mode. The MVP never encrypts to an announced ratchet, so neither reading weakens encryption. The docs warn applications that the start of app data isn't authenticated, and a test pins the behaviour.
-- **Before Ami encrypts to ratchets:** routing must refuse a downgrade. Once a destination has announced a ratchet, a later announce without one is not accepted.
+- **Before Kouneli encrypts to ratchets:** routing must refuse a downgrade. Once a destination has announced a ratchet, a later announce without one is not accepted.
 - **Relays spread the first variant (D21).** Both readings share a random hash. Whichever reaches a transport node first is relayed, and the other is then dropped as a duplicate. The downgrade rule must account for that.
 - **Revisit when:** the interop rig shows how the reference signs announces, or before ratchets are used.
 
@@ -234,10 +234,10 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
     - The budget starts empty and refills continuously, with room for at least one full packet.
     - Reopening an interface keeps its budget, so a flapping interface gets no fresh burst.
     - On a 1,200 bit/s link that is 3 bytes a second, so the first minimal relay goes out after about a minute.
-- **This is not a duty-cycle limiter.** EU bands allow 1% or 0.1% duty cycles (spec §7), below this 2% share, and bytes don't count LoRa's preamble and coding. RADIO-1 must be enforced per radio by `ami-iface`, which may also lower the share. Relays are best effort: one the radio then refuses is lost.
+- **This is not a duty-cycle limiter.** EU bands allow 1% or 0.1% duty cycles (spec §7), below this 2% share, and bytes don't count LoRa's preamble and coding. RADIO-1 must be enforced per radio by `kouneli-iface`, which may also lower the share. Relays are best effort: one the radio then refuses is lost.
 - **Not yet:**
   - Random delays before relaying, retries, and suppressing a relay once a neighbour has relayed the same announce. The reference does some of these (ADR 0004, *observe*).
-  - The node's own announces don't share this budget yet. `ami-core` must queue them through it when it sends them.
+  - The node's own announces don't share this budget yet. `kouneli-core` must queue them through it when it sends them.
   - A flood can still fill a queue's free space, admitted at the new-destination rate (D20), ahead of later honest relays.
 - **Revisit when:** the interop rig shows the reference's relay behaviour, or field data shows announces crowding out traffic.
 
@@ -250,12 +250,12 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Checks before any key operation.** Length, block alignment and the ephemeral key's encoding are checked first.
   - **Canonical ephemeral keys.** The key must be canonically encoded. X25519 ignores its top bit, so otherwise anyone could make a second copy from different bytes. That copy would have a new hash, slip past duplicate suppression, and be delivered twice.
   - **Errors.** Every failure to open returns the same error value. Timing shows how far a payload got, but only through checks on public data.
-  - **Delivery proofs.** A proof is the 32-byte packet hash, then the recipient's Ed25519 signature over it (*observe*). It parses only at exactly 96 bytes. (Proof packets for single packets may also be implicit, the signature alone: D52.) Ami signs proofs only for packets it hashes itself, so the identity key never signs arbitrary 32 bytes on request.
+  - **Delivery proofs.** A proof is the 32-byte packet hash, then the recipient's Ed25519 signature over it (*observe*). It parses only at exactly 96 bytes. (Proof packets for single packets may also be implicit, the signature alone: D52.) Kouneli signs proofs only for packets it hashes itself, so the identity key never signs arbitrary 32 bytes on request.
 - **What it doesn't give:**
   - **Sender authentication.** Anyone can seal to anyone, so Kizuna signs its own messages.
   - **Forward secrecy.** There is none if the recipient's identity key leaks, until ratchets (D19).
   - **Replay protection.** Only the receiver's duplicate suppression stops replays.
-  - **Key separation.** Kizuna must not sign 32-byte digests with an Ami identity key: its own keys are separate.
+  - **Key separation.** Kizuna must not sign 32-byte digests with an Kouneli identity key: its own keys are separate.
 - **Not yet:**
   - **Ratchets (D19).** A destination that requires them won't accept these packets.
   - **Proof packets.** How a proof is addressed on the wire: D47.
@@ -269,7 +269,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
     - **Proof:** the destination identity's Ed25519 signature, then the responder's fresh X25519 key.
     - **RTT:** the initiator's measured round trip, sealed on the link.
   - **Link ID.** The request's packet hash, truncated to 16 bytes. Relays change neither, so both ends agree.
-  - **What the proof signs.** The link ID, the responder's X25519 key and the identity's Ed25519 key: 80 bytes. ADR 0004 states the first two; adding the signer's key is *observe*. No other Ami signature covers 80 bytes (delivery proofs sign 32, announces at least 100), so one can't stand in for another.
+  - **What the proof signs.** The link ID, the responder's X25519 key and the identity's Ed25519 key: 80 bytes. ADR 0004 states the first two; adding the signer's key is *observe*. No other Kouneli signature covers 80 bytes (delivery proofs sign 32, announces at least 100), so one can't stand in for another.
   - **Key.** HKDF-SHA256 over the shared secret of the two fresh X25519 keys, salted with the link ID, with empty info (*observe*). The identity key only signs, which gives forward secrecy (§9).
   - **When a link opens.** The initiator's link opens when the proof verifies. The responder's opens when the RTT packet decrypts, or the initiator's first message does (D25); either shows the initiator holds the key. Until then it sends nothing.
   - **Failures don't close anything.** A forged proof or RTT packet leaves the handshake waiting, so an attacker can't cancel it with junk.
@@ -280,10 +280,10 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Checks before key work.** Packet type, address, context, length and key encodings come first, then the signature, then Diffie-Hellman. Keys must be canonical and not low-order.
   - **Round-trip time.** The initiator measures from request to proof and sends it as a MessagePack 64-bit float in seconds (*observe*). The responder measures from proof to RTT packet itself and ignores the value, so it parses no float from the network.
   - **Size.** A link packet carries at most 415 bytes of plaintext (`LINK_MDU`), the most whose token fits a plain payload. Larger is refused, never split (API-1).
-  - **No I/O.** `ami-link` takes the time in microseconds and returns packets. Tables, timers and sending belong to the caller.
+  - **No I/O.** `kouneli-link` takes the time in microseconds and returns packets. Tables, timers and sending belong to the caller.
 - **What it doesn't give:**
   - **Protection against replay, relabelling and reflection of data.** The MAC covers neither the packet type nor the context byte, and both ends use one key (*observe*). So a data packet can be replayed once duplicate suppression forgets it, relabelled with another context, or reflected to its sender, where it opens. Duplicate suppression by packet hash doesn't help against relabelling, because the hash includes the context. Acknowledgements must fix this before new contexts are added: they number their packets, suppress duplicates per link by token MAC, and make each context's plaintext say what it is.
-  - **Rate limits on requests and proofs.** Each request costs the responder a key exchange and a signature. Each forged proof costs the initiator a signature check, and link IDs are visible on the air. `ami-core` must put both under the per-interface and node-wide verification limits that announces use (§8), and the link table holds at most 1,024 links (D8).
+  - **Rate limits on requests and proofs.** Each request costs the responder a key exchange and a signature. Each forged proof costs the initiator a signature check, and link IDs are visible on the air. `kouneli-core` must put both under the per-interface and node-wide verification limits that announces use (§8), and the link table holds at most 1,024 links (D8).
   - **A check that the destination is the responder's,** or that the initiator's destination and identity belong together. Callers pass both from their own tables.
   - **Initiator authentication.** The responder learns nothing about who opened the link.
 - **Not yet:**
@@ -291,15 +291,15 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **The initiator's Ed25519 key** is checked and then dropped, so identifying over a link and initiator signatures come later.
   - **Link MTU discovery.** Requests with signalling bytes are refused. If the rig finds that `rns` 1.6.0 always sends them, that comes first.
   - **Links to a destination that charges a request cost** (ADR 0004). Those are still reached with single packets.
-  - **Relayed link proofs.** Transport nodes verify them (§8) once `ami-route` keeps a link table.
-  - **The RTT packet's size.** Ami's is 83 bytes; ADR 0004's 99 bytes suggests a longer plaintext. The rig decides.
+  - **Relayed link proofs.** Transport nodes verify them (§8) once `kouneli-route` keeps a link table.
+  - **The RTT packet's size.** Kouneli's is 83 bytes; ADR 0004's 99 bytes suggests a longer plaintext. The rig decides.
 - **Revisit when:** the interop rig opens a link with the reference in both directions.
 
 ### D24. Acknowledged messages on links
 
 - **Choice:**
   - **Sequenced messages only.** Application data on a link travels as numbered messages, each in an envelope: a 2-byte message type, a 2-byte sequence number and a 2-byte length, then the message (*observe*). They are sent with the channel context, 0x0E (*observe*). Unsequenced link data is neither sent nor accepted, so the D23 replay fix can't be bypassed with another context.
-  - **A message type per direction.** The initiator's messages have type 1 and the responder's type 2, and each end accepts only the other's. Both directions share one key (D23), so without this a packet reflected back to its sender would be delivered there as the peer's message. The real message with that number would then be dropped as a duplicate, and its sender would get a valid acknowledgement for a message never delivered. The type sits inside the encrypted envelope, so it can't be changed. These are Ami's own values; reference peers' raw link packets are refused anyway.
+  - **A message type per direction.** The initiator's messages have type 1 and the responder's type 2, and each end accepts only the other's. Both directions share one key (D23), so without this a packet reflected back to its sender would be delivered there as the peer's message. The real message with that number would then be dropped as a duplicate, and its sender would get a valid acknowledgement for a message never delivered. The type sits inside the encrypted envelope, so it can't be changed. These are Kouneli's own values; reference peers' raw link packets are refused anyway.
   - **Size.** A message holds at most 409 bytes (`CHANNEL_MDU`): the 415-byte link plaintext less the envelope. Application messages get one byte less, for their frame (D26).
   - **Acknowledgements.** The receiver proves each message packet it opens with a delivery proof: the packet hash, then a signature by its link signing key (D22's layout, *observe*). The responder signs with its identity key and the initiator with the fresh Ed25519 key from its request, which it now keeps. Proofs are signed only for packets that decrypt and parse, and are checked against an outstanding packet's hash before the signature.
   - **Retransmission.** A message unacknowledged after the timeout is sealed again with a fresh IV, so duplicate suppression by packet hash doesn't drop the retry. An acknowledgement of any of its transmissions counts. The timeout is two and a half round trips, at least half a second, doubling each try up to a minute. After five tries the link has failed and the caller closes it. All *provisional*.
@@ -312,10 +312,10 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **No I/O.** The caller passes the time, sends the packets returned and calls `poll` when `next_deadline` passes.
 - **What it doesn't give:**
   - **Deniability.** The responder acknowledges with its identity key, so an initiator collects signatures showing the identity received each packet, and can show them to others. The initiator's acknowledgements prove only that its fresh key received a packet, not who it is.
-  - **One copy of the identity key per responder link.** Each holds its own copy of the identity's signing secret, wiped when the link is dropped and never printed. A shared signer can replace the copies when `ami-core` owns the keys.
+  - **One copy of the identity key per responder link.** Each holds its own copy of the identity's signing secret, wiped when the link is dropped and never printed. A shared signer can replace the copies when `kouneli-core` owns the keys.
   - **Interop with a reference peer's raw link packets.** They are refused. If the interop suite needs them, they get their own context handling.
-  - **Signing cost.** A replay of a message within a window of the next expected one costs a signature and a proof packet. Older replays cost a decryption only. `ami-core` rate-limits link packets per interface (D23).
-  - **Adaptive windows and loss figures.** The window is fixed, and loss for `link_quality` (D14) is counted by `ami-core` from retries.
+  - **Signing cost.** A replay of a message within a window of the next expected one costs a signature and a proof packet. Older replays cost a decryption only. `kouneli-core` rate-limits link packets per interface (D23).
+  - **Adaptive windows and loss figures.** The window is fixed, and loss for `link_quality` (D14) is counted by `kouneli-core` from retries.
 - **Not yet:** keepalives, closing a link and the link table (D25).
 - **Revisit when:** the interop rig exchanges channel messages with the reference, or the simulator shows the window or timeouts hurt LoRa links. (The rig confirmed the envelope, context 0x0E and the 96-byte acknowledgement both ways: ADR 0004.)
 
@@ -334,15 +334,15 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Events.** Every link the table removes is reported once as `Closed`, including one that never reported `Established`. A link the caller closes is not reported.
 - **What it doesn't give:**
   - **Who the initiator is.** Inbound links are known by ID only, until links can identify their initiator.
-  - **Fair shares between peers.** One peer may hold all the links peers can start. Per-identity limits need the initiator's identity; until then `ami-core` limits link requests per interface (D23).
+  - **Fair shares between peers.** One peer may hold all the links peers can start. Per-identity limits need the initiator's identity; until then `kouneli-core` limits link requests per interface (D23).
 - **Revisit when:** the interop rig keeps a link open and closes it with the reference, or field data shows the timeouts hurt LoRa links. (The rig confirmed the close in 0xFC both ways. The reference's keepalives are one clear byte, and it closes quiet links far sooner than 720 seconds on fast networks: ADR 0004, D51.)
 
 ### D26. Chunked transfer
 
 - **Choice:**
-  - **Its own crate.** `ami-transfer` splits payloads larger than one message, reassembles them and enforces the D8 limits. It depends only on `ami-types` and `ami-crypto`; `ami-core` carries its frames as link messages. `ami-link` stays within its budget, and the code that guards the most memory has its own budget and review.
+  - **Its own crate.** `kouneli-transfer` splits payloads larger than one message, reassembles them and enforces the D8 limits. It depends only on `kouneli-types` and `kouneli-crypto`; `kouneli-core` carries its frames as link messages. `kouneli-link` stays within its budget, and the code that guards the most memory has its own budget and review.
   - **Over link messages.** A transfer travels as acknowledged link messages (D24), which are already reliable, in order and authenticated. So a chunk needs no offset and no retransmission of its own.
-  - **Frames.** Every message on an Ami link starts with a frame byte (Ami's own layout, not the reference's):
+  - **Frames.** Every message on an Kouneli link starts with a frame byte (Kouneli's own layout, not the reference's):
     - 0x00, an application message;
     - 0x01, a transfer's start: its 4-byte ID, 4-byte total size and the payload's SHA-256;
     - 0x02, a chunk: the transfer ID, then the next bytes;
@@ -358,13 +358,13 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Peers.** Reassembly is keyed by the caller's peer key, which for now is the link, and the caller drops a peer's transfers when its link closes.
   - **No I/O.** Like the link table, it takes the time from the caller.
 - **What it doesn't give:**
-  - **Interop with the reference's own transfer protocol.** The reference uses its own contexts and part hashing for large transfers. Ami-to-Ami transfers don't need it; the interop suite will say whether the MVP does.
+  - **Interop with the reference's own transfer protocol.** The reference uses its own contexts and part hashing for large transfers. Kouneli-to-Kouneli transfers don't need it; the interop suite will say whether the MVP does.
   - **Fairness between peers.** Peers are links until links identify their initiator (D25). One link reserves at most 8 MiB, but a peer with four links can reserve the whole 32 MiB until its transfers finish or time out.
   - **Resuming.** A dropped transfer starts again from the beginning.
-  - **Low-bandwidth refusal** (§13). Refusing large transfers on interfaces flagged as low bandwidth is `ami-core`'s job, since only it knows the interface.
-- **Left to `ami-core` and the spec:**
-  - **An API.** Spec §12 says applications ask for chunked transfer explicitly but has no call for it, nor the "necessary" flag §13 mentions. That is a protected §12 change, needed before `ami-core` offers transfers.
-  - **Sequence numbers.** An 8 MiB transfer is about 20,800 link messages, and a link carries at most 65,536 (D24). `ami-core` checks a link has enough left before starting a transfer, or opens a new link.
+  - **Low-bandwidth refusal** (§13). Refusing large transfers on interfaces flagged as low bandwidth is `kouneli-core`'s job, since only it knows the interface.
+- **Left to `kouneli-core` and the spec:**
+  - **An API.** Spec §12 says applications ask for chunked transfer explicitly but has no call for it, nor the "necessary" flag §13 mentions. That is a protected §12 change, needed before `kouneli-core` offers transfers.
+  - **Sequence numbers.** An 8 MiB transfer is about 20,800 link messages, and a link carries at most 65,536 (D24). `kouneli-core` checks a link has enough left before starting a transfer, or opens a new link.
   - **Bytes upward and outward.** A delivered transfer frees its reservation at once, so the inbound stream's 8 MiB byte limit (D8) must count it. The outbound queue counts messages, not bytes, so it needs a byte limit before it holds transfers.
   - **Refusals and stalls.** The caller sends `Refused::reply` and a refusal for each transfer `poll` drops, stops an `Outgoing` when its peer refuses it, and calls `drop_peer` when a link closes.
 - **Revisit when:** Kizuna or the interop suite needs the reference's transfer protocol, or field data shows the stall timeout or limits hurt.
@@ -372,7 +372,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 ### D27. TCP and UDP interfaces
 
 - **Choice:**
-  - **Three steps.** First the parts with no I/O: TCP stream framing, the description of each interface, and UDP datagram checks. Then the Tokio drivers (D1), with their dependency patch. Radio limits (RADIO-1) and the amateur-band rule (CRYPTO-1) come with RNode, right after the MVP: TCP and UDP carry neither. Until the RNode driver enforces duty-cycle and dwell limits and refuses encryption on amateur bands, no radio interface can be opened, and the Phase 1 gate can't pass. `ami-sim` enforces RADIO-1 only for simulated radios.
+  - **Three steps.** First the parts with no I/O: TCP stream framing, the description of each interface, and UDP datagram checks. Then the Tokio drivers (D1), with their dependency patch. Radio limits (RADIO-1) and the amateur-band rule (CRYPTO-1) come with RNode, right after the MVP: TCP and UDP carry neither. Until the RNode driver enforces duty-cycle and dwell limits and refuses encryption on amateur bands, no radio interface can be opened, and the Phase 1 gate can't pass. `kouneli-sim` enforces RADIO-1 only for simulated radios.
   - **TCP framing.** A TCP stream carries packets in HDLC-style frames: a 0x7E flag before and after each packet, with 0x7E and 0x7D in the packet escaped as 0x7D followed by the byte XOR 0x20 (*observe*). The decoder is strict:
     - It never holds more than one packet's worth of bytes (500, the MTU).
     - A frame that grows past that is dropped up to the next flag.
@@ -381,7 +381,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
     - Dropped frames are counted, so the interface's score can fall (§8).
   - **UDP.** One packet per datagram, as on the reference (*observe*). A datagram larger than the MTU or smaller than a header is dropped before parsing.
   - **Each interface's description.** Its kind, its largest packet, a bitrate for the announce budget, and whether its medium is shared: UDP broadcast is shared, a TCP connection is point to point (D21). Payload limits follow from the packet size and delivery mode (§6, §12), not the interface, until RNode adds a smaller single-frame size (§11).
-  - **Who connects interfaces.** ADR 0003 keeps the runtime out of `ami-core`: `amid` connects `ami-core` to `ami-iface`, and maps each description to routing's `Medium`, since `ami-iface` may not depend on `ami-route`. `ami-core` therefore no longer lists `ami-iface` as a dependency. Spec §3 lets `amid` depend only on `ami-core`, which contradicts ADR 0003; a spec patch must let `amid` depend on `ami-iface` before the drivers land.
+  - **Who connects interfaces.** ADR 0003 keeps the runtime out of `kouneli-core`: `kounelid` connects `kouneli-core` to `kouneli-iface`, and maps each description to routing's `Medium`, since `kouneli-iface` may not depend on `kouneli-route`. `kouneli-core` therefore no longer lists `kouneli-iface` as a dependency. Spec §3 lets `kounelid` depend only on `kouneli-core`, which contradicts ADR 0003; a spec patch must let `kounelid` depend on `kouneli-iface` before the drivers land.
   - **Drivers.** A TCP driver bounds its reads, which bounds the frames each read yields, and closes a connection that sends no valid frame for a while, since noise before the first flag isn't counted as a drop. A UDP driver reads into a buffer of at least the MTU plus one byte, so an oversized datagram is seen and dropped rather than cut.
   - **Bitrates.** TCP and UDP default to 10 Mbit/s for the announce budget (*provisional*), and the configuration may set the real figure.
 - **What it doesn't give:** link MTU discovery, KISS framing, IPv6 multicast discovery like the reference's auto interface, and interface access codes (D12).
@@ -400,40 +400,40 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
     - **Accept errors,** whether a connection failed while being accepted or the node ran out of file descriptors, go to the caller, who waits a moment before accepting again.
   - **UDP.** One packet per datagram. Reads use a buffer of the MTU plus one byte, so an oversized datagram is seen and dropped (D27). The socket sends to the configured broadcast address. Receive errors are counted and waited out, and 16 in a row close the interface.
   - **Hearing broadcasts.** On Linux and BSD a socket bound to a unicast address doesn't receive subnet broadcasts, so a UDP interface that should hear its neighbours binds the unspecified address on its port. That listens on every network interface, which D12's "only the interface named" can't promise; operators firewall the port instead. The socket also hears its own broadcasts.
-  - **Self-heard packets.** Routing suppresses duplicate announces (D20), but there is no duplicate suppression for other packets yet (`SEEN_PACKETS_MAX` in D8 is reserved for it). `ami-core` must add it before UDP interfaces carry relayed traffic, or a node could relay its own packets back out.
+  - **Self-heard packets.** Routing suppresses duplicate announces (D20), but there is no duplicate suppression for other packets yet (`SEEN_PACKETS_MAX` in D8 is reserved for it). `kouneli-core` must add it before UDP interfaces carry relayed traffic, or a node could relay its own packets back out.
   - **The acceptor and routing.** Routing tracks 64 interfaces with admission state by default and at most 256 (D8, D20), counting configured ones; the 16 accepted connections leave room for them.
-  - **No reconnection here.** A dialled TCP interface that closes stays closed; `amid` decides when to dial again. That keeps retry policy with configuration.
-- **What it doesn't give:** reconnection with backoff, eviction of a poor peer to make room for a new one, interface access codes (D12), TLS, and IPv6 multicast discovery. A peer that sends one valid frame within each idle period keeps its slot; per-interface scoring in `ami-core` closes interfaces whose packets keep failing.
-- **Revisit when:** `amid` and the interop rig run the drivers against the reference, or the queues or timeouts drop traffic under normal load. (The rig runs both against the reference over TCP, and UDP unicast, on 127.0.0.1: ADR 0004. UDP broadcast and self-heard packets are untested.)
+  - **No reconnection here.** A dialled TCP interface that closes stays closed; `kounelid` decides when to dial again. That keeps retry policy with configuration.
+- **What it doesn't give:** reconnection with backoff, eviction of a poor peer to make room for a new one, interface access codes (D12), TLS, and IPv6 multicast discovery. A peer that sends one valid frame within each idle period keeps its slot; per-interface scoring in `kouneli-core` closes interfaces whose packets keep failing.
+- **Revisit when:** `kounelid` and the interop rig run the drivers against the reference, or the queues or timeouts drop traffic under normal load. (The rig runs both against the reference over TCP, and UDP unicast, on 127.0.0.1: ADR 0004. UDP broadcast and self-heard packets are untested.)
 
 ### D29. The core and its backend
 
 - **Choice:**
   - **Four places.**
-    - `ami-core` keeps the section 12 API: `Network`, `Inbound`, the backend trait, and the `Network` implementation that dispatches to a backend.
-    - A new crate, `ami-node`, is the Reticulum-compatible backend: a node engine with no I/O that wires routing, links, transfers, identity, duplicate suppression and outbound priority.
-    - `ami-sim` drives `ami-node` over simulated links as the second backend, and runs the `spec/vectors/` conformance runner against both.
-    - `amid` connects `ami-core`, `ami-node` and `ami-iface`.
+    - `kouneli-core` keeps the section 12 API: `Network`, `Inbound`, the backend trait, and the `Network` implementation that dispatches to a backend.
+    - A new crate, `kouneli-node`, is the Reticulum-compatible backend: a node engine with no I/O that wires routing, links, transfers, identity, duplicate suppression and outbound priority.
+    - `kouneli-sim` drives `kouneli-node` over simulated links as the second backend, and runs the `spec/vectors/` conformance runner against both.
+    - `kounelid` connects `kouneli-core`, `kouneli-node` and `kouneli-iface`.
 
-    `ami-core` stays within its 1,500 lines and holds no engine code, and the engine is tested without sockets. The human approved the split and its spec section 3 rows.
-  - **The priority class travels with the payload.** Reticulum packets have no field for Ami's classes (§11), and the section 12 inbound rules need the sender's class. So every Ami application payload starts with one class byte inside the encryption: 0 for `control` up to 4 for `bulk`. Relays can't change it, and a payload with an unknown class byte is dropped. The class is whatever the sender claimed (D9).
+    `kouneli-core` stays within its 1,500 lines and holds no engine code, and the engine is tested without sockets. The human approved the split and its spec section 3 rows.
+  - **The priority class travels with the payload.** Reticulum packets have no field for Kouneli's classes (§11), and the section 12 inbound rules need the sender's class. So every Kouneli application payload starts with one class byte inside the encryption: 0 for `control` up to 4 for `bulk`. Relays can't change it, and a payload with an unknown class byte is dropped. The class is whatever the sender claimed (D9).
   - **Sizes.** The class byte costs one byte, so `max_payload` reports 382 bytes for a destination reached with single packets and 407 over a link (D24, D26). Kizuna's 380-byte cap still fits.
   - **Destinations.** Each subscribed aspect is a destination of the node's identity (§5), announced once subscribed. Sending to a destination with no known path returns `NoPath`.
-  - **Who sent it.** An inbound message's sender is `from: Option<IdentityHash>`, set only when Ami has authenticated the sender. Single packets are anonymous (D22), so it is `None` until links can identify their initiator. Kizuna's placeholder has a plain `IdentityHash`, so Kizuna changes to read the sender from its own signed payloads.
+  - **Who sent it.** An inbound message's sender is `from: Option<IdentityHash>`, set only when Kouneli has authenticated the sender. Single packets are anonymous (D22), so it is `None` until links can identify their initiator. Kizuna's placeholder has a plain `IdentityHash`, so Kizuna changes to read the sender from its own signed payloads.
   - **`Inbound`.** Its methods take `&self`, and it reports `len`, `is_empty` and `dropped`, as Kizuna's placeholder does. A stream ends when its last handle is dropped, freeing what it holds. Streams are made only by local `subscribe` calls, never by the network.
   - **The byte budget.** Messages are copied when delivered, so the budget counts what is held. When a message doesn't fit, nothing is evicted unless that makes room: the arrival alone is dropped. Eviction only takes from the arrival's own stream, so one busy stream can hold most of the budget; chunked transfers delivered through streams will need a share per stream.
   - **Sends are lazy.** A `send` future does nothing until awaited, like the `async fn` §12 writes. Closing, or dropping the node, refuses sends, ends streams and registers nothing more.
   - **Sends.** `send` checks the size and queues the payload in its class's outbound queue (D9), and its receipt means accepted. Delivery proofs reach receipts later.
-  - **Order of work.** First the `ami-core` API with `Inbound`, tested against a stub backend. Then `ami-node` in parts. Then the simulator backend and the vector runner, which closes Phase 0 item 9. `amid` last.
+  - **Order of work.** First the `kouneli-core` API with `Inbound`, tested against a stub backend. Then `kouneli-node` in parts. Then the simulator backend and the vector runner, which closes Phase 0 item 9. `kounelid` last.
 - **Not yet:**
-  - **`ami-ffi`** will need `ami-node` too, a spec section 3 change for Phase 2.
-  - **Interop with reference applications.** They don't speak Ami's class byte; the interop suite (item 14) covers announces, links and single packets.
+  - **`kouneli-ffi`** will need `kouneli-node` too, a spec section 3 change for Phase 2.
+  - **Interop with reference applications.** They don't speak Kouneli's class byte; the interop suite (item 14) covers announces, links and single packets.
 - **Revisit when:** native mode (§4) carries the class in a header, or Kizuna needs the extra byte.
 
 ### D30. The node engine, first part: single packets
 
 - **Choice:**
-  - **No I/O.** `ami-node`'s `Engine` takes packets with the interface and time they arrived on, and hands back frames to send, one at a time in priority order. A `NodeBackend` wraps it behind a lock and implements `ami-core`'s backend trait. `amid` and `ami-sim` drive it.
+  - **No I/O.** `kouneli-node`'s `Engine` takes packets with the interface and time they arrived on, and hands back frames to send, one at a time in priority order. A `NodeBackend` wraps it behind a lock and implements `kouneli-core`'s backend trait. `kounelid` and `kouneli-sim` drive it.
   - **Identity and destinations.** The engine holds the node's identity keys. Each registered aspect becomes a destination of that identity (§5), announced at once and whenever an interface opens. Every destination is announced again 10 minutes after the last of those (*provisional*). Each announce's random part is fresh random bytes; whether the reference puts a timestamp in it is *observe* (ADR 0004).
   - **Own announces skip the bandwidth budget.** There is one per destination per interface every 10 minutes, so they are few. They leave ahead of data, at most 256 wait, and any dropped are counted. Relayed announces keep their budget (D21).
   - **Announces in.** Each is admitted for verification first, then verified (D20), then handed to routing. One that fails verification lowers its interface's score. The node's own announces heard back give it no path to itself. Packets from an interface that isn't open are ignored.
@@ -462,14 +462,14 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 
 ### D32. Transfers over links: deferred
 
-- **Choice:** chunked transfers over links wait until after the MVP. Kizuna's M2 sends nothing over 380 bytes, and catch-up goes one block or transaction per message. Its first need is state sync after the MVP (Kizuna D-14), with snapshots of megabytes that Kizuna will chunk above 8 MiB itself. `ami-transfer` (D26) stays ready.
+- **Choice:** chunked transfers over links wait until after the MVP. Kizuna's M2 sends nothing over 380 bytes, and catch-up goes one block or transaction per message. Its first need is state sync after the MVP (Kizuna D-14), with snapshots of megabytes that Kizuna will chunk above 8 MiB itself. `kouneli-transfer` (D26) stays ready.
 - **Design kept for then:**
   - **API.** A §12 `send_transfer(to, class, payload, urgency)` with a default body that returns `Unsupported`, so Kizuna's own `Network` implementations (its simulator and a test fake) don't break. `urgency` is an enum such as `Normal` or `Necessary`, which Kizuna prefers to a flag. This is a protected change.
   - **Class.** The payload starts with the class byte (D29), so an application may send 8 MiB less 1 byte. It arrives whole on the destination's stream with its class.
   - **Neighbours only,** on the link this node opened (D31). It waits for the link if one is opening, and is dropped if the link fails.
   - **Outbound limits.** The receiver's D8 limits mirrored: 4 per destination, 32 in all and 32 MiB in all, else `QueueFull`. One transfer is in progress per link, and its frames go in its class.
   - **Window.** A frame goes out only when the class queue has room. A frame refused for a full window is held and sent first next time.
-  - **Sequence numbers.** A transfer starts only if the link has a sequence number left for every frame; otherwise a new link opens. This needs a small `ami-link` accessor for the sequence numbers left.
+  - **Sequence numbers.** A transfer starts only if the link has a sequence number left for every frame; otherwise a new link opens. This needs a small `kouneli-link` accessor for the sequence numbers left.
   - **Refusals and closes.** A refusal drops the transfer. A closed link drops its transfer and the receiver's reassembly for it. The receiver refuses each stalled transfer.
   - **Low bandwidth (§13).** Interfaces under 1 Mbit/s refuse transfers not marked necessary.
 - **Revisit when:** Kizuna starts state sync (its D-14).
@@ -477,13 +477,13 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 ### D33. The node runner
 
 - **Choice:**
-  - **A library in `amid`.** Kizuna links Ami in-process (D11), so the code that drives the engine over real interfaces is a library that both Kizuna and the daemon use. It lives in `amid`, the only crate allowed both Tokio's runtime and `ami-iface` (§3, ADR 0003). `amid` reaches the types it names through re-exports from `ami-core`, `ami-iface` and `ami-node`, not new dependencies.
+  - **A library in `kounelid`.** Kizuna links Kouneli in-process (D11), so the code that drives the engine over real interfaces is a library that both Kizuna and the daemon use. It lives in `kounelid`, the only crate allowed both Tokio's runtime and `kouneli-iface` (§3, ADR 0003). `kounelid` reaches the types it names through re-exports from `kouneli-core`, `kouneli-iface` and `kouneli-node`, not new dependencies.
   - **`Node`.** `Node::start` builds the engine with the caller's keys and inbound settings and spawns one driver task on the caller's Tokio runtime. The node offers:
     - the §12 `Network`, as a `NetworkHandle` that exposes nothing else, so an application can't take the engine's lock and hold it across an await;
     - `inspect`, which runs a closure on the engine for status and tests, so the lock can't be held across an await;
     - `register`;
     - fresh interface IDs, never reused;
-    - `add_interface` for any `ami-iface` interface, with at most 16 waiting to be added. An interface that routing has no room for (64 by default), or whose ID is in use, is closed and counted;
+    - `add_interface` for any `kouneli-iface` interface, with at most 16 waiting to be added. An interface that routing has no room for (64 by default), or whose ID is in use, is closed and counted;
     - `shutdown`, which also happens on drop.
   - **One driver task** owns the interfaces. It waits for a packet, a closed interface, a new interface, a send or the engine's next timer, then feeds them to the engine. It takes at most one packet from each interface per wait, so no interface starves the others. It never holds the engine's lock across a wait.
   - **Waking on sends.** `NodeBackend` calls a hook after each send or registration that queued something, including a refused send that queued a link's close, and the hook wakes the driver.
@@ -503,7 +503,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 ### D34. The daemon
 
 - **Choice:**
-  - **Flags, not a file, for now.** `amid run` takes its settings as command-line flags:
+  - **Flags, not a file, for now.** `kounelid run` takes its settings as command-line flags:
     - `--data DIR`, required;
     - `--listen ADDR` (repeatable), off unless given (D12);
     - `--connect ADDR` (repeatable);
@@ -511,7 +511,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
     - `--aspect NAME` (repeatable), the destinations to register.
 
     A configuration file needs `toml` and `serde`, which are approved for `xtask` only. Flags are enough for relays and testing until there is a reason to ask for them. Region settings arrive with RNode.
-  - **Keys file (D10).** `keys` holds the 64 secret bytes: the X25519 key, then the Ed25519 key. The daemon, or an application that links `amid` in-process, passes the data directory.
+  - **Keys file (D10).** `keys` holds the 64 secret bytes: the X25519 key, then the Ed25519 key. The daemon, or an application that links `kounelid` in-process, passes the data directory.
     - **Creating.** The creator first takes an exclusive lock on `keys.lock` (mode 0600), opened without following a link or waiting on a FIFO, and refused unless it's a regular file. The system releases the lock if the process dies. Under the lock it looks for `keys` again, and loads the other process's keys if they appeared meanwhile; any error but "not found" stops creation. Otherwise new keys go to `keys.new`, created with `create_new` and mode 0600 in one step, then synced and renamed into place. Finally the directory is synced, and `keys.lock` is removed while still held; one left by a crash or an error is reused. A crash never leaves a short `keys` file, and a leftover `keys.new` is replaced. *(2026-11-20, Phase 2 item 11: was a hard link into place, which Android refuses in an app's data directory.)*
     - **Loading refuses:**
       - a data directory that another user owns, or that anyone else can write;
@@ -540,7 +540,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 
 ### D35. Crypto versions aligned with Kizuna
 
-- **Choice:** Ami's crypto crates move to the versions Kizuna uses, so a Kizuna node binary has one copy of each crate. Both repositories deny duplicate versions. Kizuna can't move up: its Ed25519 is `ed25519-zebra` 4, for ZIP 215 rules (Kizuna D-1), and that is built on `curve25519-dalek` 4.
+- **Choice:** Kouneli's crypto crates move to the versions Kizuna uses, so a Kizuna node binary has one copy of each crate. Both repositories deny duplicate versions. Kizuna can't move up: its Ed25519 is `ed25519-zebra` 4, for ZIP 215 rules (Kizuna D-1), and that is built on `curve25519-dalek` 4.
   - **Versions:**
     - `ed25519-dalek` 2 and `x25519-dalek` 2, on `curve25519-dalek` 4;
     - `sha2` 0.10, `hmac` 0.12 and `hkdf` 0.12, on `digest` 0.10;
@@ -549,15 +549,15 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
     - `rand_core` 0.6 where the curve crates need it.
 
     These are the long-established lines. The ones they replace were recent major releases.
-  - **Features stay narrow:** no OS RNG and no `serde` in the curve crates, and no `getrandom` feature in `rand_core`. Ami draws randomness from `getrandom` itself, which matches Kizuna's graph.
+  - **Features stay narrow:** no OS RNG and no `serde` in the curve crates, and no `getrandom` feature in `rand_core`. Kouneli draws randomness from `getrandom` itself, which matches Kizuna's graph.
   - **Lost: wiping inside the hash crates.** `digest` 0.10, `block-buffer` 0.10, `sha2` 0.10, `hmac` 0.12 and `hkdf` 0.12 can't wipe their state. Copies equivalent to secrets are left in freed stack memory on every call:
     - **Ed25519 signing:** the 32-byte seed in SHA-512's block buffer, and the hash prefix in the nonce hasher. With the prefix and one signature, the secret scalar follows.
     - **HMAC:** the key XORed with the pads and the pad midstates, on every token MAC and check. Each is equivalent to the MAC key.
     - **HKDF:** the X25519 shared secret and the pseudorandom key.
 
-    Exploiting any of these needs a memory disclosure: a core dump, swap, or a memory-safety bug in foreign code. Ami's own buffers (`Zeroizing` key types, token keys, shared keys) and the dalek and AES key types are still wiped.
+    Exploiting any of these needs a memory disclosure: a core dump, swap, or a memory-safety bug in foreign code. Kouneli's own buffers (`Zeroizing` key types, token keys, shared keys) and the dalek and AES key types are still wiped.
 
-    **This departs from spec §9, "secrets use zeroizing types". The human accepted it on 2026-11-14** rather than force Kizuna to replace its consensus-critical verifier. Kizuna's `ed25519-zebra` uses the same `sha2` 0.10, so a Kizuna binary has this exposure either way. Someone who can read the leftovers can usually read the node's long-lived keys too. The one real loss is past link keys, through HKDF's leftovers. `docs/running-amid.md` tells operators to keep the node out of core dumps and swap, which covers both.
+    **This departs from spec §9, "secrets use zeroizing types". The human accepted it on 2026-11-14** rather than force Kizuna to replace its consensus-critical verifier. Kizuna's `ed25519-zebra` uses the same `sha2` 0.10, so a Kizuna binary has this exposure either way. Someone who can read the leftovers can usually read the node's long-lived keys too. The one real loss is past link keys, through HKDF's leftovers. `docs/running-kounelid.md` tells operators to keep the node out of core dumps and swap, which covers both.
   - **Unchanged:** strict Ed25519 verification (D3) and the low-order X25519 check. Tests now also pin:
     - keys of order 8;
     - a key with x = 0 and the sign bit set;
@@ -573,7 +573,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 ### D36. The control socket
 
 - **Choice:**
-  - **Where.** `amid run` listens on `DIR/control/socket`, a Unix socket. The `control` directory is created with mode 0700 and the socket set to 0600. The directory closes the window before the socket's mode is set, and there is no network port (D11).
+  - **Where.** `kounelid run` listens on `DIR/control/socket`, a Unix socket. The `control` directory is created with mode 0700 and the socket set to 0600. The directory closes the window before the socket's mode is set, and there is no network port (D11).
   - **One daemon per directory.** The daemon holds a lock on `DIR/control/lock` (`flock`, through std) while it runs, and the operating system drops it if the process dies.
     - A second daemon that can't take the lock refuses to start, so two can't share an identity even if they start together.
     - Holding the lock, a daemon replaces a socket left by one that crashed, and removes its own when it stops.
@@ -588,7 +588,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
     - A client has 10 seconds to send its request.
     - Each answer may wait 30 seconds for the client to read it, so a subscriber that stops reading loses its connection rather than holding a slot.
     - The aspect's bounded stream drops by the §12 rule.
-  - **Commands.** `amid status --data DIR`, `amid send --data DIR --to DEST --class CLASS TEXT`, and `amid subscribe --data DIR --aspect NAME`. Each command takes only its own flags. `--` marks the rest as the text.
+  - **Commands.** `kounelid status --data DIR`, `kounelid send --data DIR --to DEST --class CLASS TEXT`, and `kounelid subscribe --data DIR --aspect NAME`. Each command takes only its own flags. `--` marks the rest as the text.
   - **Printing untrusted payloads.** Anyone who knows a destination can send to it (D22), so `subscribe` never writes a payload raw. It prints `text "…"` with every control character escaped, or `hex …` for bytes that aren't UTF-8. That keeps escape sequences and fake lines off the terminal.
   - **Registration.** Subscribing registers the aspect, which stays registered and announced after the subscriber leaves, until announces stop for ended streams (D30). The daemon's user can register any aspect.
   - **Shared streams.** Subscribers to one aspect share its stream, as any two handles do (§12), so each message reaches one of them.
@@ -598,16 +598,16 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 ### D37. The simulator backend
 
 - **Choice:**
-  - **Real nodes, simulated wires.** `ami-sim`'s `SimNet` runs `ami-node` engines behind the real §12 `Ami`, over `ami-sim` links. The simulator therefore tests the same code `amid` runs; only time and the medium are simulated (D29).
+  - **Real nodes, simulated wires.** `kouneli-sim`'s `SimNet` runs `kouneli-node` engines behind the real §12 `Kouneli`, over `kouneli-sim` links. The simulator therefore tests the same code `kounelid` runs; only time and the medium are simulated (D29).
   - **One clock.** Every node reads the simulation's clock, which moves only when the simulation advances it.
-  - **Connections.** A connection between two nodes is a point-to-point interface on each, carried by two `ami-sim` links, one per direction. Each link has its own loss, delay, jitter and queue, so each direction is its own medium: full duplex, with no half-duplex radio. Connecting a pair twice gives them parallel interfaces. A connection that fails halfway closes the interface it opened.
+  - **Connections.** A connection between two nodes is a point-to-point interface on each, carried by two `kouneli-sim` links, one per direction. Each link has its own loss, delay, jitter and queue, so each direction is its own medium: full duplex, with no half-duplex radio. Connecting a pair twice gives them parallel interfaces. A connection that fails halfway closes the interface it opened.
   - **Packets must fit.** A link must carry a whole packet (500 bytes, the MTU), so `connect` refuses one that can't. A LoRa link carries 255 bytes; RNode splits a packet across two frames. That waits for RNode and for interfaces telling the engine their frame size, so LoRa links aren't simulated with nodes yet. *Nodes join a shared LoRa channel instead (D85).*
-  - **Back-pressure.** A frame leaves a node only when its link has room, as from `amid`'s driver (D33). The rest wait in the engine's class queues, so priority and the queue limits work as they would on a real interface.
+  - **Back-pressure.** A frame leaves a node only when its link has room, as from `kounelid`'s driver (D33). The rest wait in the engine's class queues, so priority and the queue limits work as they would on a real interface.
   - **Running.**
     - `settle` runs until no frame is waiting or in flight and no node has a link opening or a message waiting for its acknowledgement (`Engine::links_busy`). It follows deliveries and every node's timers, so retries happen when they fall due. It reports false if that took more than ten simulated minutes. Once settled, every send has been delivered, or dropped where a link gave up.
     - `run_for` runs for a stretch of simulated time, for lossy networks where links send again.
     - Each step hands out frames, delivers what is due, runs node timers that are due, then advances the clock to the next event.
-  - **Seeds.** Node identities and every loss and jitter draw come from the simulation's seed, so a seed and its inputs give the same schedule. Nonces, link IDs and announce random hashes still come from the operating system (`ami-crypto` draws all randomness, D2). That changes bytes on the wire. In one case it could change order: two links on one interface whose timers fall due in the same millisecond are polled in link-ID order. The same-seed test compares arrivals, payloads and every link's statistics.
+  - **Seeds.** Node identities and every loss and jitter draw come from the simulation's seed, so a seed and its inputs give the same schedule. Nonces, link IDs and announce random hashes still come from the operating system (`kouneli-crypto` draws all randomness, D2). That changes bytes on the wire. In one case it could change order: two links on one interface whose timers fall due in the same millisecond are polled in link-ID order. The same-seed test compares arrivals, payloads and every link's statistics.
   - **Time.** Nodes see the simulation's clock in whole milliseconds, so a handshake over zero-delay links measures a round trip of zero.
 - **Not yet:** shared media such as several radios on one LoRa channel, and collisions (added for radios by `Air`, D82; nodes on it are deferred in the table below). Transport nodes forward single packets since D39.
 - **Revisit when:** LoRa capacity planning needs shared-channel collisions.
@@ -615,14 +615,14 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 ### D38. The vector runner
 
 - **Choice:**
-  - **Both backends, one interpreter.** `amid`'s `api_vectors` test reads every file under the shared vectors directory (Phase 0 item 13) and runs each case through one step interpreter against two harnesses (API-2):
+  - **Both backends, one interpreter.** `kounelid`'s `api_vectors` test reads every file under the shared vectors directory (Phase 0 item 13) and runs each case through one step interpreter against two harnesses (API-2):
     - **Simulator:** the simulator backend (D37), every pair of nodes joined by a lossless link, waiting with `settle`;
-    - **Real nodes:** `amid` nodes on one Tokio runtime, every pair joined by a TCP connection on the loopback address.
+    - **Real nodes:** `kounelid` nodes on one Tokio runtime, every pair joined by a TCP connection on the loopback address.
   - **Destinations exist before sends.** A vector names a destination by node and aspect, and its first send to it expects success. Before the first step that names it, the harness registers the destination and waits until every other node knows a path to it (`Engine::knows_path`, `Node::knows_path`). The simulator settles, then asserts each path; real nodes poll for them. Discovery is an announce's business, not the vector's. The vectors README is to say so, so that every runner, Kizuna's included, does the same. A vector therefore can't name a destination it expects to be unreachable.
   - **Max means the sender's.** A payload of length `max` in an expectation is the length its matching send used, worked out from the sender's `max_payload`.
   - **Settling on real nodes.** A real harness settles when no node has a frame queued or a link busy, and the frames handed to interfaces across all nodes equal the frames taken from them (`Node::traffic`), two checks in a row. Each pair shares one point-to-point connection, so the totals match exactly when nothing is in flight. The second check gives a frame just received the chance to cause a reply. It fails the test after 10 seconds.
   - **Strict reading.** A key the README doesn't define, a case with no steps, or a stream capacity above the default fails the test. So a misspelling can't make a case skip what it meant to test.
-  - **Where it lives.** In `amid`'s tests, which may use `ami-sim` (§3 lets any crate use the simulator in tests). The simulator may not depend on `amid`, and a harness fixture deletes `amid` to check that a missing crate is reported.
+  - **Where it lives.** In `kounelid`'s tests, which may use `kouneli-sim` (§3 lets any crate use the simulator in tests). The simulator may not depend on `kounelid`, and a harness fixture deletes `kounelid` to check that a missing crate is reported.
   - **Reading.** The files are read with `toml`, already approved for xtask and now for these tests too, by walking its values. No `serde` derive is needed.
   - **A case that doesn't parse fails the test**, as does an empty vector directory. Each case's name is printed as it runs, so a failure inside a harness names its case.
 - **Not yet:** running the vectors from Kizuna's side, which Kizuna does with its own runner; vectors for link quality once a link is open, for receipts, and for errors other than `payload_too_large`.
@@ -637,44 +637,44 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Once per packet.** The hashes of the last 16,384 packets forwarded are kept apart from the node's own duplicate cache (D30), so packets the node can't verify can never flush the cache that guards its own streams. The hash leaves out hops and the transport ID, so a copy that took another route is still a duplicate. About 160 seconds at one interface's full budget. A replay after that is forwarded again; the destination's own duplicate cache still drops it.
   - **Budget.** Each forwarded packet spends one of the arrival interface's 100 packets a second (D30), once the cheap checks pass and only if it will be queued, so one neighbour can't push unlimited traffic through the node. The budget is the same one that guards decryption, so a neighbour that forwards at the full rate leaves none for packets it sends to this node, and on a shared medium one peer can use up everyone's share. A separate forwarding budget comes with field data (*provisional*).
   - **Class.** The class byte is sealed, so a relay can't read it. Forwarded packets queue in `bulk`, behind every class of the relay's own traffic, and share `bulk` with it in arrival order. So a flood through a relay can never delay or refuse that node's own consensus or payments. The costs: a relay's own higher classes go ahead of traffic it carries for others, and forwarded packets can fill an interface's share of `bulk` (D33), so the relay's own `bulk` sends to that interface get `QueueFull` while it drains. A forwarded packet that finds no room is dropped and not remembered, so a later copy can still go.
-  - **Waking for relays.** `Engine::next_wake` now includes the time a relayed announce's interface budget will cover it, measured from when frames were last taken, or the time it goes stale and is dropped if that is sooner. A relay that was already covered but whose interface had no room is left to the driver, which takes frames again when the interface has room. This avoids a wake time in the past that would spin a driver. `amid`'s driver retries soon while a relay is held like that (D40).
+  - **Waking for relays.** `Engine::next_wake` now includes the time a relayed announce's interface budget will cover it, measured from when frames were last taken, or the time it goes stale and is dropped if that is sooner. A relay that was already covered but whose interface had no room is left to the driver, which takes frames again when the interface has room. This avoids a wake time in the past that would spin a driver. `kounelid`'s driver retries soon while a relay is held like that (D40).
   - **Simulator.** `SimNet::add_transport_node` adds a transport node. `settle` also waits for relayed announces, so after it settles every node has heard every announce the relays will pass on (D37).
 - **Not yet:**
   - **Forwarding links:** done in D42.
   - **Proofs:** a reverse table, so delivery proofs (D22) find their way back.
   - **Path requests:** a sender with no path has to wait for the next announce, at most 10 minutes (D30). Between neighbours, D44 adds them.
-  - **Forwarding in a packet's own class,** which needs the class outside the sealed payload (Ami mode, spec §11) or reserved capacity per class (D9).
+  - **Forwarding in a packet's own class,** which needs the class outside the sealed payload (Kouneli mode, spec §11) or reserved capacity per class (D9).
   - **Same-interface bounces:** on a point-to-point interface, a path that leads back out the arrival interface bounces once, until the duplicate cache stops it.
 - **Revisit when:** the interop rig shows the reference's forwarding (hop counting, the transport identity, stripping the transport ID on the last hop), or field data shows relayed traffic starving.
 
-### D40. Relaying from `amid`
+### D40. Relaying from `kounelid`
 
 - **Choice:**
-  - **A flag, off by default.** `amid run --transport` makes the node a transport node (D39), with its identity hash as its transport ID. In-process users, such as Kizuna, ask for it with `Node::start_with` and `NodeOptions::default().transport(true)`. `NodeOptions` is non-exhaustive, so options can be added without breaking callers. A relay spends its bandwidth on others, so the operator chooses it. Kizuna's validator boxes and fixed relays will usually turn it on; phones won't.
-  - **Held relays.** `Engine::relays_held` says when a relayed announce was ready the last time frames were taken but its interface had no room. `amid`'s driver then looks again after its 5 ms retry, as it does for any frame it holds. Otherwise the relay would wait for an unrelated event, possibly the 10-minute announce, and could go stale. Stale relays are dropped on every interface whenever frames are taken at a new time, so one held for an interface that never has room stops the polling once it is 10 minutes old. A slow interface on a busy relay may still keep the driver polling every 5 ms, as held frames already do (D33).
-  - **Status.** `amid status` reports `transport on|off`, `forwarded_remembered` (the size of the forwarded cache, not a running total) and `relays_waiting`.
+  - **A flag, off by default.** `kounelid run --transport` makes the node a transport node (D39), with its identity hash as its transport ID. In-process users, such as Kizuna, ask for it with `Node::start_with` and `NodeOptions::default().transport(true)`. `NodeOptions` is non-exhaustive, so options can be added without breaking callers. A relay spends its bandwidth on others, so the operator chooses it. Kizuna's validator boxes and fixed relays will usually turn it on; phones won't.
+  - **Held relays.** `Engine::relays_held` says when a relayed announce was ready the last time frames were taken but its interface had no room. `kounelid`'s driver then looks again after its 5 ms retry, as it does for any frame it holds. Otherwise the relay would wait for an unrelated event, possibly the 10-minute announce, and could go stale. Stale relays are dropped on every interface whenever frames are taken at a new time, so one held for an interface that never has room stops the polling once it is 10 minutes old. A slow interface on a busy relay may still keep the driver polling every 5 ms, as held frames already do (D33).
+  - **Status.** `kounelid status` reports `transport on|off`, `forwarded_remembered` (the size of the forwarded cache, not a running total) and `relays_waiting`.
 - **Not yet:**
   - A config file, so turning relaying on or off still means a restart (D34).
   - Separate inbound budgets for forwarding (D39).
-  - `ami-iface` signalling when an interface has room again, so neither frames nor relays need polling.
+  - `kouneli-iface` signalling when an interface has room again, so neither frames nor relays need polling.
 - **Revisit when:** links cross relays, or operators need relaying limited to some interfaces.
 
 ### D41. The node runner gets its own crate
 
 - **Choice:**
-  - **`ami-runner`.** The node runner (D33, D34) moves out of `amid` into its own crate: `Node`, `NodeOptions`, `NetworkHandle`, the driver, listening and dialling, and the keys file (D10). Applications link it in-process (D11), and `amid` depends on it.
-  - **`amid` stays the daemon.** It keeps the command line (D34), `run`, and the control socket and its commands (D36).
+  - **`kouneli-runner`.** The node runner (D33, D34) moves out of `kounelid` into its own crate: `Node`, `NodeOptions`, `NetworkHandle`, the driver, listening and dialling, and the keys file (D10). Applications link it in-process (D11), and `kounelid` depends on it.
+  - **`kounelid` stays the daemon.** It keeps the command line (D34), `run`, and the control socket and its commands (D36).
   - **`NodeWatch`.** The control socket used to reach into the runner's private state. It now holds a `NodeWatch` from `Node::watch`: the section 12 API, registration, the engine for status, the counters, and `unless_stopped`. Like the listening and dialling tasks, a watch doesn't keep the node running.
-  - **The keys file goes with the runner.** An application that links Ami in-process needs the node's identity as much as the daemon does (D10). `keys::current_user`, the user check the control socket also uses, is public for that reason.
-  - **The vector runner (D38) moved in a second change.** It runs real nodes, so it lives in `ami-runner`'s tests, and API-2 names it there. The harness counts a moved line twice, as a deletion and an addition, so moving everything at once would have exceeded the 5,000-line limit on a change.
-  - **Budgets.** `ami-runner` gets 4,000 lines and `amid` drops from 5,000 to 3,500. After this change they use about 2,100 and 3,000; once the vector runner moves, about 2,800 and 2,300.
+  - **The keys file goes with the runner.** An application that links Kouneli in-process needs the node's identity as much as the daemon does (D10). `keys::current_user`, the user check the control socket also uses, is public for that reason.
+  - **The vector runner (D38) moved in a second change.** It runs real nodes, so it lives in `kouneli-runner`'s tests, and API-2 names it there. The harness counts a moved line twice, as a deletion and an addition, so moving everything at once would have exceeded the 5,000-line limit on a change.
+  - **Budgets.** `kouneli-runner` gets 4,000 lines and `kounelid` drops from 5,000 to 3,500. After this change they use about 2,100 and 3,000; once the vector runner moves, about 2,800 and 2,300.
 - **Why:**
   - **Kizuna compiles only what it uses.** No command-line parser, control socket or daemon code.
   - **Two crates with one job each,** so each has room for its next work (path requests and interface room signals in the runner; a config file in the daemon) without another budget raise.
-  - **Timing.** Kizuna isn't wired to Ami yet, so moving the crate costs it nothing now.
+  - **Timing.** Kizuna isn't wired to Kouneli yet, so moving the crate costs it nothing now.
 - **Behaviour:** none changes. The code moved as it was, with history kept (`git mv`). The public API changes in three ways: `NodeWatch` is new, `keys::current_user` is public, and `NetworkHandle` no longer has the crate-private `backend()` the control socket used. A closure given to `inspect` must not call back into the node, which would deadlock on the engine's lock; the docs say so.
-- **Kizuna:** depends on `ami-runner` instead of `amid` (its item 15).
-- **Revisit when:** several applications share one node on a device. That means IPC from `amid` (D11), whose client may be a third crate.
+- **Kizuna:** depends on `kouneli-runner` instead of `kounelid` (its item 15).
+- **Revisit when:** several applications share one node on a device. That means IPC from `kounelid` (D11), whose client may be a third crate.
 
 ### D42. Links across relays
 
@@ -682,7 +682,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Links go anywhere a path goes.** D31's neighbours-only rule is lifted. The first send to any destination with a path starts a link. Beyond a hop, the request carries the path's next relay as its transport ID. A link remembers its interface and next relay, and is closed and started again when either changes, as before when its neighbour moved. *(Changed by D86: it is left, and closes once idle.)*
   - **Relays forward requests like single packets (D39),** with the same checks, budget, duplicate cache and `bulk` class, and record the link. The relay notes the link's ID, the interface back toward the initiator, the interface on toward the destination, and the destination.
   - **Packets cross between those two interfaces only.** A packet for a recorded link that arrives on one side goes out the other, one hop more, with its addressing otherwise untouched. There is no path lookup, so a link can't loop, and a packet arriving on any other interface is dropped.
-  - **The proof opens the link at each relay (spec §8).** Until then only the proof crosses, and only from the destination's side. The relay checks the destination's signature over the link ID and the responder's key with `ami-link`'s `proves_link`, using the keys from the destination's announce, before it marks the link proven. Before that signature check, the proof spends the arrival interface's packet budget and the node-wide signature budget that announces use (D20), so forged proofs can't cost more CPU than forged announces. *Changed by D62: proofs have budgets of their own, and that property no longer holds.* Forged proofs, proofs from the initiator's side and data before the proof are dropped.
+  - **The proof opens the link at each relay (spec §8).** Until then only the proof crosses, and only from the destination's side. The relay checks the destination's signature over the link ID and the responder's key with `kouneli-link`'s `proves_link`, using the keys from the destination's announce, before it marks the link proven. Before that signature check, the proof spends the arrival interface's packet budget and the node-wide signature budget that announces use (D20), so forged proofs can't cost more CPU than forged announces. *Changed by D62: proofs have budgets of their own, and that property no longer holds.* Forged proofs, proofs from the initiator's side and data before the proof are dropped.
   - **Bounds (*provisional*):**
     - at most 1,024 relayed links, and at most 64 whose requests arrived on one interface. A TCP acceptor takes four connections from one address (D28), each its own interface, so one host can hold at most a quarter of the table;
     - a full table refuses new requests and never evicts, so a flood can't push out honest links;
@@ -726,7 +726,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **One announce per round.** The periodic announce and the announce at registration are now signed once and sent on every interface, rather than signed for each. An interface that opens still gets a fresh one, kept for that interface only: a neighbour that heard an earlier announce over a connection that has since closed would take a copy as a duplicate and keep its path through the closed interface. Keeping it for that interface alone means a peer that connects can't make the answers on other interfaces new to the neighbours there. Signing is driven by registration, the 10-minute round and interfaces opening, never by requests.
   - **Relays don't pass path responses on.** A path response answers one requester, so a transport node takes the path from it but doesn't rebroadcast it (*observe*). Setting or clearing `0x0B` on a copy gives an attacker nothing new: a copy that reaches a relay first with `0x0B` set is recorded without being relayed, as a copy with its unsigned hops raised to 128 already is, and one with `0x0B` cleared is relayed under the D21 share like any announce.
   - **Requests for others are ignored.** Only transport nodes will answer for destinations they know (see below).
-  - **Wire format (*observe*):** a request is a data packet to the plain destination named `rnstransport.path.request`, whose address is the truncated hash of its name hash alone. Its payload is the destination wanted, then the requester's transport ID if it is a transport node, then a tag of 1 to 16 bytes; a payload over 32 bytes carries a transport ID. `ami-wire` reads a request only from a plain data packet to that destination with no transport ID and context 0, and refuses a payload with no tag or over 48 bytes. It doesn't check propagation, the context flag or hops, since requests are never forwarded. It has a fuzz target.
+  - **Wire format (*observe*):** a request is a data packet to the plain destination named `rnstransport.path.request`, whose address is the truncated hash of its name hash alone. Its payload is the destination wanted, then the requester's transport ID if it is a transport node, then a tag of 1 to 16 bytes; a payload over 32 bytes carries a transport ID. `kouneli-wire` reads a request only from a plain data packet to that destination with no transport ID and context 0, and refuses a payload with no tag or over 48 bytes. It doesn't check propagation, the context flag or hops, since requests are never forwarded. It has a fuzz target.
   - **Bounds (*provisional*):**
     - each destination is asked for at most once every 15 seconds;
     - each of the node's destinations is answered for at most once a minute on each interface, so whoever asks can make an interface carry at most one announce (about 190 bytes) a minute per destination, about 2% of a 1.2 kbps LoRa link;
@@ -781,7 +781,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **A node proves deliveries only if set to.** `Engine::set_prove_deliveries`, off by default: each proof costs the receiver a signature and a packet back, about 115 bytes (83 since D52), and nothing reads them yet. *Changed by D61: on by default, as receipts now read them.* Set, the node signs a proof (D22) for each single packet that it hands to a stream, once, since duplicates are dropped before they open. A message for a destination with no stream gets none. A stream that is full may still drop the message under the §12 rule after it was proven. The proof goes back on the interface the packet came in on.
   - **In `bulk`, whatever the message's class.** The class byte is sealed by the sender, who can choose any, so a proof in the message's class would let anyone fill the receiver's `control` queue with proofs and crowd out its link handshakes. Proofs queue in `bulk`, like packets forwarded for others (D39). With no room there, nothing is signed; the message is delivered either way.
   - **Neighbours only, for now (lifted by D48).** Relays don't carry proofs back yet, so a node proves only packets that arrived with no hops, and a sender awaits proofs only of packets sent straight to the destination, not through a relay.
-  - **Proof packets (*observe*; D52 makes them implicit).** A proof packet goes to a single destination that is the proven packet's hash cut to 16 bytes, with no transport ID and context 0, carrying the 96-byte proof. `ami-link` reads one only if its destination matches the hash it claims. The reference may send implicit proofs, the signature alone, and may address them differently; the interop rig will tell.
+  - **Proof packets (*observe*; D52 makes them implicit).** A proof packet goes to a single destination that is the proven packet's hash cut to 16 bytes, with no transport ID and context 0, carrying the 96-byte proof. `kouneli-link` reads one only if its destination matches the hash it claims. The reference may send implicit proofs, the signature alone, and may address them differently; the interop rig will tell.
   - **Senders keep what they await.** Each single packet a node sends is recorded with its hash and the identity it was sealed for, keyed by where its proof will be addressed: at most 1,024, for 60 seconds each (*provisional*). Expired entries go at each send, and when full the oldest goes, so a node's own sends never block on it. Links don't use this: their messages have acknowledgements (D24).
   - **Checks before signatures.** A proof costs nothing unless it is addressed to a packet the node still awaits. Then it spends the interface's inbound budget (D30) and a signature check from the node-wide budget announces use (spec §8) before it is verified against the identity sealed for. *Changed by D62: proofs' own budgets.* A proof that doesn't verify leaves the packet awaited, so a forged proof can't cancel the real one, and lowers the interface's score as a failed announce does (spec §8). A proven packet is forgotten, so a second copy proves nothing more.
 - **What it doesn't do:**
@@ -793,7 +793,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 ### D48. Delivery proofs across relays
 
 - **Choice:**
-  - **A reverse table on each relay.** When a transport node forwards a single data packet that could be proven (context 0, not a link request, D39), it records the packet's hash, the identity of the destination it forwards to, the interface the packet came in on and the one it went out on, keyed like the sender's receipts by where the proof will be addressed. The packet hash leaves out hops, transport ID and propagation, so every relay on the path and the sender agree on it. The table lives in `ami-route` as `ReverseTable`; the engine checks proofs against it.
+  - **A reverse table on each relay.** When a transport node forwards a single data packet that could be proven (context 0, not a link request, D39), it records the packet's hash, the identity of the destination it forwards to, the interface the packet came in on and the one it went out on, keyed like the sender's receipts by where the proof will be addressed. The packet hash leaves out hops, transport ID and propagation, so every relay on the path and the sender agree on it. The table lives in `kouneli-route` as `ReverseTable`; the engine checks proofs against it.
   - **Bounded per interface and in all.** At most 4,096 entries, at most 256 from packets that arrived on one interface, each for 60 seconds, as long as the sender waits (*provisional*). A full interface's share drops that interface's oldest entry, so a flood on one interface evicts only its own. A full table drops the oldest entry of the largest share, and among equal shares the one whose oldest entry is newest. Flooding interfaces churn their own shares fastest, so they pay before a quieter interface's older entries do. A TCP acceptor's four connections from one host hold at most a quarter. Recording never refuses a packet or holds up forwarding; it only drops an older entry.
   - **A relay verifies before it passes a proof back.** A proof that arrives on the interface the packet went out on, for a live entry, spends that interface's inbound budget (D30) and a signature check from the shared budget (spec §8; *changed by D62: proofs' own budgets*), and must verify against the destination's identity and the full hash. Only then does it go back out the packet's arrival interface, in `bulk` (D47), one hop further, and the entry is forgotten. A proof that fails leaves the entry for the real one and lowers the interface's score, as at the sender (D47); without the check, anyone on the destination's side who heard a packet could spend each relay's entry with junk. This matches how a relay checks link proofs (spec §8, D42).
   - **The neighbour-only rules go.** A receiver set to prove deliveries now proves a packet however many hops it crossed, and a sender awaits a proof of every single packet it sends, through relays or not.
@@ -809,10 +809,10 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 
 - **Choice:**
   - **The reference runs as its own program.** It runs only as a separate program, from a virtual environment in `target/interop/venv` that `interop/setup.sh` creates. The script installs exact versions by hash, wheels only, with no dependency resolution (ADR 0004). Python 3.12, because the pinned `cffi` wheels are built for it (and `pycparser` needs 3.11 or later).
-  - **Ami's own driver.** `interop/reference_peer.py` uses only the reference's public API, as the manual describes it. It writes the reference's whole config: one interface on 127.0.0.1, a TCP client or a UDP socket, no shared instance, no transport, no LAN discovery. So a test never reaches the network or a radio.
-  - **Rust tests drive both programs.** `crates/amid/tests/interop.rs` starts `amid` and the reference, and checks what each says it received. `interop_frames.rs` captures the frames and checks the sizes ADR 0004 records, and `interop_udp.rs` runs both over UDP. The tests are `#[ignore]`d, because `just check` can't assume the venv. They run with `AMI_INTEROP_PYTHON` set, and they fail rather than skip if it's missing.
+  - **Kouneli's own driver.** `interop/reference_peer.py` uses only the reference's public API, as the manual describes it. It writes the reference's whole config: one interface on 127.0.0.1, a TCP client or a UDP socket, no shared instance, no transport, no LAN discovery. So a test never reaches the network or a radio.
+  - **Rust tests drive both programs.** `crates/kounelid/tests/interop.rs` starts `kounelid` and the reference, and checks what each says it received. `interop_frames.rs` captures the frames and checks the sizes ADR 0004 records, and `interop_udp.rs` runs both over UDP. The tests are `#[ignore]`d, because `just check` can't assume the venv. They run with `KOUNELI_INTEROP_PYTHON` set, and they fail rather than skip if it's missing.
   - **Captures for facts.** `interop/frame_proxy.py` records every frame between the two in hex, to confirm ADR 0004's *observe* facts.
-  - **COMPAT-1 waits for links and proofs.** The four tests cover announces, path requests and single packets both ways. COMPAT-1 also needs links, which fail until Ami takes the reference's signalling bytes. So its test list waits for that change. Links open and carry messages since D50, so the list follows them.
+  - **COMPAT-1 waits for links and proofs.** The four tests cover announces, path requests and single packets both ways. COMPAT-1 also needs links, which fail until Kouneli takes the reference's signalling bytes. So its test list waits for that change. Links open and carry messages since D50, so the list follows them.
 - **What it doesn't do:**
   - **Run in CI.** A nightly job is a harness change for the human.
   - **Relays and stamps.** Later tests cover them. Links over channels have tests since D51, and UDP has its own (`interop_udp`).
@@ -822,57 +822,57 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 
 - **Choice:**
   - **What they are.** The reference appends 3 signalling bytes to its link requests and proofs (ADR 0004, observed): a 3-bit mode, then a 21-bit MTU, big-endian (*inferred*). The rig saw mode 1 in both, with an MTU of 16,384 in a request and 500 in a proof.
-  - **Ami takes them.** A request may be 64 or 67 bytes, and a proof 96 or 99. Any other length is still refused (§6).
-  - **What Ami accepts in them.** Mode 1 only, the token format Ami speaks (§9), and an MTU of at least 500. Ami's links keep a 500-byte MTU (`LINK_MDU`, D23), so an MTU above 500 is only an offer Ami doesn't take up. A smaller one would make Ami's packets too big for the peer, so that link is refused.
+  - **Kouneli takes them.** A request may be 64 or 67 bytes, and a proof 96 or 99. Any other length is still refused (§6).
+  - **What Kouneli accepts in them.** Mode 1 only, the token format Kouneli speaks (§9), and an MTU of at least 500. Kouneli's links keep a 500-byte MTU (`LINK_MDU`, D23), so an MTU above 500 is only an offer Kouneli doesn't take up. A smaller one would make Kouneli's packets too big for the peer, so that link is refused.
   - **The link ID leaves them out.** It is the hash of the request without the signalling bytes. The rig confirmed this against the reference's own link ID. So the same keys with and without signalling name one link, and the D23 rule against replayed requests covers both forms.
   - **The proof's signature covers them.** It signs the link ID, the responder's X25519 key, the identity's Ed25519 key and then the signalling bytes. The rig confirmed this by checking a captured proof. So a relay or an attacker can't change the MTU a responder stated.
-  - **Ami answers in kind.** A request with signalling gets a proof with Ami's own: mode 1, MTU 500 (`20 01 f4`). A request without gets a 96-byte proof, as before.
-  - **Ami's own requests stay 64 bytes.** The reference takes them, and Ami offers nothing beyond 500 bytes. This leaves one less thing to verify.
-  - **Relays check only the signature (D42).** A relay checks a proof's shape and that the destination signed it, signalling included. It doesn't judge the mode or MTU, which are for the ends, so two reference nodes can link through an Ami relay whatever they signal.
+  - **Kouneli answers in kind.** A request with signalling gets a proof with Kouneli's own: mode 1, MTU 500 (`20 01 f4`). A request without gets a 96-byte proof, as before.
+  - **Kouneli's own requests stay 64 bytes.** The reference takes them, and Kouneli offers nothing beyond 500 bytes. This leaves one less thing to verify.
+  - **Relays check only the signature (D42).** A relay checks a proof's shape and that the destination signed it, signalling included. It doesn't judge the mode or MTU, which are for the ends, so two reference nodes can link through an Kouneli relay whatever they signal.
   - **One link, any signalling.** The packet hash covers the signalling bytes, but the link ID doesn't. So a request can be resent with other signalling bytes, under a new hash and the same ID.
     - A relay doesn't pass on a request for a link it already carries.
     - The responder answers such a variant with the stored proof and opens nothing, as for any replayed request (D23), within the interface's budget (D30).
 - **What it doesn't do:**
   - **Link MTU discovery.** Links stay at 500 bytes.
-  - **Other modes.** If the reference adds encryption modes, Ami refuses them until it supports them.
-- **Revisit when:** the rig shows other modes or MTUs below 500, or Ami needs links above 500 bytes (for example on TCP, for chunked transfers).
+  - **Other modes.** If the reference adds encryption modes, Kouneli refuses them until it supports them.
+- **Revisit when:** the rig shows other modes or MTUs below 500, or Kouneli needs links above 500 bytes (for example on TCP, for chunked transfers).
 
 ### D51. Link keepalives with the reference
 
-- **Choice: Ami keeps its own keepalives (D25), and doesn't answer the reference's yet.**
+- **Choice: Kouneli keeps its own keepalives (D25), and doesn't answer the reference's yet.**
   - **What the rig showed (ADR 0004).** The reference asks with one unauthenticated byte, after about 205 round trips and at least 5 seconds. It closes a link about two intervals and 5 seconds after it last heard anything: 15 seconds on 127.0.0.1, about 34 at a 69 ms round trip. If the interval also stops at 360 seconds, links with round trips over about 1.75 seconds close after about 12 minutes. That last part is *inferred*: the rig saw no keepalive within 95 seconds at 1 and 3 seconds.
   - **What it costs.**
-    - **Links the reference opens to Ami** close after that time unless messages flow.
-    - **Links Ami opens to the reference** close the same way, because Ami's sealed keepalives come only after 6 minutes.
-    - **What is lost: no more than D31 already allows.** Ami takes the reference's close packet (tested), so its next send goes as a single packet and opens a new link. The cost is a 3-packet handshake per send after a quiet spell on a fast link. Messages are lost as D31 says unacknowledged ones are when a link closes:
-      - a message Ami sends while the reference closes is lost;
-      - the close packet itself isn't acknowledged. If it's lost, on UDP or LoRa, Ami sends on a dead link until its five tries fail, and those messages are lost too.
+    - **Links the reference opens to Kouneli** close after that time unless messages flow.
+    - **Links Kouneli opens to the reference** close the same way, because Kouneli's sealed keepalives come only after 6 minutes.
+    - **What is lost: no more than D31 already allows.** Kouneli takes the reference's close packet (tested), so its next send goes as a single packet and opens a new link. The cost is a 3-packet handshake per send after a quiet spell on a fast link. Messages are lost as D31 says unacknowledged ones are when a link closes:
+      - a message Kouneli sends while the reference closes is lost;
+      - the close packet itself isn't acknowledged. If it's lost, on UDP or LoRa, Kouneli sends on a dead link until its five tries fail, and those messages are lost too.
 
       Kizuna confirms delivery end to end.
-    - **On LoRa,** by the inferred interval, a round trip over about 1.45 seconds gives the reference longer than the 6 minutes Ami keeps an idle link (D43). Faster LoRa settings close sooner, as on a fast network.
+    - **On LoRa,** by the inferred interval, a round trip over about 1.45 seconds gives the reference longer than the 6 minutes Kouneli keeps an idle link (D43). Faster LoRa settings close sooner, as on a fast network.
   - **Why not adopt them now.**
-    - **Unauthenticated traffic.** Answering the reference's clear asks, and sending them at its interval, adds a path in `ami-link` that answers unauthenticated packets.
+    - **Unauthenticated traffic.** Answering the reference's clear asks, and sending them at its interval, adds a path in `kouneli-link` that answers unauthenticated packets.
     - **Activity.** Keeping D25's rule, that only authenticated packets count as activity, would still need care.
-    - **No caller needs it.** Kizuna's nodes all run Ami, so no MVP traffic crosses a reference link long enough to matter.
-- **Revisit when:** Ami nodes must keep links open with reference nodes on fast networks, for example a relay mesh mixing both.
+    - **No caller needs it.** Kizuna's nodes all run Kouneli, so no MVP traffic crosses a reference link long enough to matter.
+- **Revisit when:** Kouneli nodes must keep links open with reference nodes on fast networks, for example a relay mesh mixing both.
 
 ### D52. Implicit delivery proofs
 
 - **Choice:**
   - **What the rig showed (ADR 0004).** The reference proves a single packet with an implicit proof: its Ed25519 signature over the packet's full 32-byte hash, alone, in a proof packet to that hash cut to 16 bytes, context 0. The rig confirmed this by verifying a captured proof. It's the signature D22's explicit proof carries, without the 32-byte hash in front. On links, the reference acknowledges with explicit proofs (D24).
-  - **Ami sends implicit proofs** for single packets (D47), as the reference does. They are 32 bytes smaller, which matters on LoRa. The reference takes them (tested), and took Ami's explicit ones too (observed once). Link acknowledgements stay explicit, as on the reference.
-  - **Ami reads both forms.** A proof packet's payload may be 64 bytes (implicit) or 96 (explicit), and nothing else. A reference node can be set to send explicit proofs, and the parser stays strict either way (§6).
+  - **Kouneli sends implicit proofs** for single packets (D47), as the reference does. They are 32 bytes smaller, which matters on LoRa. The reference takes them (tested), and took Kouneli's explicit ones too (observed once). Link acknowledgements stay explicit, as on the reference.
+  - **Kouneli reads both forms.** A proof packet's payload may be 64 bytes (implicit) or 96 (explicit), and nothing else. A reference node can be set to send explicit proofs, and the parser stays strict either way (§6).
   - **What a proof is checked against.** The sender (D47) or relay (D48) already holds the full hash it awaits, keyed by the proof's destination. The signature is checked over that hash. An explicit proof must also claim that hash; one that claims another is forged, and is refused before any budget is spent, at a sender as at a relay (D48).
   - **The signature budget doesn't change.** An implicit proof costs the same check as an explicit one, within the same budgets (D47, D48).
-  - **`amid` can prove deliveries.** `--prove-deliveries` turns on proving (off by default, D47), and `status` reports `deliveries_proven`. So the interop rig can check both directions.
+  - **`kounelid` can prove deliveries.** `--prove-deliveries` turns on proving (off by default, D47), and `status` reports `deliveries_proven`. So the interop rig can check both directions.
 - **What it doesn't do:**
   - **Tell applications.** As in D47.
 - **Revisit when:** the reference changes its proof form, or an application needs proofs it can show a third party (they then need the hash and the packet; see the deferred §12 proposal).
 
-### D53. Radio limits in `ami-iface`
+### D53. Radio limits in `kouneli-iface`
 
 - **Choice:**
-  - **One implementation.** LoRa time on air and the duty-cycle limiter move from `ami-sim` to `ami-iface::radio`, which does no I/O. The RNode driver and the simulator share them (spec §2). `ami-sim` keeps its own types (`Ppm`, `SimInstant`) as thin adapters, so its RADIO-1 tests are unchanged. The limiter measures time as an offset from any fixed start, so a driver's monotonic clock fits as well as simulated time.
+  - **One implementation.** LoRa time on air and the duty-cycle limiter move from `kouneli-sim` to `kouneli-iface::radio`, which does no I/O. The RNode driver and the simulator share them (spec §2). `kouneli-sim` keeps its own types (`Ppm`, `SimInstant`) as thin adapters, so its RADIO-1 tests are unchanged. The limiter measures time as an offset from any fixed start, so a driver's monotonic clock fits as well as simulated time.
   - **Regions follow spec §7 and nothing beyond it.** A channel (its centre frequency and bandwidth) and a region give the rules: an airtime limit, if any, and whether encryption is allowed. The whole channel must lie inside the region's band. A channel no row of §7 covers is refused, so a radio can't open under rules the spec doesn't state.
     - **EU 863–870 MHz:** 10% an hour in 869.4–869.65 MHz, the one sub-band §7 names. Everywhere else, including a channel that crosses that sub-band's edge, 0.1%: §7 says "1% or 0.1%" for most sub-bands without saying which, so the stricter applies. This makes the usual 868.1 MHz channel 0.1%. *Verify*
     - **US 902–928 MHz:** 500 kHz channels only, with no limit (§7's digital-modulation row). §7's other row is for frequency hopping, which an RNode doesn't do, so a single narrower channel is refused. The limiter can still enforce a dwell limit when one is configured.
@@ -882,12 +882,12 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **What it doesn't do:**
   - **Other bands.** EU 433 MHz and other countries' bands aren't in spec §7, so they're refused.
 - **Revisit when:** the regulations check (Left to the human) or a spec change corrects a value, or a deployment needs a region spec §7 doesn't list.
-- **Amateur use (D80):** `amid` refuses the amateur region until a radio interface has a callsign and identifies itself; the library keeps the region, with the radio off.
+- **Amateur use (D80):** `kounelid` refuses the amateur region until a radio interface has a callsign and identifies itself; the library keeps the region, with the radio off.
 
 ### D54. Learning the RNode protocol by observation
 
 - **Choice:**
-  - **The human's choice.** The RNode host protocol's command bytes seem to be written down only in source code, which spec §4 rules out. So Ami observes the pinned reference driving a pseudo-terminal, then confirms the device's side on a real RNode, without transmitting (ADR 0005).
+  - **The human's choice.** The RNode host protocol's command bytes seem to be written down only in source code, which spec §4 rules out. So Kouneli observes the pinned reference driving a pseudo-terminal, then confirms the device's side on a real RNode, without transmitting (ADR 0005).
   - **The capture rig.** `interop/rnode_capture.py` gives the reference an `RNodeInterface` on a pty it opens itself, plays the device, and logs both directions. It takes no port, so it can't reach real hardware. It runs the reference from the interop venv, which already pins `pyserial`.
   - **Probing.** Where a reply is unknown, the rig tries candidates and watches what the reference does. That is how the detect reply was found, the only one of 256 single-byte replies that passed. Each probe runs against its own pty and config directory.
   - **What it found** is in ADR 0005: KISS framing; the detect exchange; commands `0x01` to `0x06` for frequency, bandwidth, TX power, spreading factor, coding rate and radio state, each of which the host wants answered (an echo passes); and packets as command `0x00` frames in both directions. The host sent a 483-byte packet whole, so the firmware splits. Everything about what a real device sends is marked for hardware.
@@ -900,7 +900,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 
 - **Choice:**
   - **One framing decoder, two schemes.** `FrameDecoder` takes a `Framing`: HDLC for TCP (unchanged, D27) or KISS for RNode serial (ADR 0005). Both are strict and bounded and count what they drop. A KISS frame is a command byte and its data, so it may be one byte longer than the MTU and as short as one byte.
-  - **`ami-iface::rnode` does no I/O.** It encodes Ami's commands (detect, the six settings) and its packets, and parses what the device sends:
+  - **`kouneli-iface::rnode` does no I/O.** It encodes Kouneli's commands (detect, the six settings) and its packets, and parses what the device sends:
     - the detect answer, which must be `0x46` or it's not an RNode;
     - a setting the device reports, at the exact length, with the radio state only 0 or 1;
     - a received packet of at most the MTU, left for the engine to parse;
@@ -915,7 +915,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 ### D56. The RNode session, radio off
 
 - **Choice:**
-  - **No I/O, like the codec.** `ami-iface::rnode::Session` takes bytes read and the time since the port opened, and returns bytes to write and events. The serial port, its blocking thread and the `serialport` crate come in the next change, after the dependency is approved. So the whole exchange is tested now against a fake device that answers as the ADR 0005 captures did.
+  - **No I/O, like the codec.** `kouneli-iface::rnode::Session` takes bytes read and the time since the port opened, and returns bytes to write and events. The serial port, its blocking thread and the `serialport` crate come in the next change, after the dependency is approved. So the whole exchange is tested now against a fake device that answers as the ADR 0005 captures did.
   - **The region is checked first.** A channel the region refuses (D53, RADIO-1), or a frequency that doesn't fit the device's 32-bit setting, fails before anything is written. The session reports the region's rules for the driver to enforce later.
   - **The exchange.** The session waits 2 s after the port opens, as the reference does, then writes the detect request. On the `0x46` answer it writes radio state off, then frequency, bandwidth, TX power, spreading factor and coding rate, one at a time. Each waits for its echo: a report of the same setting, which must match exactly. A rounded frequency from a real device fails the session until hardware says what to accept (ADR 0005). A report of a different setting isn't taken as the echo, since what a device sends unprompted is for hardware to show.
   - **The radio is turned off first and never on.** ADR 0005 forbids turning a radio on until hardware confirms the device's side. Writing radio state off before any other setting means a radio left on, say by an earlier host, is off however the session ends, and isn't retuned while live.
@@ -934,7 +934,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **`nix` 0.30, not `serialport`.** The human chose it on 2026-11-17 from a trial resolved offline:
     - `serialport` 4.10 added about 12 crates on shipped platforms, under MPL, with macOS IOKit bindings. It also brought second major versions of `bitflags` and, on Linux, `syn` (through `unescaper` and `thiserror` 2), so `deny.toml` would need two duplicate exceptions.
     - `nix`, with only its `term` and `fs` features, adds three crates, all MIT: `nix`, `bitflags` 2 and the build-time `cfg_aliases`. There are no duplicates.
-    - Ami opens the port itself in about 40 lines of safe code. It's Unix only, which covers Linux and macOS (spec §14). Android reaches an RNode through its own APIs, in Phase 2. It sits behind `ami-iface`'s `serial` feature, so builds that don't drive radios don't compile it.
+    - Kouneli opens the port itself in about 40 lines of safe code. It's Unix only, which covers Linux and macOS (spec §14). Android reaches an RNode through its own APIs, in Phase 2. It sits behind `kouneli-iface`'s `serial` feature, so builds that don't drive radios don't compile it.
   - **The port.** `open_port`:
     - opens the device without making it the controlling terminal;
     - opens without waiting for a carrier;
@@ -966,29 +966,29 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 
 ### D58. Announce emission times
 
-- **Why:** the interop rig found that the pinned reference reads the last 5 bytes of an announce's random hash as its emission time, Unix seconds, and takes a new announce for a destination only when that time is later than any it has seen (ADR 0004). Ami filled all 10 bytes at random, so a reference kept dropping its later announces, and kept an old path after Ami restarted or moved. Spec §8 and invariant ROUTE-2 now require the layout and increasing times.
+- **Why:** the interop rig found that the pinned reference reads the last 5 bytes of an announce's random hash as its emission time, Unix seconds, and takes a new announce for a destination only when that time is later than any it has seen (ADR 0004). Kouneli filled all 10 bytes at random, so a reference kept dropping its later announces, and kept an old path after Kouneli restarted or moved. Spec §8 and invariant ROUTE-2 now require the layout and increasing times.
 - **Choice:**
   - **The time.** Each of the node's announces gets the later of its clock and one more than the last time it used, so times strictly increase when the clock is behind, unset or repeats a second. The engine has no clock of its own: the driver gives it the Unix time with each pass, and the engine keeps the difference from its own milliseconds.
   - **Past the largest time.** At 2^40 - 1, the largest 5 bytes hold, the node stops announcing rather than send a time that wraps round to an earlier one.
   - **Storing it.** A driver that keeps times across restarts gives the engine the last one it stored. From then on, when the engine uses a time past the one stored, it hands out no frames of any kind until the driver stores a later one, so no announce leaves before its time is safe. The hold lasts one write, since the driver stores before it takes frames.
   - **A reserve ahead.** The driver stores the time used plus 60 seconds (`EMISSION_RESERVE`), and writes again only once times pass that. Writes then come about once a minute at most, mostly with the periodic announce, however often interfaces open: before, every accepted connection cost two `fsync`s on the driver's thread, holding the engine's lock. A restart resumes at most a minute ahead of the clock, which peers don't mind, since they only compare. A node restarting over and over moves a minute ahead each time.
-  - **The file.** `ami-runner` keeps the time in `emission-time` in the data directory, as a decimal number and a newline:
+  - **The file.** `kouneli-runner` keeps the time in `emission-time` in the data directory, as a decimal number and a newline:
     - it is written to a pending file, synced, then renamed into place, so a crash leaves the old time or the new one;
-    - a missing file means 0. As with the keys file, `amid` doesn't start, and the file isn't replaced, if it is a symlink or not a regular file, belongs to another user, can be written by others, or holds anything but a time. A time others could set to the largest would stop the node announcing.
-    - While writes fail, frames wait, the driver tries again once a second, and `amid status` counts the failures as `emission_writes_failed`.
+    - a missing file means 0. As with the keys file, `kounelid` doesn't start, and the file isn't replaced, if it is a symlink or not a regular file, belongs to another user, can be written by others, or holds anything but a time. A time others could set to the largest would stop the node announcing.
+    - While writes fail, frames wait, the driver tries again once a second, and `kounelid status` counts the failures as `emission_writes_failed`.
   - **Receiving.** An announce made no later than its destination's current path's is `Stale`: the path stays, whatever its hops, even if it has expired but hasn't been removed yet. Only a copy of the current path's own announce may shorten it (D21); a copy of any other announce already seen is a duplicate. Before, a relay's retry or an attacker's replay of an older announce, once seen, could move the path over fewer hops. Once a path is removed, any announce may start a new one, as before.
-  - **Without a store, for now.** `ami-sim` and in-process nodes started with `Node::start` or `Node::start_with` keep no file. With a clock set, a restart in the same second as the last announce, or after the clock was stepped back, repeats or lowers the time until the next periodic announce; with none, times start again at 1. That falls short of spec §8's "across restarts". The human chose to make the store required for every node `ami-runner` starts, which changes the call Kizuna makes, so it waits for Kizuna's next planned change.
+  - **Without a store, for now.** `kouneli-sim` and in-process nodes started with `Node::start` or `Node::start_with` keep no file. With a clock set, a restart in the same second as the last announce, or after the clock was stepped back, repeats or lowers the time until the next periodic announce; with none, times start again at 1. That falls short of spec §8's "across restarts". The human chose to make the store required for every node `kouneli-runner` starts, which changes the call Kizuna makes, so it waits for Kizuna's next planned change.
 - **What it doesn't do:**
   - **Correct a clock that was ahead.** A node whose clock once ran ahead keeps counting on from the time it used, so its announces stay ahead of real time until the clock catches up. That is what keeps them taken.
   - **Order an expired path's replacements.** A removed path keeps no time, so a replay of an older announce that has left the duplicate cache can start a path again, as before.
-  - **Match the reference on hops.** Whether the reference takes an older announce over fewer hops wasn't observed. Ami refuses it.
+  - **Match the reference on hops.** Whether the reference takes an older announce over fewer hops wasn't observed. Kouneli refuses it.
 - **Revisit when:** the reference's handling of hops and of its relay limit is observed (ADR 0004, "Still to observe"), or a platform with no clock and no storage needs to announce.
 
 ### D59. Inbound budget shared between flows
 
 - **Why:** Kizuna's state sync (its item 17d) asked for an inbound budget that a burst can't use to push out consensus. The 100 packets a second per interface (D30) was one counter, spent before decryption, so on a shared interface (behind a relay, on a shared medium, or under a flood aimed at a named victim) one sender's burst could take it all.
 - **What can't work:**
-  - A packet's class is sealed inside it, and a link acknowledges a message in `ami-link` before `ami-node` sees its class.
+  - A packet's class is sealed inside it, and a link acknowledges a message in `kouneli-link` before `kouneli-node` sees its class.
   - So a reserve for `consensus` after decryption could only drop packets already paid for, and link messages already acknowledged. The human chose per-flow shares instead.
 - **Choice:**
   - **The total stays 100 a second per interface,** counted before any key work, so the CPU a peer can cost is unchanged.
@@ -1019,11 +1019,11 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 
   A second version counted only the later messages still outstanding. A payment acknowledged ahead of the gap then dropped out of the count, and the first failure came back.
 - **Choice:**
-  - **`ami-link` tags packets.** A `LinkTable` may be given a classifier, a function that reads a tag from a message's bytes; `ami-link` still knows nothing of classes.
+  - **`kouneli-link` tags packets.** A `LinkTable` may be given a classifier, a function that reads a tag from a message's bytes; `kouneli-link` still knows nothing of classes.
     - A message packet carries its message's tag.
     - A retry carries the highest tag, the lowest rank, of its message and every message sent after it, whether still outstanding or already acknowledged. The receiver delivers in order and acknowledges a message that arrives ahead of a gap, so the sender can't tell whether it is held; it assumes so. An untagged message counts as the highest, as the node queues it in `control`.
     - Handshake, RTT, acknowledgement, keepalive and close packets carry none, and neither does anything from a table with no classifier.
-  - **`ami-node`'s classifier** reads an application message's class byte (D29), and gives `bulk` to anything else.
+  - **`kouneli-node`'s classifier** reads an application message's class byte (D29), and gives `bulk` to anything else.
   - **Queueing.** The engine queues each link packet in the class its tag names, and untagged ones in `control`.
   - **So:**
     - a retry of a bulk or sync message stays in its class, behind consensus, unless something higher waits on it;
@@ -1037,7 +1037,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 
 ### D61. Delivery status on send receipts, and a required emission-time store
 
-- **Why:** Kizuna's state sync (item 3 of its 17d requests) asked for delivery status on `SendReceipt` (deferred in the table below), so it can move a request to another member before its own timeout. The human approved the §12 change. D58's decision to require an emission-time store for every node `ami-runner` starts was held for this change, so Kizuna adapts once.
+- **Why:** Kizuna's state sync (item 3 of its 17d requests) asked for delivery status on `SendReceipt` (deferred in the table below), so it can move a request to another member before its own timeout. The human approved the §12 change. D58's decision to require an emission-time store for every node `kouneli-runner` starts was held for this change, so Kizuna adapts once.
 - **Choice:**
   - **The API (§12).**
     - `SendReceipt` has `delivery()`, which never waits and is cheap to poll (one short lock and a copy), and `delivered().await`, which waits on any async runtime or none.
@@ -1046,18 +1046,18 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Resolvers.** `SendReceipt::tracked()` returns a receipt and a `ReceiptResolver`. The node keeps the resolver until it knows. Dropping a resolver unresolved settles its receipt `Unconfirmed`, so every path that forgets a send settles it: the wait running out, the table filling, a link closing, or the node stopping.
   - **Single packets.**
     - The destination's signed proof (D47, D48) settles the receipt `Delivered`.
-    - Each awaited packet has a wait: `Engine::set_proof_wait`, and `NodeOptions::proof_wait` in `ami-runner`, 10 seconds by default (was 60).
+    - Each awaited packet has a wait: `Engine::set_proof_wait`, and `NodeOptions::proof_wait` in `kouneli-runner`, 10 seconds by default (was 60).
     - Expiry runs on each tick as well as on each send. The next expiry is in `next_wake`, so a receipt settles on time even when nothing else happens.
     - At most 1,024 wait, and when full the oldest goes, `Unconfirmed`.
   - **Proving.** Nodes prove the single packets they receive by default, as §12 now says. Each proof costs the receiver a signature and an 83-byte packet back in `bulk`, which lands in the sender's inbound budget. `NodeOptions::prove_deliveries(false)` turns it off. A sender can't ask for a proof per send: the receiver decides, and nothing on the wire carries a request.
   - **Link messages.**
-    - `ami-link` reports each acknowledgement as `LinkEvent::Acknowledged(link, sequence)`. `LinkTable::next_sequence` gives the number a send will take.
+    - `kouneli-link` reports each acknowledgement as `LinkEvent::Acknowledged(link, sequence)`. `LinkTable::next_sequence` gives the number a send will take.
     - The node keeps each message's resolver by link and sequence. The receiver acknowledges a message that arrives ahead of a gap and holds it until the gap fills, so an acknowledgement alone doesn't mean its application has it. A receipt is settled `Delivered` only once its message and every earlier one on the link are acknowledged, when the receiver has delivered them all in order. Forgetting the link, however it closes, settles the rest `Unconfirmed`.
     - At most the link window (8) waits per link, on at most the links the table holds.
   - **Stopping.** The engine outlives a stopped node's driver, so the driver gives up on every waiting receipt when it ends (shutdown, the node dropped, or a panic), settling them `Unconfirmed`.
   - **Waiting tasks.** Each `delivered()` future keeps one waker slot, replaced when polled again and freed when dropped, so a caller that rebuilds its futures leaves nothing behind.
-  - **`amid`** proves by default; `--no-prove-deliveries` turns it off, and the old `--prove-deliveries` still parses.
-  - **`ami-core`** re-exports `Delivery` and `ReceiptResolver`, so applications and test backends need not depend on `ami-types`.
+  - **`kounelid`** proves by default; `--no-prove-deliveries` turns it off, and the old `--prove-deliveries` still parses.
+  - **`kouneli-core`** re-exports `Delivery` and `ReceiptResolver`, so applications and test backends need not depend on `kouneli-types`.
   - **The store is required.** `Node::start(keys, inbound, store)` and `Node::start_with(keys, inbound, options, store)` take an `EmissionStore`, and `start_with_store` is gone. Tests give each node its own private directory.
 - **What it doesn't do:**
   - **Say the application read it.** `Delivered` means the destination's node accepted the message for its application; a full stream may still drop it under the §12 rule. A link message to a destination with no stream is acknowledged, and dropped, while a single packet to one isn't proven.
@@ -1075,11 +1075,11 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Budgets of their own.** Delivery proofs of the node's own single packets, delivery proofs a relay passes back, and link proofs a relay carries take signature checks from a budget alike in shape to announces': one per interface and one for the node, taken together or not at all, keyed only by interface (§8). Announces keep theirs untouched.
   - **Sizes:** 100 a second per interface, with a burst of 100, the same as an interface's inbound packets (D30), which every proof passes first; and 400 a second for the node, with a burst of 400. Both are *provisional*, set in `AdmissionConfig` as `verify_proofs_per_interface` and `verify_proofs_node`. Within a second the inbound budget is the tighter, but it starts afresh at each second while this bucket refills smoothly, so a second's worth of proofs just before a boundary can leave the next ones refused here after spending their inbound budget.
   - **A failed relayed link proof lowers the score,** as a failed delivery proof does (D48), which said the two matched; before, it was only dropped. The score is still only reported.
-  - **CPU stays bounded, but higher.** D42 kept proofs within the announce budget so forged proofs couldn't cost more CPU than forged announces; this gives that up so they can't starve announces. At the caps a node checks up to 100 announces and 400 proofs a second, 600 in the first second with both bursts, five times the 100 before. Ed25519 verification takes about 50 µs on a desktop core, so 25 to 30 ms a second there, and several times that on the Pi-class boards a LoRa node runs on. On amid's TCP listener each connection is its own interface (D28), so four connections can take the node's whole proof budget. Proofs keep their cheap checks first: one addressed to nothing awaited costs no signature check, and an explicit proof claiming another hash fails before it spends any (D52).
+  - **CPU stays bounded, but higher.** D42 kept proofs within the announce budget so forged proofs couldn't cost more CPU than forged announces; this gives that up so they can't starve announces. At the caps a node checks up to 100 announces and 400 proofs a second, 600 in the first second with both bursts, five times the 100 before. Ed25519 verification takes about 50 µs on a desktop core, so 25 to 30 ms a second there, and several times that on the Pi-class boards a LoRa node runs on. On kounelid's TCP listener each connection is its own interface (D28), so four connections can take the node's whole proof budget. Proofs keep their cheap checks first: one addressed to nothing awaited costs no signature check, and an explicit proof claiming another hash fails before it spends any (D52).
 - **What it doesn't do:**
   - **Share unused capacity.** A node checking few announces can't lend their budget to proofs, or the other way.
   - **Tell a forged proof from a real one before checking.** A flood of forged proofs addressed to awaited packets still takes checks real ones need, up to the proofs' budget; announces are no longer affected. A failed delivery proof leaves its relay's reverse entry for the real one (D48), so one forwarded packet lets a sender of forged proofs spend an interface's 100 checks a second for the entry's 60 seconds, and four such interfaces starve honest proofs node-wide, as five could starve the shared budget before.
-  - **Budget the node's own links.** The proof answering a link this node started, and acknowledgements on its links, are checked inside `ami-link` with only the inbound budget before them (D30), as before this decision. Someone who hears a link request can send forged proofs to its link ID, up to an interface's 100 packets a second, each costing a check no signature budget counts. *Resolved by D63: they draw on the interface's proofs budget and a node budget of their own.*
+  - **Budget the node's own links.** The proof answering a link this node started, and acknowledgements on its links, are checked inside `kouneli-link` with only the inbound budget before them (D30), as before this decision. Someone who hears a link request can send forged proofs to its link ID, up to an interface's 100 packets a second, each costing a check no signature budget counts. *Resolved by D63: they draw on the interface's proofs budget and a node budget of their own.*
 - **Revisit when:** relays carry measured traffic, which would show whether 100 and 400 fit; RNode measures verification on the boards nodes run on; or the node's own link proofs and acknowledgements move onto these budgets.
 
 ### D63. A verification budget for the node's own links
@@ -1089,8 +1089,8 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **A check before the link sees it.** Before the engine hands a packet to its links, it asks `LinkTable::needs_signature_check`. If the packet would reach a signature check, it spends one after the inbound budget; with none left, the packet is dropped before its signature is checked.
   - **The interface's proofs budget, and a node budget of their own.** Per interface, own-link checks share the proofs budget (D62), 100 a second. For the node they have a budget of their own, `verify_own_links_node`, 400 a second with a burst of 400, four interfaces' worth as for proofs (*provisional*). Proofs passed back by a relay, which anyone can forge once a packet has been forwarded (D62), drain only the proofs' node budget, so they can't stall the node's own handshakes and acknowledgements. A flood of forged own-link proofs or acknowledgements on one interface takes at most a quarter of the own links' node budget, wherever the links it names are.
   - **CPU.** The node can now be made to check up to 100 announces, 400 proofs and 400 own-link proofs or acknowledgements a second, 900 in all and 1,000 in the first second with every burst: nine times the 100 before D62, about 45 ms a second on a desktop core and several times that on Pi-class boards. Before, own-link checks were bounded only per interface, by the inbound budget, so a node with many interfaces could be made to check more.
-  - **Cheap checks first, in `ami-link`.** Only two kinds of packet need a check. One is a proof addressed as the waiting link's proof, of the right shape. The other is an acknowledgement on an established link, of the right shape, that names a message still awaited. The table shares the addressing and shape checks with `handle`; the rest (the link waiting for its proof, the link being established, the message still awaited) mirrors what `handle` checks, and tests in `ami-link` pin each case. A new signature check added to `handle` must be added here too. Anything else, including a second copy of a proof once the link is open or an acknowledgement of nothing awaited, costs no check and no budget.
-  - **`ami-link` stays free of `ami-route`.** The table answers a question; the engine holds the budget.
+  - **Cheap checks first, in `kouneli-link`.** Only two kinds of packet need a check. One is a proof addressed as the waiting link's proof, of the right shape. The other is an acknowledgement on an established link, of the right shape, that names a message still awaited. The table shares the addressing and shape checks with `handle`; the rest (the link waiting for its proof, the link being established, the message still awaited) mirrors what `handle` checks, and tests in `kouneli-link` pin each case. A new signature check added to `handle` must be added here too. Anything else, including a second copy of a proof once the link is open or an acknowledgement of nothing awaited, costs no check and no budget.
+  - **`kouneli-link` stays free of `kouneli-route`.** The table answers a question; the engine holds the budget.
 - **What it doesn't do:**
   - **Lower the score.** A forged link proof or acknowledgement fails as before, without lowering the interface's score, unlike a failed delivery proof or relayed link proof (D47, D48, D62). The score is only reported (spec §8), so this changes nothing yet; aligning them is left for when the score is used.
   - **Answering link requests.** A request for one of the node's destinations costs key agreement and a signature to answer, within the inbound budget only, as before (D25 bounds the table).
@@ -1100,9 +1100,9 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 
 ### D64. The RNode transmit gate, radio still off
 
-- **Why:** spec §7 says Ami MUST enforce each region's radio limits per interface, and MUST NOT send encrypted traffic on an interface configured for amateur use (RADIO-1, CRYPTO-1). D53 has the rules and D56 configures the device, but nothing yet decided what a configured RNode may send. Turning the radio on waits for hardware (ADR 0005), and the driver thread and `Interface` wait with it (D57). The decision of what may go out doesn't, so it comes first and is tested without a radio.
+- **Why:** spec §7 says Kouneli MUST enforce each region's radio limits per interface, and MUST NOT send encrypted traffic on an interface configured for amateur use (RADIO-1, CRYPTO-1). D53 has the rules and D56 configures the device, but nothing yet decided what a configured RNode may send. Turning the radio on waits for hardware (ADR 0005), and the driver thread and `Interface` wait with it (D57). The decision of what may go out doesn't, so it comes first and is tested without a radio.
 - **Choice:**
-  - **`ami-iface::rnode::TransmitGate`, with no I/O.** It's built from the same `RnodeConfig` as the session. *Since D99 it lives in `ami-iface::radio`, built from the region's rules, an airtime model and the host link; `rnode` builds it from `RnodeConfig` and re-exports it.* The driver asks it before writing each packet; it answers with a slot, meaning when to send and for how long the radio is busy, or a refusal. A refused packet changes nothing.
+  - **`kouneli-iface::rnode::TransmitGate`, with no I/O.** It's built from the same `RnodeConfig` as the session. *Since D99 it lives in `kouneli-iface::radio`, built from the region's rules, an airtime model and the host link; `rnode` builds it from `RnodeConfig` and re-exports it.* The driver asks it before writing each packet; it answers with a slot, meaning when to send and for how long the radio is busy, or a refusal. A refused packet changes nothing.
   - **Amateur channels send only what isn't encrypted (CRYPTO-1).** Announces go out: they're signed, not encrypted. An announce carrying a ratchet key (its context flag) is refused, since it asks others to encrypt to it; that reading is the strict one. Packets to plain destinations go out, relayed or not, except link requests, whose only use is an encrypted link. Everything else to a single, group or link destination is refused, including proofs on links, so no link can be set up or used. A packet that doesn't parse, including an empty one, is refused, since the gate can't tell what it carries. ISM channels don't parse at all. The gate can't see ciphertext an application puts in a plain packet.
   - **Every frame is charged to the region's airtime limit (RADIO-1),** through D53's limiter, for longer than it can be on air. The charge runs from when the driver may write the frame until it must be over. It adds the longest the serial write takes (KISS framing at most doubles each byte, at 115,200 baud) and 50 ms for the device to start (*Hardware*, *provisional*) to its time on air. A frame that the port and the device delay by less than that is on air inside its charge, so uneven delays can't push any window over the limit, which charging the time on air alone wouldn't ensure. The limiter remembers at most 4,096 transmissions in a window (*provisional*) and refuses rather than forgets when full, so a band with room for more short frames than that sends at most 4,096 an hour.
   - **Frames queue,** one starting when the frame before must be over, since the radio sends one at a time, and never more than 30 s ahead (*provisional*); further back, a frame is refused. So a channel without a limit (US 915 MHz at 500 kHz) still holds a bounded backlog.
@@ -1113,14 +1113,14 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Power as radiated.** Regulations limit radiated power, which depends on the antenna. The limit applies to the power the device is set to.
   - **Tell the engine.** The node doesn't know an interface refuses encryption, so it may still try to send there, and the gate drops it. Telling the engine, so it routes encrypted traffic elsewhere, waits for the driver. *Resolved by D65.*
   - **Learn the real split.** Part sizes, the device's header, its preamble and its delay wait for hardware; the allowances then become measured figures. A device that waits longer than 50 ms to start, say for a busy channel, breaks the bound; the driver will need to learn when frames really went out.
-  - **Keep the airtime history across restarts.** The limiter lives in the gate, and the gate in one process for one opening of the port. Reopening the port with a new gate, restarting `amid`, or a second program on the same port (D57) each start with a full budget. The driver should keep one gate for the life of the interface on a monotonic clock. *Partly resolved by D67: reopening the port within a process keeps it; a restart or a second program still doesn't.*
+  - **Keep the airtime history across restarts.** The limiter lives in the gate, and the gate in one process for one opening of the port. Reopening the port with a new gate, restarting `kounelid`, or a second program on the same port (D57) each start with a full budget. The driver should keep one gate for the life of the interface on a monotonic clock. *Partly resolved by D67: reopening the port within a process keeps it; a restart or a second program still doesn't.*
 - **Revisit when:** hardware confirms how the device splits packets and its preamble (ADR 0005), or the driver thread arrives.
 
 ### D65. Interfaces that refuse encryption, in the engine
 
-- **Why:** D64's gate drops encrypted packets on an amateur channel, but the engine didn't know an interface refused them. So the node's own sends there were accepted and then lost at the gate, and a relay passed on encrypted packets for others only to have them dropped below it. Spec §7 says Ami MUST NOT enable encrypted traffic on such an interface, which is the node's job as much as the driver's.
+- **Why:** D64's gate drops encrypted packets on an amateur channel, but the engine didn't know an interface refused them. So the node's own sends there were accepted and then lost at the gate, and a relay passed on encrypted packets for others only to have them dropped below it. Spec §7 says Kouneli MUST NOT enable encrypted traffic on such an interface, which is the node's job as much as the driver's.
 - **Choice:**
-  - **One classification.** `ami_wire::Flags::carries_encryption` says whether a packet carries, sets up or announces encrypted traffic, and both the RNode gate (D64) and the engine use it. The rules are D64's: announces without a ratchet key and packets to plain destinations other than link requests are clear; everything else is not.
+  - **One classification.** `kouneli_wire::Flags::carries_encryption` says whether a packet carries, sets up or announces encrypted traffic, and both the RNode gate (D64) and the engine use it. The rules are D64's: announces without a ratchet key and packets to plain destinations other than link requests are clear; everything else is not.
   - **`Engine::set_encryption_allowed(interface, false)`** marks an open interface, and returns false, changing nothing, for one that isn't open. Closing the interface forgets the mark, so a driver sets it after each open and before it takes or hands the engine any frame. In between, only the node's own announces, which carry no ratchet, are queued.
   - **Refused where frames pass.** The outbound queues refuse a frame that carries encryption for a marked interface, whoever queued it: the node's own sends and link packets, proofs, packets forwarded for others, and relayed links and their proofs. Marking an interface also drops what is already queued for it. Announces the router relays or sends in answer to a path request don't pass through those queues, so the same test is applied as each leaves, and one with a ratchet key is dropped there. A frame that doesn't parse counts as encrypted. Each refusal is counted (`Engine::encrypted_refused`).
   - **No work toward a reply that couldn't leave.** On a marked interface, the node signs no delivery proof, answers no link request (no key work), and passes back no proof (no signature check). A relay forwards nothing to a marked interface, forwards no link request whose proof would come back on one, and carries no relayed link's packets to one, all before spending any budget. Each of these counts as a refusal.
@@ -1135,7 +1135,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 
 - **Why:** D57 left the driver thread and the `Interface` until the radio may be turned on, which waits for a hardware session (ADR 0005). That session is some way off, and the driver doesn't need the radio to be built and tested: a pseudo-terminal plays the device as the ADR 0005 captures did. Built now, the hardware session goes straight from confirming facts to measuring (Phase 1 item 15), and only turning the radio on remains.
 - **Choice:**
-  - **`ami_iface::rnode::start(id, port, config)`** takes any blocking `Read + Write` port whose reads time out, such as `open_port`'s serial port, and returns the same `Interface` as TCP and UDP: bounded queues each way and counters. It checks the configuration first: a channel or transmit power the region refuses fails with `InvalidInput` before anything is written or any thread starts.
+  - **`kouneli_iface::rnode::start(id, port, config)`** takes any blocking `Read + Write` port whose reads time out, such as `open_port`'s serial port, and returns the same `Interface` as TCP and UDP: bounded queues each way and counters. It checks the configuration first: a channel or transmit power the region refuses fails with `InvalidInput` before anything is written or any thread starts.
   - **A thread of its own** (ADR 0003: the protocol crates use no runtime, and the port blocks). Each turn it runs the session's timers, makes one read, which must wait for bytes (`open_port`'s wait 100 ms, D57), acts on what arrived, and sends. Received packets go up the interface once the device is configured; ones the device passes on before then are dropped.
   - **Written when the radio is free, and charged from then.** Packets to send wait in the interface's queue until the device is configured. Afterwards a packet is taken from the queue only once the gate says the radio is free, admitted at that moment and written at once, so its airtime charge (D64) starts when it is really written. Waiting for its slot after admitting it could have written it up to a read's wait late, past the margin D64 charges. A packet that can't be encoded, such as an empty one, or that the gate refuses, is dropped before anything is charged and counted in the new `refused_radio` stat. Between frames the radio may then sit idle for up to a read's wait.
   - **The radio is never turned on.** The session writes radio state off first and nothing writes it on (D56), so a real device configured this way sends nothing. Turning it on is a single step left for after the hardware session.
@@ -1146,30 +1146,30 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Reopen.** A closed interface stays closed; reopening the port with a new gate, and so a fresh airtime history (D64), is the runner's.
   - **Say why it closed.** The session's error or the port's is dropped; the interface only reads as closed. Nor does the driver keep the hardware record `drive` gives (D57); the probe tool keeps that.
   - **Time out writes** (D57). A device that stops reading blocks a write, and the thread with it, until it reads again.
-  - **Wire it into the runner or `amid`.** Opening an RNode from configuration, its bitrate from the LoRa settings, and marking the engine's interface come next. *The runner's part is D67.*
+  - **Wire it into the runner or `kounelid`.** Opening an RNode from configuration, its bitrate from the LoRa settings, and marking the engine's interface come next. *The runner's part is D67.*
 - **Revisit when:** hardware confirms ADR 0005, which turns the radio on, or the runner opens RNodes.
 
 ### D67. RNodes in the runner
 
 - **Why:** D66's driver runs an RNode behind an `Interface`, but nothing opened one for a node: the runner didn't know the interface's bitrate or that it may refuse encryption, and a closed port wasn't reopened. A reopened port also started a fresh airtime budget (D64).
 - **Choice:**
-  - **`ami_iface::rnode::Rnode`** holds a configuration, checked once, with one transmit gate and one clock for every time its port is opened. `Rnode::start(id, port)` starts the driver as D66's `start` does, sharing that gate, so a port reopened after a hangup keeps the airtime it already used. The plain `start` makes a fresh `Rnode` each time.
+  - **`kouneli_iface::rnode::Rnode`** holds a configuration, checked once, with one transmit gate and one clock for every time its port is opened. `Rnode::start(id, port)` starts the driver as D66's `start` does, sharing that gate, so a port reopened after a hangup keeps the airtime it already used. The plain `start` makes a fresh `Rnode` each time.
   - **Interfaces carry their bitrate.** `Interface::bitrate_bps` is the kind's default, or for an RNode the raw bit rate of its LoRa settings, and the runner opens the node's interface with it, so the announce budget (D21) fits the radio.
   - **Marked before any frame leaves.** When the runner opens an interface that may not carry encryption, it marks the node's interface (D65) in the same step, holding the engine, before the driver takes a frame. Only the node's own announces, which carry no ratchet, are queued by then.
-  - **`Node::open_rnode(rnode, open)`** opens the port with `open` on Tokio's blocking pool, starts the RNode on it, and hands the node the interface. When the interface closes, or the port won't open, it tries again, waiting as TCP dialling does: from a second, doubling to a minute, back to a second after an interface that held for a minute. It stops with the node, though an `open` already running on the blocking pool runs to its end, so `open` must return promptly, as opening a serial port does. `Node::open_rnode_at(rnode, path)` opens a serial port (Unix), behind a `serial` feature of the runner that forwards to `ami-iface`'s and that only `amid` turns on, so an application linking the runner, such as Kizuna, doesn't link `nix` (ADR 0003, D57).
+  - **`Node::open_rnode(rnode, open)`** opens the port with `open` on Tokio's blocking pool, starts the RNode on it, and hands the node the interface. When the interface closes, or the port won't open, it tries again, waiting as TCP dialling does: from a second, doubling to a minute, back to a second after an interface that held for a minute. It stops with the node, though an `open` already running on the blocking pool runs to its end, so `open` must return promptly, as opening a serial port does. `Node::open_rnode_at(rnode, path)` opens a serial port (Unix), behind a `serial` feature of the runner that forwards to `kouneli-iface`'s and that only `kounelid` turns on, so an application linking the runner, such as Kizuna, doesn't link `nix` (ADR 0003, D57).
   - **A poisoned gate stops every start.** If a thread ever panicked while holding the shared gate, every later start of the RNode stops at its first send, and the runner keeps reopening it: failing closed keeps RADIO-1. Nothing under the lock can panic today.
 - **What it doesn't do:**
   - **Keep airtime across restarts.** A new process starts with a full budget; persisting the history waits until the radio is on and measured.
   - **Tell anyone why it reopened.** Each closing and reopening is silent, as for TCP.
-  - **Give `amid` flags.** The daemon's options for an RNode come next. *Done by D68.*
+  - **Give `kounelid` flags.** The daemon's options for an RNode come next. *Done by D68.*
 - **Revisit when:** the radio is turned on (ADR 0005), or a node needs several RNodes to share one channel's budget.
 
-### D68. RNode flags for `amid`
+### D68. RNode flags for `kounelid`
 
 - **Why:** D67 lets the runner open an RNode; the daemon needs a way to say which port and how the radio is set.
 - **Choice:**
   - **`--rnode PORT` and six settings,** each given once: `--region` (`eu868`, `us915` or `amateur`), `--frequency` in hertz, `--bandwidth` in hertz (one of LoRa's ten, or within 1% of one, so the usual rounded values such as 7800 work), `--spreading-factor` (7 to 12, D53), `--coding-rate` (the `x` in 4/x, 5 to 8) and `--tx-power` in whole dBm. With `--rnode`, every setting must be given: they decide what is legal to transmit, so none has a default. A setting without `--rnode` is refused too, so a mistake shows.
-  - **The region's rules are checked twice before anything starts:** while parsing, and again at the top of `start`, before the keys file, the node or any interface is opened. A channel or power the region refuses (D53, D64) stops `amid` with an error naming the rule.
+  - **The region's rules are checked twice before anything starts:** while parsing, and again at the top of `start`, before the keys file, the node or any interface is opened. A channel or power the region refuses (D53, D64) stops `kounelid` with an error naming the rule.
   - **One RNode** for now, opened with `Node::open_rnode_at` (D67): the daemon logs the port and frequency and that the radio is off, and keeps trying to open the port while it runs.
   - **`ArgsError`** gains `RnodeNeeds` and `NoRnode` (a setting missing, or given alone) and `Refused` (the region's error), and moves to a file of its own.
   - **The log** names every setting as taken and whether the channel keeps encryption out, and warns once at start if the port doesn't exist; later failures to open it are silent (D67).
@@ -1179,7 +1179,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Settle amateur use.** `--region amateur` takes any frequency with no airtime or power limit, D53's policy, still proposed to the human as a spec change.
   - **Know how the device reads a bandwidth.** The device is sent `Bandwidth::hz`, rounded up (7,813 for 7.8 kHz); whether it takes that as the intended bandwidth is for the hardware session (ADR 0005).
 - **Revisit when:** a node needs more than one radio, or the radio is turned on (ADR 0005).
-- **Amateur use (D80):** `amid` refuses the amateur region until a radio interface has a callsign and identifies itself; the library keeps the region, with the radio off.
+- **Amateur use (D80):** `kounelid` refuses the amateur region until a radio interface has a callsign and identifies itself; the library keeps the region, with the radio off.
 
 ### D69. Phase 1 closes without real radios
 
@@ -1187,9 +1187,9 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **Choice (the human's, 2026-11-18):**
   - **The gate is interop with the pinned reference** (COMPAT-1), with every invariant naming a passing test. Both hold.
   - **Real-radio measurements move to before Phase 3's field test,** which needs LoRa anyway (spec §15, §16). They are published as soon as they exist, since Kizuna's design depends on them.
-  - **The RNode is built, with the radio off.** The transmit gate, the driver, the runner's reopening and `amid`'s flags are in (D64–D68). Turning the radio on is one step, after real hardware confirms ADR 0005's facts; the measurements follow.
+  - **The RNode is built, with the radio off.** The transmit gate, the driver, the runner's reopening and `kounelid`'s flags are in (D64–D68). Turning the radio on is one step, after real hardware confirms ADR 0005's facts; the measurements follow.
   - **Moved with them:** the two relay behaviours ADR 0004 still lists to observe (Phase 1 item 5), which the passing interop suite doesn't need.
-  - **`check-arch` for third-party crates** moves to when Phase 2 adds `ami-ffi` and its dependencies. ADR 0003's boundary holds today without it: on 2026-11-18 no protocol crate depended on Tokio, and `ami-core` and `ami-node` took only its `sync` feature.
+  - **`check-arch` for third-party crates** moves to when Phase 2 adds `kouneli-ffi` and its dependencies. ADR 0003's boundary holds today without it: on 2026-11-18 no protocol crate depended on Tokio, and `kouneli-core` and `kouneli-node` took only its `sync` feature.
 - **What it doesn't do:**
   - **Settle the radio's open questions.** The amateur policy (D53, D68), §7's EU 868.0–868.6 MHz value and a US narrow channel stay with the human, due before anything transmits.
   - **Finish items 2 and 3.** The licence review stays due before a public release, and dependency approvals are made as crates arrive.
@@ -1210,11 +1210,11 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Tune per deployment.** The weights are the spec's; changing them is a spec change, informed by Kizuna's measured mix of votes, transactions and sync.
 - **Revisit when:** Kizuna measures its traffic mix under load, or LoRa airtime (Phase 3) shows the shares need to differ by interface.
 
-### D71. Phase 2's Bluetooth is phone to phone, between Ami nodes
+### D71. Phase 2's Bluetooth is phone to phone, between Kouneli nodes
 
 - **Why:** spec §16's Phase 2 gate ran "the Phase 1 interop suite … over Bluetooth". The interop suite tests against the pinned reference, which would have to speak the same Bluetooth transport. The Bluetooth the reference speaks is RNode over Bluetooth, which is a radio, and D69 moved the radio to before Phase 3. Spec §7 lists Bluetooth LE phone to phone for Phase 2.
 - **Choice (the human's, 2026-11-19):**
-  - **The gate's Bluetooth is BLE phone to phone, tested Ami to Ami.**
+  - **The gate's Bluetooth is BLE phone to phone, tested Kouneli to Kouneli.**
   - **Interop with the reference runs from the phone over TCP and UDP.**
   - **Spec §16 says so** (the human's patch), and names PRIO-2 beside PRIO-1.
 - **What it doesn't do:** choose how Bluetooth reaches Rust (Phase 2 item 3), or bring RNode over Bluetooth forward. That stays with the radio.
@@ -1227,16 +1227,16 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **The generator is in the graph,** as `cargo xtask bindgen` behind xtask's `bindgen` feature. Its output ships in the app, so cargo-deny checks its licences and advisories, and `Cargo.lock` keeps it at the bindings' UniFFI version. It calls `uniffi_bindgen` directly, so UniFFI's command-line tool and clap stay out.
   - **Its crates are approved "xtask only",** so `check-release-deps` keeps them out of shipped crates.
   - **`basic-toml` is accepted though unmaintained** (RUSTSEC-2026-0374). askama uses it at compile time to read its own config, inside the generator only.
-  - **`check-release-deps` resolves each shipped crate on its own,** with all its features and without following proc macros, as the crate builds alone. Resolving the whole workspace at once merged xtask's features into `ami-ffi`'s graph.
-  - **`check-arch` gains rules for third-party crates (D69):** Tokio's runtime only in `ami-iface`, `ami-runner` and `amid`, with `ami-core` on `sync` alone; UniFFI only in `ami-ffi`; `nix` only in `ami-iface`; the crypto crates only in `ami-crypto`.
-- **What it doesn't do:** add UniFFI to `ami-ffi` (item 7), or write a `just` recipe for the Android build.
+  - **`check-release-deps` resolves each shipped crate on its own,** with all its features and without following proc macros, as the crate builds alone. Resolving the whole workspace at once merged xtask's features into `kouneli-ffi`'s graph.
+  - **`check-arch` gains rules for third-party crates (D69):** Tokio's runtime only in `kouneli-iface`, `kouneli-runner` and `kounelid`, with `kouneli-core` on `sync` alone; UniFFI only in `kouneli-ffi`; `nix` only in `kouneli-iface`; the crypto crates only in `kouneli-crypto`.
+- **What it doesn't do:** add UniFFI to `kouneli-ffi` (item 7), or write a `just` recipe for the Android build.
 - **Revisit when:** `uniffi_bindgen` or askama drops `basic-toml`, or a new UniFFI release is reviewed.
 
 ### D73. Relaying switches on and off while the node runs
 
 - **Why:** spec §14 makes Android a client, and a relay while charging (Phase 2 item 10). Relaying was fixed when the node started (`NodeOptions::transport`), so following the charger meant restarting the node.
 - **Choice:**
-  - **The app decides; the node obeys.** `Engine::set_transport`, `Node::set_transport`, `NodeThread::set_transport` and `AmiNode.setRelaying` switch it at any time. Whether the phone is charging is the app's to know. The transport ID stays the node's identity hash.
+  - **The app decides; the node obeys.** `Engine::set_transport`, `Node::set_transport`, `NodeThread::set_transport` and `KouneliNode.setRelaying` switch it at any time. Whether the phone is charging is the app's to know. The transport ID stays the node's identity hash.
   - **Switching off stops everything relayed at once.** The router drops the announces queued for rebroadcast, and the engine forgets the links relayed through it and the packets whose proofs it would pass back (D42, D48). Their endpoints notice as they would a relay that went away.
   - **Switching off keeps what the node knows.** Paths, and the copies kept to answer path requests with (D45), stay and expire as usual. Interfaces keep their announce budgets, so switching back on grants no fresh burst.
 - **What it doesn't do:** read the battery, or relay less rather than not at all.
@@ -1258,7 +1258,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 
 ### D75. Wi-Fi HaLow and long-range Wi-Fi are measured before Phase 3's field test
 
-- **Why:** spec §7 lists Wi-Fi HaLow and long-range Wi-Fi for Phase 2, as validator backhaul for Kizuna zones. They carry IP, so Ami's TCP and UDP interfaces already run over them; what's left is measuring real links (Phase 2 item 12). No such hardware is at hand, and §16's Phase 2 gate doesn't ask for it.
+- **Why:** spec §7 lists Wi-Fi HaLow and long-range Wi-Fi for Phase 2, as validator backhaul for Kizuna zones. They carry IP, so Kouneli's TCP and UDP interfaces already run over them; what's left is measuring real links (Phase 2 item 12). No such hardware is at hand, and §16's Phase 2 gate doesn't ask for it.
 - **Choice (the human's, 2026-11-20):**
   - **Item 12 moves to before Phase 3's field test,** with the real-radio measurements D69 moved there. The field test is where Kizuna's zones first use the backhaul.
   - **The measurements:** bitrate and round trip on a real link, delivery-proof times, each priority class's throughput under load, and whether UDP broadcast crosses the bridge. Fixes follow what they show, such as the bitrate the announce budget assumes (D21).
@@ -1273,7 +1273,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **Choice (the human's, 2026-11-21):**
   - **Groups are defined by their members' destinations** (`define_group`, `forget_group`). The id, `group_id(members)`, is the same on every node, and a changed list is a new group. At most 64 members a group and 16 groups a node.
   - **`send_group` tries every member, and the receipt holds each member's result.** It fails as a whole only when the node is closed, the group is unknown (`SendError::UnknownGroup`), or the payload is too large for some member.
-  - **In stages.** One copy per member first, in `ami-core`, with no wire change. Then one transmission to the members who hear the sender directly on LoRa, before the field test. Relays forwarding toward members only if zones span hops.
+  - **In stages.** One copy per member first, in `kouneli-core`, with no wire change. Then one transmission to the members who hear the sender directly on LoRa, before the field test. Relays forwarding toward members only if zones span hops.
 - **What it doesn't do:** sign membership lists, which first leave the node in stage 2, or settle transmit slots, which wait for collisions in the simulator.
 - **Revisit when:** stage 2's ADR is written, or the field test shows how far a zone spans.
 
@@ -1283,16 +1283,16 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **Choice (the human's, 2026-11-21):**
   - **The application asks per message:** `send_with(to, class, payload, &SendOptions)`, with `SendOptions::new().hold(duration)`. `send` is unchanged, so consensus traffic is never held.
   - **Stage 1: the sender's node holds the message** and sends it again, encrypted afresh, when the recipient appears, until its proof or its link's acknowledgement, or the hold ends. At most 7 days, 16 attempts spaced by a doubling proof wait, 32 held messages per destination and 512 a node (`SendError::HoldFull` past them). Not kept across restarts; a held message may arrive more than once.
-  - **Stage 2: custody at store nodes,** only if two ends that are never up together need it, after Ami mode (Phase 3 item 3).
+  - **Stage 2: custody at store nodes,** only if two ends that are never up together need it, after Kouneli mode (Phase 3 item 3).
   - **Relays don't hold packets they can't forward:** they would hold the wrong ones.
 - **What it doesn't do:** fix stale paths for ordinary sends when a node moves (Phase 3 item 14), or keep held messages across restarts.
 - **Revisit when:** the field test shows how soon returning phones are heard, or Kizuna needs phone to phone.
 
-### D78. Ami mode: messages between Ami nodes, found from announces (ADR 0013)
+### D78. Kouneli mode: messages between Kouneli nodes, found from announces (ADR 0013)
 
-- **Why:** Phase 3 item 3. The later stages of D76 and D77 need messages between Ami nodes: group keys and proofs, custody hand-offs. §11 said extensions are negotiated per peer, but not how.
+- **Why:** Phase 3 item 3. The later stages of D76 and D77 need messages between Kouneli nodes: group keys and proofs, custody hand-offs. §11 said extensions are negotiated per peer, but not how.
 - **Choice (the human's, 2026-11-21):**
-  - **Ami mode is messages in ordinary packets,** sent to each node's `ami.node` destination, so reference relays carry them. No native wire format (§4).
+  - **Kouneli mode is messages in ordinary packets,** sent to each node's `ami.node` destination, so reference relays carry them. No native wire format (§4).
   - **Peers learn it from app data:** 7 bytes at the start of every announce's app data, `0x00`, `ami`, a version and 16 capability bits. The newest announce from an identity decides, so emission times increase per identity for nodes that offer it (§8).
   - **`ami.node` is announced every 6 hours,** not when an interface opens, and freshly signed in answer to a path request. Reference transport nodes in their default mode don't pass on requests for destinations they don't know.
   - **A message that changes state proves its sender.** Replay state and signature checks are bounded; messages never reach application streams.
@@ -1300,45 +1300,45 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **What it doesn't do:** define any capability, or settle ratchets, which flag their presence outside the signature and so must keep a relay from hiding the field.
 - **Revisit when:** the first capability ships, or the pin moves to a reference that changes how it reads app data.
 
-### D79. The browser gateway: an Ami node in the browser (ADR 0014)
+### D79. The browser gateway: an Kouneli node in the browser (ADR 0014)
 
 - **Why:** Phase 3 item 4. §1 asks for "one Rust core" in browsers, and §12 for the same API everywhere; a thin client would decrypt at the gateway and offer a second API.
 - **Choice (the human's, 2026-11-21):**
-  - **A browser runs an Ami node:** the engine in WebAssembly, the §12 API for Rust and JavaScript, its own identity. Its one interface is a WebSocket to a gateway node, one packet per binary message.
-  - **The gateway** is an `amid` listener: off by default, loopback unless configured, TLS by a web server in front, origins checked, 16 connections by default and 32 at most with shared budgets, pings every 30 s and a 600 s idle close. It relays, and relays browsers' announces onto IP interfaces but not radio ones.
+  - **A browser runs an Kouneli node:** the engine in WebAssembly, the §12 API for Rust and JavaScript, its own identity. Its one interface is a WebSocket to a gateway node, one packet per binary message.
+  - **The gateway** is an `kounelid` listener: off by default, loopback unless configured, TLS by a web server in front, origins checked, 16 connections by default and 32 at most with shared budgets, pings every 30 s and a 600 s idle close. It relays, and relays browsers' announces onto IP interfaces but not radio ones.
   - **Browser keys** last for the page, or are kept in IndexedDB with strict durability, persistent storage and one tab at a time.
-  - **Two new crates,** `ami-ws` and `ami-wasm`, whose §3 rows land with them; the rules both drivers apply move into `ami-node` first.
+  - **Two new crates,** `kouneli-ws` and `kouneli-wasm`, whose §3 rows land with them; the rules both drivers apply move into `kouneli-node` first.
 - **What it doesn't do:** approve the dependencies (Phase 3 item 6), or settle whether kept browser keys are safe enough for Kizuna's light client.
 - **Revisit when:** the WebAssembly build is tried, or the reference's access-point mode is observed.
 
 ### D80. Serial and packet radio: KISS, amateur only with identification (ADR 0015)
 
-- **Why:** Phase 3 item 5. §7 lists KISS gear for Phase 3; amateur licences generally require station identification, which no Ami radio sends, and forbid encryption, so no §12 message crosses an amateur interface.
+- **Why:** Phase 3 item 5. §7 lists KISS gear for Phase 3; amateur licences generally require station identification, which no Kouneli radio sends, and forbid encryption, so no §12 message crosses an amateur interface.
 - **Choice (the human's, 2026-11-21):**
   - **The RNode's gate, port and channel become radio-neutral first** (an airtime model, a configured baud rate, widths in hertz), with the RNode's tests unchanged.
-  - **A KISS interface in `ami-iface`,** over serial or a software TNC's TCP port: data frames on port 0, TNC settings and READY flow control as the reference uses, full duplex off, frames of the full MTU, airtime from the bit rate with room for bit stuffing. Licence-free gear first.
-  - **Amateur use needs a callsign and identification** before the first transmission, on an interval and at the end, for every radio (§7). Until then `amid` refuses it.
-  - **`ami-iface`'s budget is 8,000 lines.**
+  - **A KISS interface in `kouneli-iface`,** over serial or a software TNC's TCP port: data frames on port 0, TNC settings and READY flow control as the reference uses, full duplex off, frames of the full MTU, airtime from the bit rate with room for bit stuffing. Licence-free gear first.
+  - **Amateur use needs a callsign and identification** before the first transmission, on an interval and at the end, for every radio (§7). Until then `kounelid` refuses it.
+  - **`kouneli-iface`'s budget is 8,000 lines.**
 - **What it doesn't do:** AX.25 framing, which waits for item 8 or an interop need; or settle the regulations, which are item 8's.
 - **Revisit when:** item 8 answers the amateur questions, or a deployment needs AX.25 or ISM rows §7 lacks.
 
 ### D81. Phase 3's dependencies: SHA-1 and the browser bindings, no WebSocket library
 
-- **Why:** Phase 3 item 6. ADR 0014's gateway and browser node need a WebSocket server, SHA-1 for its handshake, randomness in a browser, and JavaScript bindings. Tried on 2026-11-21 in a throwaway worktree with skeleton `ami-ws` and `ami-wasm` crates, against cargo-deny, `check-arch` and `check-release-deps`.
+- **Why:** Phase 3 item 6. ADR 0014's gateway and browser node need a WebSocket server, SHA-1 for its handshake, randomness in a browser, and JavaScript bindings. Tried on 2026-11-21 in a throwaway worktree with skeleton `kouneli-ws` and `kouneli-wasm` crates, against cargo-deny, `check-arch` and `check-release-deps`.
 - **Choice (the human's, 2026-11-21):**
-  - **No WebSocket library.** Every `tungstenite` release takes `rand` with its defaults, which turns on `rand_core`'s OS RNG, which the deny policy bans for the crypto crates and Kizuna's binary (D35); from 0.26.2 it is `rand` 0.9 and a third `getrandom` too. `ami-ws` writes the server side itself: a strict, bounded parser for the upgrade request and a frame codec, with a fuzz target.
+  - **No WebSocket library.** Every `tungstenite` release takes `rand` with its defaults, which turns on `rand_core`'s OS RNG, which the deny policy bans for the crypto crates and Kizuna's binary (D35); from 0.26.2 it is `rand` 0.9 and a third `getrandom` too. `kouneli-ws` writes the server side itself: a strict, bounded parser for the upgrade request and a frame codec, with a fuzz target.
   - **Approved, each pinned to its major version:**
-    - `sha1` 0.10, in `ami-crypto` only, for the handshake's accept key. Not protocol crypto.
-    - For the browser node, in `ami-wasm` only and for `wasm32` only: `wasm-bindgen` 0.2 (with `-macro`, `-macro-support` and `-shared`), `wasm-bindgen-futures` 0.4, `js-sys` 0.3, `web-sys` 0.3 with only the Web APIs it uses, and what they bring: `bumpalo`, `rustversion`, `futures-core`, `futures-task`, `futures-util` and `slab`.
-    - `getrandom`'s `js` feature, in `ami-crypto` for `wasm32` only.
-  - **`check-arch` places them:** Tokio may be used in `ami-ws`; `sha1` only in `ami-crypto`; the four browser crates only in `ami-wasm`.
+    - `sha1` 0.10, in `kouneli-crypto` only, for the handshake's accept key. Not protocol crypto.
+    - For the browser node, in `kouneli-wasm` only and for `wasm32` only: `wasm-bindgen` 0.2 (with `-macro`, `-macro-support` and `-shared`), `wasm-bindgen-futures` 0.4, `js-sys` 0.3, `web-sys` 0.3 with only the Web APIs it uses, and what they bring: `bumpalo`, `rustversion`, `futures-core`, `futures-task`, `futures-util` and `slab`.
+    - `getrandom`'s `js` feature, in `kouneli-crypto` for `wasm32` only.
+  - **`check-arch` places them:** Tokio may be used in `kouneli-ws`; `sha1` only in `kouneli-crypto`; the four browser crates only in `kouneli-wasm`.
   - **The trial:** advisories, licences and sources pass; no second version of any crate; `Cargo.lock` is unchanged until the crates use them.
 - **What it doesn't do:** add the crates or wire the features; each lands with the work that needs it.
 - **Revisit when:** a WebSocket library appears that the deny policy takes, or `wasm-bindgen` moves to a new major version.
 
 ### D82. A shared LoRa channel in the simulator, with collisions
 
-- **Why:** Phase 3 item 11. ADR 0011's stage 2 (one transmission to a group's neighbours) is to be measured against stage 1 (a copy per member), and transmit slots need collisions to mean anything. `ami-sim`'s `Channel` joins exactly two radios, so a frame to eight neighbours took eight transmissions, and overlapping frames were all heard (D37's "not yet").
+- **Why:** Phase 3 item 11. ADR 0011's stage 2 (one transmission to a group's neighbours) is to be measured against stage 1 (a copy per member), and transmit slots need collisions to mean anything. `kouneli-sim`'s `Channel` joins exactly two radios, so a frame to eight neighbours took eight transmissions, and overlapping frames were all heard (D37's "not yet").
 - **Choice:**
   - **`Air`, a shared channel.** Every radio on it uses the same modem settings. One transmission reaches every radio in range of the sender. `Channel`, `Link` and `SimNet` are unchanged.
   - **Collisions.** Two frames that overlap at a receiver are both lost, with no capture effect, so collisions are overstated rather than hidden. A radio that is transmitting misses whatever reaches it meanwhile, and stops hearing what it was receiving when it starts.
@@ -1374,19 +1374,19 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Links churn on two routes.** For a destination reached over a long fast route and a short slow one, the long copy of each new announce tends to arrive first, so the path moves there and back within seconds. A send in that window closes the node's link to it and starts one on the long route, and the next send after the path shortens closes that one too: a handshake per announce interval, on LoRa if that is the short route. Before, the path stayed where it was but was never refreshed. *D86 leaves the link up instead.*
   - **Relays pass on the first copy only,** as before (D21). A relay that hears the long copy first passes on its higher hop count, so nodes beyond it may pick a route that is truly longer until the next announce. A first copy marked as a path response, or already at the hop limit, isn't relayed at all, and the copies after it are shortenings or duplicates, so that relay passes on nothing for that announce. The path-response mark isn't signed, so anyone racing a copy can do that.
   - It is no weaker against forgery: hops are unsigned, so anyone could already claim fewer, and no one but the destination can make a later emission time.
-- **Revisit when:** field data shows paths flapping between routes or links reopening each announce interval, or the interop rig shows the reference refusing what Ami rebroadcasts.
+- **Revisit when:** field data shows paths flapping between routes or links reopening each announce interval, or the interop rig shows the reference refusing what Kouneli rebroadcasts.
 
-### D84. Line budgets for `ami-node`, `ami-sim` and `ami-runner` raised
+### D84. Line budgets for `kouneli-node`, `kouneli-sim` and `kouneli-runner` raised
 
 - **Why:** the three crates reached their spec §3 budgets, which count tests and examples as well as source. Most of each is tests:
-  - `ami-node`: 3,825 lines of source and 5,175 of tests, at 9,000 of 9,000;
-  - `ami-sim`: 2,102 and 2,396, at 4,498 of 4,500;
-  - `ami-runner`: 2,132 and 2,861, at 4,993 of 5,000.
+  - `kouneli-node`: 3,825 lines of source and 5,175 of tests, at 9,000 of 9,000;
+  - `kouneli-sim`: 2,102 and 2,396, at 4,498 of 4,500;
+  - `kouneli-runner`: 2,132 and 2,861, at 4,993 of 5,000.
 
-  Work already named needs room: in `ami-sim`, nodes on the shared LoRa channel (D82) and Phase 3 item 9's committee tests; in `ami-node`, keeping a link that still acknowledges when a path moves (D83's link churn).
-- **Choice (the human's, 2026-11-22):** `ami-node` 9,000 to 10,000, `ami-sim` 4,500 to 6,000, `ami-runner` 5,000 to 6,000.
-  - **`ami-node` is raised, not split.** Its source is modest; a split, like `ami-delivery`'s on 2026-11-21 (ADR 0012), would now mostly move tests. The outbound scheduler (`outbound`, `class_shares`, `budget`, about 810 lines of source) stays the seam if it is split later.
-  - **`ami-sim` gets the most:** it is dev-only and never ships.
+  Work already named needs room: in `kouneli-sim`, nodes on the shared LoRa channel (D82) and Phase 3 item 9's committee tests; in `kouneli-node`, keeping a link that still acknowledges when a path moves (D83's link churn).
+- **Choice (the human's, 2026-11-22):** `kouneli-node` 9,000 to 10,000, `kouneli-sim` 4,500 to 6,000, `kouneli-runner` 5,000 to 6,000.
+  - **`kouneli-node` is raised, not split.** Its source is modest; a split, like `kouneli-delivery`'s on 2026-11-21 (ADR 0012), would now mostly move tests. The outbound scheduler (`outbound`, `class_shares`, `budget`, about 810 lines of source) stays the seam if it is split later.
+  - **`kouneli-sim` gets the most:** it is dev-only and never ships.
 - **What it doesn't do:** change how budgets are counted. Counting source and tests separately, or source only, would need spec §3 and `xtask`'s size check to change together.
 - **Revisit when:** a crate's source, not its tests, approaches its budget, or budgets are counted apart from tests.
 
@@ -1395,7 +1395,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **Why:** Phase 3 item 9's committee tests over LoRa, and the stage-1 cost that ADR 0011's stage 2 is to cut. D82 gave the simulator a shared channel; nodes still talked only over point-to-point links.
 - **Choice:**
   - **Nodes join a channel.** `SimNet::add_air` makes one (at most 16), and `join_air` gives a node a radio there and a shared-medium interface at the channel's nominal bit rate. Ranges between nodes can be set before they join, since a node announces the moment it joins.
-  - **Packets go out whole, at an RNode's airtime.** A packet of up to the MTU is one transmission whose airtime is that of the parts an RNode sends it in, each at most a LoRa packet with room for the device's header: `ami-iface`'s `packet_airtime`, which the RNode driver uses too, so the rule has one implementation. Overlap anywhere loses the whole packet, as losing any part would.
+  - **Packets go out whole, at an RNode's airtime.** A packet of up to the MTU is one transmission whose airtime is that of the parts an RNode sends it in, each at most a LoRa packet with room for the device's header: `kouneli-iface`'s `packet_airtime`, which the RNode driver uses too, so the rule has one implementation. Overlap anywhere loses the whole packet, as losing any part would.
   - **A turnaround per radio.** A frame can't start until a set time after it was queued: `AirRadioConfig::rnode` uses the driver's allowance for the device, 50 ms (*provisional*). Without one, a node answers the instant a frame ends, as its sender's next frame starts, and the two collide every time: the simulator's instant carrier sense can't hear a frame that starts at the same instant.
     - It breaks that tie only when the sender's next frame was queued before the answer was. The engine hands a radio every frame it has room for, so with a queue as long as the backlog, as `rnode(64, 64)` has, it was. With a short queue the sender's next frame is queued as its last one ends, the same instant the answer is, and the two still start together.
     - The driver allows the device's delay before every packet; the simulator lets queued frames go back to back. A seeded jitter on the turnaround would close both gaps, and waits for item 16 to show what the device does.
@@ -1433,7 +1433,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Proofs in slots,** whose length the sender sets, with the sender silent until the deadline.
   - **Fallback copies** for members that miss it, and a proof budget of a quarter of a member's airtime.
   - **Duplicates allowed.**
-  - It ships Ami mode (ADR 0013, D78) as its first capability, `groups`.
+  - It ships Kouneli mode (ADR 0013, D78) as its first capability, `groups`.
 - **Takes effect with:**
   - the human's spec patch: §11's group bullet and a §12 rule (the script `apply-group-stage2-spec.py`, drafted with this entry);
   - the invariants GROUP-2 to GROUP-5, and GROUP-1's new wording, with the tests of parts 1 and 2;
@@ -1465,34 +1465,34 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
     - A message spends one only once its fields show it is for this node: the recipient or the key's sender, a group it defined or keys, its length.
     - Junk addressed to `ami.node` still costs a decryption, as any single packet does, but no signature check.
   - **The application's groups reach the engine** through two `Backend` calls, `group_defined` and `group_forgotten`, with defaults that do nothing.
-    - The engine keeps the definitions whether Ami mode is on or not.
-    - Turning Ami mode off forgets every key and what peers offer.
+    - The engine keeps the definitions whether Kouneli mode is on or not.
+    - Turning Kouneli mode off forgets every key and what peers offer.
   - **The key message is 260 bytes and the acceptance 188,** header included.
   - **Key messages go in `sync` for a group's first key, and in `bulk` for a rotation.** An acceptance goes in `sync` when it takes the first key the member holds from that sender, and in `bulk` otherwise.
 - **Left for later, and known:**
   - **Keys go to members over any path,** not only a direct one on LoRa (ADR 0016 decision 1). Which members are expected matters only once group packets go, in part 2, which restricts them.
   - **Every member keys each group it is in,** whether or not it ever sends to it. In Kizuna every member sends.
   - **A member with several destinations in a group** gets a key message for each. It answers each message once per destination, and only one answer counts each time. If the messages cross, a destination can wait an hour for the resend. ADR 0016 expects a node to rank once.
-  - **Staleness is judged from the peer table.** That table is emptied when Ami mode turns off, and forgets its oldest entries. A key replayed from a sender not in it is judged by counter and sequence alone.
+  - **Staleness is judged from the peer table.** That table is emptied when Kouneli mode turns off, and forgets its oldest entries. A key replayed from a sender not in it is judged by counter and sequence alone.
   - **Any announce offering `groups` runs the send check:** at most 1,024 members due, with no signature.
 - **Revisit when:**
   - ADR 0013's own budgets and bounded queue for `ami.node` messages are built;
   - an answer held until its path arrives would shorten the first exchange from an hour to minutes;
   - item 16 measures key exchange on real radios.
 
-### D89. Line budgets for `ami-node` and `ami-mode` raised for group delivery's stage 2
+### D89. Line budgets for `kouneli-node` and `kouneli-mode` raised for group delivery's stage 2
 
 - **Why:** both crates are at their spec §3 budgets, which count tests as well as source, with stage 2 half built (D87, D88).
-  - **`ami-node`:** 4,313 lines of source and 5,684 of tests, at 9,997 of 10,000.
-    - Part 1's engine wiring (`group_keys`) fits, but the tests that would catch its mutants don't. Those tests cover the path requests, admission before signature checks, and the drop while *groups* isn't offered. `cargo mutants` runs `ami-node`'s mutants against its own tests only, so the simulator's tests don't count.
-  - **`ami-mode`:** 1,555 of source and 1,196 of tests, at 2,751 of 3,000.
+  - **`kouneli-node`:** 4,313 lines of source and 5,684 of tests, at 9,997 of 10,000.
+    - Part 1's engine wiring (`group_keys`) fits, but the tests that would catch its mutants don't. Those tests cover the path requests, admission before signature checks, and the drop while *groups* isn't offered. `cargo mutants` runs `kouneli-node`'s mutants against its own tests only, so the simulator's tests don't count.
+  - **`kouneli-mode`:** 1,555 of source and 1,196 of tests, at 2,751 of 3,000.
   - **Part 2 adds to both:**
-    - in `ami-mode`, the group packet's token contents and the proof tracking, with fuzz targets;
-    - in `ami-node`, sending the group packet, the sender's silence until the deadline, proofs in slots, fallback copies and the proof budget.
-- **Choice (the human's):** `ami-node` 10,000 to 12,000, `ami-mode` 3,000 to 4,500.
-  - **`ami-mode` takes stage 2's logic** where it can: state machines with no I/O, as `Exchange` is. So it gets the larger share.
-  - **`ami-node` keeps only the wiring.**
-  - **`ami-node` is raised, not split,** as in D84. Its source is still under half its budget, and a split would mostly move tests.
+    - in `kouneli-mode`, the group packet's token contents and the proof tracking, with fuzz targets;
+    - in `kouneli-node`, sending the group packet, the sender's silence until the deadline, proofs in slots, fallback copies and the proof budget.
+- **Choice (the human's):** `kouneli-node` 10,000 to 12,000, `kouneli-mode` 3,000 to 4,500.
+  - **`kouneli-mode` takes stage 2's logic** where it can: state machines with no I/O, as `Exchange` is. So it gets the larger share.
+  - **`kouneli-node` keeps only the wiring.**
+  - **`kouneli-node` is raised, not split,** as in D84. Its source is still under half its budget, and a split would mostly move tests.
 - **What it doesn't do:** change how budgets are counted (D84's note stands).
 - **Revisit when:** part 2 lands, if either crate is within 500 lines of its budget again, or a crate's source alone nears it.
 
@@ -1502,9 +1502,9 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 - **Choices:**
   1. **The engine learns a LoRa interface's timing from its driver,** in `Engine::set_air_timing(interface, AirTiming)`.
      - **What a timing holds:** a group proof's airtime (84 bytes on the wire), the radio's turnaround, its access rule's longest backoff, and the airtime it may spend in an hour.
-     - **Why the driver gives it:** `ami-node` may not depend on `ami-iface` (§3), so the engine can't work it out.
+     - **Why the driver gives it:** `kouneli-node` may not depend on `kouneli-iface` (§3), so the engine can't work it out.
      - **Where it comes from:**
-       - `ami-runner` works it out from an RNode's settings and region. The turnaround is `start_delay`: the serial write (about 15 ms for a proof) and `DEVICE_DELAY_ALLOWANCE` (50 ms). The backoff is `LISTEN_BACKOFF_MAX` (1.6 s, *provisional* until item 16);
+       - `kouneli-runner` works it out from an RNode's settings and region. The turnaround is `start_delay`: the serial write (about 15 ms for a proof) and `DEVICE_DELAY_ALLOWANCE` (50 ms). The backoff is `LISTEN_BACKOFF_MAX` (1.6 s, *provisional* until item 16);
        - the simulator works it out from its channel.
      - **Which interfaces carry group packets:** only those with a timing that also allow encryption, so never UDP broadcast or an amateur band (decision 4). The timing is kept until the interface closes.
      - **What it sets:** a sender's reply slot is the proof's airtime, the turnaround and a 20 ms guard. A member's plausible slots run from its own proof and turnaround to four times that. Group proofs may spend a quarter of the hourly allowance.
@@ -1513,12 +1513,12 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
        - a timing whose own slot it would find implausible.
 
        A refused timing leaves the interface without one, and nothing reports it yet.
-  2. **A group send reaches the engine** through a new `Backend::send_group`, which returns each member's result. It returns nothing where a backend doesn't take group sends, and then `ami-core` sends a copy to each member as now. §12 doesn't change.
-  3. **Ami mode turns on outside tests** through a `NodeOptions` setting, `amid --ami-mode` and `AmiOptions.amiMode`, off by default.
+  2. **A group send reaches the engine** through a new `Backend::send_group`, which returns each member's result. It returns nothing where a backend doesn't take group sends, and then `kouneli-core` sends a copy to each member as now. §12 doesn't change.
+  3. **Kouneli mode turns on outside tests** through a `NodeOptions` setting, `kounelid --kouneli-mode` and `KouneliOptions.amiMode`, off by default.
      - It is offered only by a node that stores its emission times, so key counters increase across restarts.
      - It comes after interop tests show that the reference takes an announce opening with the capability field, and ignores group packets and `ami.node` messages.
      - Kizuna then opts in.
-  4. **`ami-sim`'s budget is raised** before the committee tests that part 2 needs. The human runs that patch, as with D84 and D89.
+  4. **`kouneli-sim`'s budget is raised** before the committee tests that part 2 needs. The human runs that patch, as with D84 and D89.
 - **Built in:** part 2's PRs 1 (this) to 7, in the plan the human approved.
 - **Revisit when:** item 16 measures RNode's turnaround and backoff, or shows reply jitter beyond the slot guard (ADR 0016's spread replies).
 
@@ -1550,7 +1550,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 
 - **Why:** building the sender side, and reviewing it, settled details ADR 0016 left open.
 - **Choices:**
-  - **A group send reaches the node through `Backend::send_group`** (D90). It returns each member's result, or `None`, and then `ami-core` sends a copy to each member as before. §12 doesn't change.
+  - **A group send reaches the node through `Backend::send_group`** (D90). It returns each member's result, or `None`, and then `kouneli-core` sends a copy to each member as before. §12 doesn't change.
   - **One interface, one packet.** The LoRa interface with the most expected members gets the group packet, if it has two at least. Every other member gets a copy, queued first so it goes at once rather than after the packet's deadline. If the packet can't be queued, the expected members get copies too.
   - **One wait per interface.** While a packet waits there to leave, or for its proofs, a further group send gets no packet on that interface, so its members get copies.
   - **Expected means "accepted the key packets go under now".** During a rotation that is the previous key. §11's "the sender's current key" should say so in the spec patch.
@@ -1558,12 +1558,12 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **A proof spends one of the arrival interface's inbound budget, then one check from the proofs' signature budgets,** before it is verified (D62).
   - **At the deadline,** each expected member not proven is marked missed and gets a copy. The copy's proof settles the member's original receipt. With no way to send the copy, the receipt is unconfirmed.
   - **A packet still queued after the queue wait** (60 s) ends as one never reported does.
-  - **Closing the interface, stopping the node, or turning Ami mode off** ends a wait, and its receipts are unconfirmed, with no copies.
+  - **Closing the interface, stopping the node, or turning Kouneli mode off** ends a wait, and its receipts are unconfirmed, with no copies.
   - **A node with several destinations in the group** is expected under its lowest-ranked one, and its others get copies. It delivers the group packet to all of its streams in the group, so they get the message twice, as decision 7 allows.
 - **The deadline counts from when the packet ended on the air,** as its driver reports it, not from when the engine handed it over. Members time their slots from when they heard it, so the two agree whatever the driver held ahead of it.
   - **The interface is silent from the handover.**
   - **Reporting:** a driver of an interface with LoRa timing reports each frame as it ends (`Engine::frame_sent`):
-    - `ami-runner` from the RNode's transmit gate, whose end covers the serial write, the device's delay and the time on air;
+    - `kouneli-runner` from the RNode's transmit gate, whose end covers the serial write, the device's delay and the time on air;
     - the simulator from its channel.
   - **Reports reach the runner as events,** like received packets, so a report wakes it and the deadline starts on time.
   - **An RNode reports the later of two ends:** its gate's planned end, and the moment the write finished plus the device's delay and the airtime.
@@ -1575,22 +1575,22 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - a signature budget of group proofs' own, so proofs passed back on another interface can't spend it.
 - **Revisit when:** part 2's simulator committees (PR 5) measure the sender's airtime, how long it is silent, and how often the last ranks miss.
 
-### D94. `ami-sim`'s line budget raised for group delivery's committees
+### D94. `kouneli-sim`'s line budget raised for group delivery's committees
 
-- **Why:** `ami-sim` is at 5,890 of its 6,000 lines (spec §3), 2,516 of source and 3,374 of tests, and part 2's PR 5 is to be built there (D90's fourth choice). That PR runs committees over the shared LoRa channel (D85) with Ami mode on. It measures, against stage 1's copy per member:
+- **Why:** `kouneli-sim` is at 5,890 of its 6,000 lines (spec §3), 2,516 of source and 3,374 of tests, and part 2's PR 5 is to be built there (D90's fourth choice). That PR runs committees over the shared LoRa channel (D85) with Kouneli mode on. It measures, against stage 1's copy per member:
   - the sender's airtime, and how long its interface is silent;
   - how often the last ranks miss their slots;
   - fallback copies, and receipts settled.
 
-  It needs a node setup with Ami mode and group keys, and air reports from the channel (D93), as well as the tests. Item 9's committee tests and item 16's comparison with real radios come after it.
-- **Choice (the human's):** `ami-sim` 6,000 to 8,000.
+  It needs a node setup with Kouneli mode and group keys, and air reports from the channel (D93), as well as the tests. Item 9's committee tests and item 16's comparison with real radios come after it.
+- **Choice (the human's):** `kouneli-sim` 6,000 to 8,000.
   - **Raised, not split,** as in D84. The simulator is dev-only and never ships, and most of what it gains is tests.
 - **What it doesn't do:** change how budgets are counted (D84's note stands).
-- **Revisit when:** `ami-sim` is within 500 lines of its budget again, or its source alone nears half of it.
+- **Revisit when:** `kouneli-sim` is within 500 lines of its budget again, or its source alone nears half of it.
 
 ### D95. What group packets cost on a shared LoRa channel (ADR 0016 part 2, PR 5)
 
-- **Why:** part 2's simulator committees (`ami-sim/tests/group_committees.rs`) run real nodes with Ami mode on, on one shared channel. Every node is in range of every other, links are off (D85), and radios have no duty-cycle limit, so proofs get `NO_LIMIT_PROOF_BUDGET` (9 s an hour). The proof wait is D85's 120 s. One seed per case.
+- **Why:** part 2's simulator committees (`kouneli-sim/tests/group_committees.rs`) run real nodes with Kouneli mode on, on one shared channel. Every node is in range of every other, links are off (D85), and radios have no duty-cycle limit, so proofs get `NO_LIMIT_PROOF_BUDGET` (9 s an hour). The proof wait is D85's 120 s. One seed per case.
 - **What they show:**
   - **One transmission per send.**
     - Committees of 4, 8 and 21, at SF7 and SF10, each get one group packet: 0.75 s of the sender's airtime at SF7, 4.3 s at SF10.
@@ -1634,30 +1634,30 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **The budget's size:** whether 9 s an hour where there is no limit is enough for committee traffic. It is *provisional*, D92.
 - **Revisit when:** item 16 measures real radios, or Kizuna's committee rate is known.
 
-### D96. Ami mode as an option, and what the reference does with it (ADR 0016 part 2, PR 6)
+### D96. Kouneli mode as an option, and what the reference does with it (ADR 0016 part 2, PR 6)
 
-- **Why:** D90's third choice. Ami mode turns on outside tests once interop tests show the reference copes, as ADR 0013 and ADR 0016 left unverified.
+- **Why:** D90's third choice. Kouneli mode turns on outside tests once interop tests show the reference copes, as ADR 0013 and ADR 0016 left unverified.
 - **Choices:**
   - **An option, off by default:**
-    - `NodeOptions::ami_mode` in `ami-runner`;
-    - `AmiOptions.amiMode` in the bindings, whose status says whether it's on;
-    - `amid run --ami-mode`, whose status shows `ami_mode` and `ami_node`.
+    - `NodeOptions::kouneli_mode` in `kouneli-runner`;
+    - `KouneliOptions.amiMode` in the bindings, whose status says whether it's on;
+    - `kounelid run --kouneli-mode`, whose status shows `kouneli_mode` and `kouneli_node`.
 
     It offers *groups*, the one capability so far.
-  - **Stored emission times are met by construction.** Every node `ami-runner` starts keeps an emission-time file, so key counters keep rising across restarts. The engine doesn't check it, so the simulator's and the engine's tests still turn Ami mode on without one.
-- **What the reference does** (`amid/tests/interop_ami_mode.rs`, against the pinned reference):
-  - **The field:** with stamping on, it takes Ami's announce opening with the field, and `ami.node`'s announce, and hands both to its application with the field in their app data.
-  - **Through a transport node:** a reference transport node carried `ami.node`'s announce and the key messages and acceptances between two Ami nodes. Each ended holding the other's key and expecting it, in about 7 minutes, most of it the random spread before each first key (D88).
+  - **Stored emission times are met by construction.** Every node `kouneli-runner` starts keeps an emission-time file, so key counters keep rising across restarts. The engine doesn't check it, so the simulator's and the engine's tests still turn Kouneli mode on without one.
+- **What the reference does** (`kounelid/tests/interop_kouneli_mode.rs`, against the pinned reference):
+  - **The field:** with stamping on, it takes Kouneli's announce opening with the field, and `ami.node`'s announce, and hands both to its application with the field in their app data.
+  - **Through a transport node:** a reference transport node carried `ami.node`'s announce and the key messages and acceptances between two Kouneli nodes. Each ended holding the other's key and expecting it, in about 7 minutes, most of it the random spread before each first key (D88).
   - **Group packets and proofs:** these were sent straight to a reference transport node:
     - a group packet addressed to its own single destination;
     - a group proof.
 
-    Neither reached its application, and it logged no exception. It then answered a path request sent after them on the same connection, which shows it had read them, and it took a single packet from an Ami node as usual.
-  - **What this doesn't show:** whether a reference node passes a group packet on. It forwards only by header type 2 and by its tables, which these packets don't touch, and Ami sends group packets only to members heard directly.
+    Neither reached its application, and it logged no exception. It then answered a path request sent after them on the same connection, which shows it had read them, and it took a single packet from an Kouneli node as usual.
+  - **What this doesn't show:** whether a reference node passes a group packet on. It forwards only by header type 2 and by its tables, which these packets don't touch, and Kouneli sends group packets only to members heard directly.
 - **Not verified:**
   - **On air:** a reference node on the same LoRa channel as a group packet, since the rig has no radios (item 16).
   - **`ami.node` on several interfaces:** a node announces `ami.node` on the first interface to open, and on all of them only at the next 6-hourly announce. Peers on the others find it by path request until then, as D88's key exchange does.
-- **Revisit when:** the reference's release is moved, or Ami mode gains a second capability.
+- **Revisit when:** the reference's release is moved, or Kouneli mode gains a second capability.
 
 ### D97. A single packet's proof wait from the air report (D95's follow-up)
 
@@ -1679,7 +1679,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **The proof wait in force at the handover** is the one used, as `set_wait` already promised.
   - **Link messages aren't affected:** a link's acknowledgements and retries keep their own timing. **Held messages aren't either:** their proofs count while the hold lasts (ADR 0012).
   - **No spec change:** §12 sets the proof wait's default, not when it starts.
-- **What it shows** (`ami-sim/tests/copy_proof_waits.rs`): stage-1 copies at SF10, every node in range, links off, with seeds 1 to 5 for each committee:
+- **What it shows** (`kouneli-sim/tests/copy_proof_waits.rs`): stage-1 copies at SF10, every node in range, links off, with seeds 1 to 5 for each committee:
 
   | Committee | Copies | Proof wait needed before | Now |
   | --- | --- | --- | --- |
@@ -1707,45 +1707,45 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
   - **Reporting refusals:** the RNode's airtime gate and the simulator's channel know when they refuse a frame. Reporting that would let its wait fall back to D61's at once, rather than after the bound.
 - **Revisit when:** item 16 measures real radios, or Kizuna's committee rate is known.
 
-### D98. Line budgets for `ami-node` and `amid` raised
+### D98. Line budgets for `kouneli-node` and `kounelid` raised
 
 - **Why:** both crates are at their spec §3 budgets, which count tests as well as source.
-  - **`ami-node`:** 12,000 of 12,000, with 5,071 of source and 6,929 of tests. Group delivery's stage 2 (D88 to D97) took the room D89 gave it.
-  - **`amid`:** 4,998 of 5,000, with 2,372 of source and 2,610 of tests. 1,759 of those tests are the interop suite and its rig, which grows with each thing the reference must be checked against (D96).
-- **Choice (the human's):** `ami-node` 12,000 to 14,000, `amid` 5,000 to 6,000.
-  - **Raised, not split,** as D84 and D89 did. `ami-node`'s source is still under half its budget, and a split would mostly move tests.
+  - **`kouneli-node`:** 12,000 of 12,000, with 5,071 of source and 6,929 of tests. Group delivery's stage 2 (D88 to D97) took the room D89 gave it.
+  - **`kounelid`:** 4,998 of 5,000, with 2,372 of source and 2,610 of tests. 1,759 of those tests are the interop suite and its rig, which grows with each thing the reference must be checked against (D96).
+- **Choice (the human's):** `kouneli-node` 12,000 to 14,000, `kounelid` 5,000 to 6,000.
+  - **Raised, not split,** as D84 and D89 did. `kouneli-node`'s source is still under half its budget, and a split would mostly move tests.
   - **The seam for a later split:** the outbound scheduler (`outbound`, `class_shares` and `budget`) depends on nothing in the engine. It is 428 lines of source and 388 of tests, and D84 named it first. The path machinery (`path_waits`, `path_requests`, `relay_links`) is next, at about 650.
 - **What it doesn't do:** change how budgets are counted (D84's note stands).
 - **Revisit when:**
   - either crate is within 500 lines of its budget again;
-  - `ami-node`'s source alone passes half its budget, when the scheduler moves to a crate of its own.
+  - `kouneli-node`'s source alone passes half its budget, when the scheduler moves to a crate of its own.
 
 ### D99. The radio limits, transmit gate and serial port made radio-neutral (ADR 0015 decision 2)
 
 - **Why:** item 12's first step. The KISS interface shares the RNode's gate, port and channel checks, which were LoRa-shaped.
 - **Choice:**
   - **Channels in hertz.** `Region::rules` takes a `ChannelSpan` (centre, and a width in hertz that can't be zero), or a LoRa `Channel`, which converts into one. A 12.5 kHz FM channel can now be stated, and gets the rules of the sub-band it lies in. US 915 still takes 500 kHz only.
-  - **Airtime from a bit rate,** beside LoRa's in `ami-iface::radio`: `BitRateAirtime` counts the frame's bytes plus a per-frame overhead, a percentage for bit stuffing, and a fixed time for keying up and the tail, which stands for ADR 0015's TX delay and tail. It rounds up and saturates.
-  - **The gate moves to `ami-iface::radio`.** `TransmitGate::with` takes the region's rules (power already checked), an `AirtimeModel` (LoRa, sent as an RNode sends it, or a bit rate) and a `HostLink` (the link's speed at ten bits a byte, and the device's delay). Nothing else in it changed.
+  - **Airtime from a bit rate,** beside LoRa's in `kouneli-iface::radio`: `BitRateAirtime` counts the frame's bytes plus a per-frame overhead, a percentage for bit stuffing, and a fixed time for keying up and the tail, which stands for ADR 0015's TX delay and tail. It rounds up and saturates.
+  - **The gate moves to `kouneli-iface::radio`.** `TransmitGate::with` takes the region's rules (power already checked), an `AirtimeModel` (LoRa, sent as an RNode sends it, or a bit rate) and a `HostLink` (the link's speed at ten bits a byte, and the device's delay). Nothing else in it changed.
   - **The RNode builds its gate from those parts.** `TransmitGate::new(&RnodeConfig)` stays, with LoRa's airtime and 115,200 baud. `rnode` re-exports everything it did, so no caller and no RNode test changed.
-  - **The port moves to `ami-iface::serial`.** `open_port_at(path, baud)` takes one of `BAUD_RATES` (1,200 to 115,200) and refuses others before opening. `open_port` is that at 115,200, and the RNode's gate charges its writes at the same constant.
+  - **The port moves to `kouneli-iface::serial`.** `open_port_at(path, baud)` takes one of `BAUD_RATES` (1,200 to 115,200) and refuses others before opening. `open_port` is that at 115,200, and the RNode's gate charges its writes at the same constant.
 - **What it doesn't do:** add the KISS interface, or any rows to §7. Narrowband ISM channels outside the EU band, and US channels under 500 kHz, are still refused (item 8).
 - **Revisit when:** the KISS interface needs more of the gate, such as READY flow control.
 
-### D100. Line budget for `ami-iface` raised for the KISS interface
+### D100. Line budget for `kouneli-iface` raised for the KISS interface
 
-- **Why:** ADR 0015 set `ami-iface` at 8,000 lines for the radio-neutral parts, the KISS interface, identification and their tests. Making the parts neutral (D99) took about 550 of them, which leaves 919: 7,081 of 8,000, with 3,648 of source and 3,433 of tests, fuzz targets and examples. The KISS session, its driver over serial or TCP, and identification need about 1,000 to 1,300 more.
-- **Choice (the human's):** `ami-iface` 8,000 to 9,500.
+- **Why:** ADR 0015 set `kouneli-iface` at 8,000 lines for the radio-neutral parts, the KISS interface, identification and their tests. Making the parts neutral (D99) took about 550 of them, which leaves 919: 7,081 of 8,000, with 3,648 of source and 3,433 of tests, fuzz targets and examples. The KISS session, its driver over serial or TCP, and identification need about 1,000 to 1,300 more.
+- **Choice (the human's):** `kouneli-iface` 8,000 to 9,500.
   - **Raised, not split,** as ADR 0015 decision 5 planned: KISS shares the framing, the serial port and the transmit gate with the RNode.
   - **The seam for a later split:** `radio` (the limits, airtime and the transmit gate) depends on nothing else in the crate, and `serial` only on the RNode's baud rate, so the KISS and RNode drivers could move to a radio crate together.
 - **What it doesn't do:** change how budgets are counted (D84's note stands).
 - **Revisit when:**
-  - `ami-iface` is within 500 lines of its budget again;
+  - `kouneli-iface` is within 500 lines of its budget again;
   - a third radio driver is planned, when the radio parts move to a crate of their own.
 
 ### D101. The reference's KISS interface observed (ADR 0015)
 
-- **Why:** ADR 0015 asks for an observation of the reference's KISS interface before Ami relies on the format. Its account was read from the reference's source.
+- **Why:** ADR 0015 asks for an observation of the reference's KISS interface before Kouneli relies on the format. Its account was read from the reference's source.
 - **Choice:**
   - **The capture rig takes `--kiss`.** `rnode_capture.py` plays a KISS TNC on a pseudo-terminal instead of an RNode, with flow control and identification as options, checked before anything is written. Nothing transmits.
   - **What it showed** is in ADR 0015's "Observed" section:
@@ -1753,7 +1753,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
     - each packet as one data frame on port 0, up to 500 bytes, unsplit;
     - with flow control, one frame until the TNC answers `0x0F`, or 5 s without an answer;
     - identification as a 15-byte zero-padded data frame, never before the first transmission, then on every interval for good with a callsign under 15 bytes.
-- **What it doesn't do:** change what ADR 0015 decided Ami does. Ami's KISS session still sends full duplex off at start, and identifies before its first transmission and at the end (§7). The session settles, against these frames, whether to send `0x0F 01` at start and how long to wait for a READY that never comes.
+- **What it doesn't do:** change what ADR 0015 decided Kouneli does. Kouneli's KISS session still sends full duplex off at start, and identifies before its first transmission and at the end (§7). The session settles, against these frames, whether to send `0x0F 01` at start and how long to wait for a READY that never comes.
 - **Not observed:** a real TNC, a software TNC such as Direwolf, the AX.25 KISS interface, or what the reference does with frames from the TNC on other ports.
 - **Revisit when:** the pin moves, or a real or software TNC is at hand for the KISS interface (item 12).
 
@@ -1761,10 +1761,10 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 
 - **Why:** item 12's KISS interface, first its part with no I/O. D101 settles what to do where ADR 0015 left the reference's behaviour to observation.
 - **Choice:**
-  - **`ami-iface::kiss::KissConfig`:**
+  - **`kouneli-iface::kiss::KissConfig`:**
     - the region and the channel in hertz;
     - the bit rate on air;
-    - the transmit power the operator declares, checked against the region, since Ami can't set or read a TNC's;
+    - the transmit power the operator declares, checked against the region, since Kouneli can't set or read a TNC's;
     - the TNC settings: TX delay, persistence, slot time and TX tail;
     - READY flow control, on or off;
     - the TNC's largest frame.
@@ -1795,7 +1795,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
     A callsign of 19 bytes or more would go up as a packet and fail to parse there.
 - **A fuzz target** feeds the session reads, sends and time, interleaved.
 - **What it doesn't do:**
-  - the driver thread, the serial or TCP transport, and `amid`'s flags (the next PRs);
+  - the driver thread, the serial or TCP transport, and `kounelid`'s flags (the next PRs);
   - bound the TNC's own channel access. Its persistence and slot time can hold a frame on a busy channel, and the driver PR chooses the allowance the gate charges for it (`HostLink::device_delay`);
   - identification (ADR 0015's step 4).
 - **Revisit when:** a real or software TNC shows a different start-up time or READY behaviour.
@@ -1804,7 +1804,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 
 - **Why:** item 12's KISS interface, after its session (D102). Something has to run the session on a port, behind the same `Interface` as the other drivers, and choose the allowance D102 left for the TNC's channel access.
 - **Choice:**
-  - **`ami-iface::kiss::Kiss`,** as `Rnode` is (D66, D67): the configuration, the gate and a clock, kept across every time the port is opened. `Kiss::start` runs the session, the gate and a blocking port on a thread of their own.
+  - **`kouneli-iface::kiss::Kiss`,** as `Rnode` is (D66, D67): the configuration, the gate and a clock, kept across every time the port is opened. `Kiss::start` runs the session, the gate and a blocking port on a thread of their own.
     - It takes a packet from the queue only once the session may hand one over (READY, D102) and the gate's last frame is over.
     - The gate admits the packet as it is written, so its charge starts then. It's reported sent until the gate's end.
     - A packet that can't be framed is counted as refused before the gate charges anything.
@@ -1820,7 +1820,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
     - **Example:** persistence 100 with 40 ms slots gives 450 ms.
     - **A configuration that would need over 10 s is refused** (`KissConfigError::ChannelAccess`), rather than capped below its 99%.
   - **The read loop's hang-up check** (D57) moves to `timed_read`, shared by the RNode and KISS drivers. The RNode's tests are unchanged.
-- **What RADIO-1 rests on.** RADIO-1 says no interface exceeds its limit over any window. Ami charges each frame from when it is written until the allowance and its airtime have passed. A TNC that sends later breaks that bound, as D64 says of an RNode that waits longer than its 50 ms. That happens:
+- **What RADIO-1 rests on.** RADIO-1 says no interface exceeds its limit over any window. Kouneli charges each frame from when it is written until the allowance and its airtime have passed. A TNC that sends later breaks that bound, as D64 says of an RNode that waits longer than its 50 ms. That happens:
   - **on a clear channel,** for about 1% of frames by design;
   - **on a busy channel,** for as long as the channel is busy, which nothing bounds.
   - **The excess.** Without flow control, a held frame doesn't hold the next one back: the next is written when the first's charge ends. So the excess can grow to whatever airtime the TNC holds queued.
@@ -1828,32 +1828,59 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 
   So on KISS, RADIO-1 holds as far as the TNC sends within its allowance. This is the human's to settle against the spec (proposed with this change), as for the RNode's listen-first backoff.
 - **What it doesn't do:**
-  - open a serial port or connect by itself: the runner and `amid` do that (the next PR);
+  - open a serial port or connect by itself: the runner and `kounelid` do that (the next PR);
   - measure a real TNC's channel access;
   - rely on a software TNC taking frames that aren't AX.25, which ADR 0015 asks to check before the TCP link is relied on.
 - **Revisit when:** a real or software TNC is measured, or the human settles RADIO-1 for radios that do their own channel access.
 
-### D104. Opening a KISS TNC from the runner and `amid`, with nothing transmitted yet (ADR 0015)
+### D104. Opening a KISS TNC from the runner and `kounelid`, with nothing transmitted yet (ADR 0015)
 
 - **Why:** item 12's KISS interface, its last part for licence-free gear: something has to open the TNC. A TNC sends whatever data frame it is given, while the RNode's radio stays off until hardware confirms it (D69), and item 8 settles the regulations "before anything transmits".
 - **Choice (the human's on transmission, 2026-11-25):**
   - **Nothing is transmitted yet, and nothing received is used.** The driver opens the TNC and writes its settings, and holds the interface both ways:
     - every packet to send is refused before the gate charges anything, counted as refused by the radio;
     - every packet received is dropped, counted as dropped. Otherwise the node would learn paths over an interface it can't send on, and with `--transport` relay their announces.
-    - Only `ami-iface` can turn this off, and only its tests do. So turning it off after item 8 is a change to Ami's code, as turning the RNode's radio on is.
-    - `amid status` doesn't show these counts yet.
-  - **`ami_runner::KissPort`:** a serial port with its baud rate, or a software TNC's loopback address. `Node::open_kiss(config, port)` builds the `Kiss` from that port, so the gate charges writes at the rate the port opens at. It refuses up front (`KissOpenError`), rather than retrying forever, a port that could never open: a baud rate a serial port can't take, a non-loopback address, or a serial port in a build without serial support. It opens the TNC again whenever it closes, sharing one airtime history, as `open_rnode` does (D67). The reopening loop now takes a start function, shared by both radios.
-  - **`amid run --kiss PORT --kiss-baud BAUD` or `--kiss-tcp ADDR`:**
+    - Only `kouneli-iface` can turn this off, and only its tests do. So turning it off after item 8 is a change to Kouneli's code, as turning the RNode's radio on is.
+    - `kounelid status` doesn't show these counts yet.
+  - **`kouneli_runner::KissPort`:** a serial port with its baud rate, or a software TNC's loopback address. `Node::open_kiss(config, port)` builds the `Kiss` from that port, so the gate charges writes at the rate the port opens at. It refuses up front (`KissOpenError`), rather than retrying forever, a port that could never open: a baud rate a serial port can't take, a non-loopback address, or a serial port in a build without serial support. It opens the TNC again whenever it closes, sharing one airtime history, as `open_rnode` does (D67). The reopening loop now takes a start function, shared by both radios.
+  - **`kounelid run --kiss PORT --kiss-baud BAUD` or `--kiss-tcp ADDR`:**
     - **Given with either:** region, frequency, channel width, bit rate, declared power and the TNC's largest frame. Each decides what is legal, so none has a default.
     - **Defaults:** the TNC's own settings default to 300 ms TX delay, persistence 63, 100 ms slots and 30 ms tail. `--kiss-flow-control` turns READY on.
     - **Checked twice,** while parsing and at the top of `start`, before the keys file is touched (D68):
       - amateur is refused with the same error as for an RNode;
       - a non-loopback address, a baud rate a port can't take, or a baud rate with TCP is refused while parsing, and the first two again at start;
       - an RNode and a KISS TNC given the same port are refused.
-    - **Logging:** as for an RNode, `amid` logs the settings, and says once at start if a serial port doesn't exist yet.
+    - **Logging:** as for an RNode, `kounelid` logs the settings, and says once at start if a serial port doesn't exist yet.
   - **`cli.rs` stays under its size:** the flags without a value move to one function, and the usage text to its own file.
 - **What it doesn't do:** identification (ADR 0015's step 4), which amateur use waits for; or turn transmission on, which waits for item 8.
 - **Revisit when:** item 8 settles the regulations, when transmission is turned on in code.
+
+### D105. Ami is renamed Kouneli, with its wire names kept
+
+- **Why:** the human renamed the project, from Ami (網, "net") to Kouneli (κουνέλι, "rabbit"), before anything is published, the field test runs, or more of Kizuna depends on the old names.
+- **Choice (the human's, 2026-11-25):**
+  - **Renamed:**
+    - every crate, `ami-*` to `kouneli-*`;
+    - the daemon, `amid` to `kounelid`;
+    - the types and the product name, `Ami…` to `Kouneli…`;
+    - "Ami mode" to "Kouneli mode", with `--kouneli-mode` and `NodeOptions::kouneli_mode`;
+    - the spec, to `spec/kouneli-spec.md`;
+    - the Android library and Kotlin packages, `ami.android` to `kouneli.android`;
+    - the interop variables, `AMI_INTEROP_*` to `KOUNELI_INTEROP_*`.
+  - **Kept, because they are on the wire:**
+    - the `ami.node` destination (§11);
+    - the group domains `ami.group`, `ami.group.key` and `ami.group.accepted`.
+
+    Each is hashed or signed into what nodes exchange, so renaming one is a protocol change, for an ADR of its own if ever.
+  - **Kept, because they are data:**
+    - the known-answer inputs, and the fixtures made from them;
+    - the Android library's data directory, `ami`, so a phone keeps its identity.
+
+    A daemon's data directory has no name in it (`keys`, `emission-time`, `control/socket`), so nothing moves there.
+  - **One pull request,** made by a script the human ran, since most of what it touches is protected. The size check counts a moved file's every line (`--no-renames`), so this PR is far over its 5,000 lines. The human waived the limit for it alone; the limit stands.
+  - **Room made first:** the longer names wrap more lines. So three spots were split beforehand along seams of their own: the FFI tests' helpers, the runner driver's unit tests, and an interop test's setup.
+- **What it doesn't do:** rename the GitHub repository or the local folder, which are the human's; or rename Kizuna, which is its own repository's work.
+- **Revisit when:** a protocol change is wanted that would also rename the wire names.
 
 ## Deferred past the MVP
 
@@ -1863,7 +1890,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 | Two relay behaviours still to observe (ADR 0004) | When relay behaviour matters to interop | Moved from Phase 1 item 5 by D69 |
 | RNode over Bluetooth | Before Phase 3's field test | A radio, so it moved with the radio by D69; needs Android's Bluetooth (Phase 2) first |
 | Wi-Fi HaLow and long-range Wi-Fi measurements | Before Phase 3's field test | Moved from Phase 2 item 12 by D75; the links carry IP, so TCP and UDP already run over them |
-| `ami-ffi` (UniFFI, WASM) | Phase 2 | |
+| `kouneli-ffi` (UniFFI, WASM) | Phase 2 | |
 | Keys encrypted at rest, OS keystores | Phase 2 | See D10 |
 | Group delivery, store-and-forward | Phase 3 | Spec §16; decided in D76 and D77, built in Phase 3 items 9 and 10 |
 | Interface access codes | Before any internet-exposed deployment | See D12 |
@@ -1871,7 +1898,7 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 | Persistent path tables | When restart convergence hurts | See D13 |
 | Producing stamps (the reference's proof of work) | Before the pin moves to `rns` 1.6.2, which drops traffic without them | Needs a spec §13 change; ADR 0004 |
 | Chunked transfers over links | Kizuna's state sync (its D-14) | See D32 |
-| Native mode | When Kizuna needs something compatibility mode can't carry | Spec §4; Ami's extensions travel in ordinary packets (D78) |
+| Native mode | When Kizuna needs something compatibility mode can't carry | Spec §4; Kouneli's extensions travel in ordinary packets (D78) |
 | Announcement spam control beyond rate limits | After Phase 1 field data | Spec §17 default |
 
 ## Left to the human
@@ -1881,5 +1908,5 @@ Every limit is a named constant in `ami-types`. `amid` may lower one but never r
 | Branch protection (Phase 0 item 1) | Defer while there is one contributor. Until then the hooks, CI and CODEOWNERS are the guard, and an accidental push to `main` is the risk. |
 | Heartbeat (Phase 0 item 10) | Do it now: it takes about five minutes on healthchecks.io. Until it exists, every nightly run fails at its pings. |
 | Reticulum license review | Defer. The spec §17 default (reimplement only from behavior and public descriptions) stays in force. It must be done before a public release. |
-| Ami's own license | Keep the Apache-2.0 OR MIT default, and confirm it before the first public commit. |
+| Kouneli's own license | Keep the Apache-2.0 OR MIT default, and confirm it before the first public commit. |
 | Radio regulations (§7 *verify*) | Before any real transmission (Phase 1 item 15). |

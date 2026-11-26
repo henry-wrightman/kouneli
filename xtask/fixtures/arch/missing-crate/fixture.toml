@@ -1,3 +1,3 @@
 description = "A §3 crate is deleted."
 expect = "spec §3 crate is missing from the workspace"
-remove = ["crates/amid"]
+remove = ["crates/kounelid"]

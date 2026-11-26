@@ -1,0 +1,37 @@
+[package]
+name = "kouneli-runner"
+description = "Runs an Kouneli node on Tokio over real interfaces"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Opens RNodes on serial ports (D57, D67). Only `kounelid` turns it on, so
+# builds that don't drive radios don't link `nix`'s terminal support.
+serial = ["kouneli-iface/serial"]
+
+[dependencies]
+kouneli-core.workspace = true
+kouneli-iface.workspace = true
+kouneli-node.workspace = true
+bytes.workspace = true
+# Only `fs`, for the lock that guards creating the keys file (D10): std's
+# `File::lock` isn't built for Android.
+nix = { version = "0.30", default-features = false, features = ["fs"] }
+tokio = { workspace = true, features = ["rt", "time", "sync", "net", "io-util"] }
+
+[dev-dependencies]
+kouneli-sim = { path = "../kouneli-sim" }
+# Reads the spec vectors; approved for xtask and these tests only.
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+
+# The example `docs/using-kouneli.md` follows. Its test runs it, so the guide
+# can't fall behind the API.
+[[example]]
+name = "two_nodes"
+test = true
+
+[lints]
+workspace = true

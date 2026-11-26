@@ -19,7 +19,7 @@ Status: accepted (2026-11-21, the human), Phase 3 item 2. It takes effect with t
 
 So what needs holding is the traffic between phones and zone boxes, chosen per message type, and it goes mostly to and from boxes that are always on.
 
-**What Ami does today.**
+**What Kouneli does today.**
 - **Sends.** `send` returns `NoPath` when no path is known, and then asks for a path, at most once per 15 s for a destination. Nothing asks again unless the application sends again.
 - **Paths.** A path lasts 7 days by default, at most 30 (D13 keeps paths in memory). So a recipient that has gone out of range usually still has one: the send goes out, no proof comes, and the receipt is `Unconfirmed`.
 - **Proofs.** The 10 s proof wait counts from when the frame leaves, after up to 60 s in the queue (D61). It covers single packets only.
@@ -30,7 +30,7 @@ So what needs holding is the traffic between phones and zone boxes, chosen per m
 - **Keys.** Sending needs the recipient's public keys, which come from its announce. The node remembers up to 16,384.
 - **Announces.** A node announces every 10 minutes.
 
-**What the reference has.** Nothing in its core: its store-and-forward is LXMF's propagation nodes, an application on top, which Ami doesn't implement.
+**What the reference has.** Nothing in its core: its store-and-forward is LXMF's propagation nodes, an application on top, which Kouneli doesn't implement.
 
 ## Options
 
@@ -45,7 +45,7 @@ So what needs holding is the traffic between phones and zone boxes, chosen per m
   - It needs the sender's node to stay up until the recipient returns. Zone boxes do; a phone holding a spend for a box does too, as long as the phone runs.
 - **C. Custody at a store node.** The sender hands the message over an authenticated link to a node that holds it for the recipient, and keeps the recipient's proof for the sender.
   - The only option that works when sender and recipient are never up at the same time.
-  - It needs Ami mode (Phase 3 item 3): a custody exchange, store-node discovery, and a way for the recipient to collect or be found.
+  - It needs Kouneli mode (Phase 3 item 3): a custody exchange, store-node discovery, and a way for the recipient to collect or be found.
   - Per-sender caps follow the link's identity.
 
 ## Decision
@@ -60,7 +60,7 @@ So what needs holding is the traffic between phones and zone boxes, chosen per m
    - `SendOptions` is `#[non_exhaustive]`, built with `SendOptions::new()` and `.hold(Duration)`. Later options, such as stage 2's custody, need no new method.
    - `send` is `send_with` and no options, and is unchanged. So consensus traffic is never held. Kizuna would hold spends, receipts and settlements, for a time that fits each one's deadline.
    - No group form: committee traffic is consensus, which isn't held.
-2. **Stage 1 is option B:** the holding table in `ami-delivery`, beside the receipts it settles, wired in by the node engine (`ami-node`) behind `Backend`, and the simulator's backend alike (§12). *(Placed in `ami-delivery` when that crate was split out of `ami-node` on 2026-11-21, before stage 1 was built.)*
+2. **Stage 1 is option B:** the holding table in `kouneli-delivery`, beside the receipts it settles, wired in by the node engine (`kouneli-node`) behind `Backend`, and the simulator's backend alike (§12). *(Placed in `kouneli-delivery` when that crate was split out of `kouneli-node` on 2026-11-21, before stage 1 was built.)*
    - **What's held.** The payload, not the packet. Each attempt is encrypted afresh, because a receiver never proves a hash it has seen.
    - **First attempt:** at once if a path and keys are known. Otherwise the message waits, and the hold asks for a path itself.
    - **Later attempts.** If no proof or acknowledgement comes, the message is sent again when an announce from the recipient arrives that is newer than the last attempt, whether the router took it as a new path or kept the old one.
@@ -97,7 +97,7 @@ So what needs holding is the traffic between phones and zone boxes, chosen per m
   - §12: `send_with`, `SendOptions`, `SendError::HoldFull`, and the rules above;
   - §13: the sender-side bounds.
 - **Kizuna, when it re-pins** (with group delivery, D76): its three `Network` implementations add `send_with`. `kz-sim` models holding with its partitions, and `kz-net` chooses per message type which to hold, and for how long.
-- **The bindings:** `AmiNetwork` gains `sendWith`, with the hold as `hold_ms: u64` as the bindings' other times are. `AmiSendError` gains `HoldFull`, since the catch-all would read as `Unsupported`.
+- **The bindings:** `KouneliNetwork` gains `sendWith`, with the hold as `hold_ms: u64` as the bindings' other times are. `KouneliSendError` gains `HoldFull`, since the catch-all would read as `Unsupported`.
 - **New invariants, proposed:**
   - **STORE-1:** a held message's receipt becomes `Delivered` only on the recipient's proof or its link's acknowledgement, and `Unconfirmed` once its hold ends; no attempt is made after either, and a single packet still queued for it is dropped. *(Narrowed when stage 1 was built: an attempt already handed to a link is the link's, which may still retransmit or deliver it until acknowledged or closed.)*
   - **STORE-2:** a node never holds more messages than its bounds, per destination or in all.

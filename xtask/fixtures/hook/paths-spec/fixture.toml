@@ -1,4 +1,4 @@
 description = "guard_paths blocks: An edit to the spec."
 expect = "protected path"
 hook = "guard_paths"
-input = { tool_input = { file_path = "spec/ami-spec.md" } }
+input = { tool_input = { file_path = "spec/kouneli-spec.md" } }

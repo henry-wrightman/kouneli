@@ -1,335 +1,335 @@
-# Ami invariants. Each entry MUST name at least one test once Phase 0 ends;
+# Kouneli invariants. Each entry MUST name at least one test once Phase 0 ends;
 # `xtask check-trace` fails otherwise. Editing this file is a protected change.
 
 [[invariant]]
 id = "WIRE-1"
 text = "Parsing never panics and never allocates more than the interface maximum, for any input."
 tests = [
-    "ami-wire::packet::wire_1_oversize_input_is_rejected_before_anything_else",
-    "ami-wire::packet::wire_1_the_limit_never_exceeds_the_mtu",
-    "ami-wire::packet::wire_1_input_exactly_at_the_limit_is_accepted",
-    "ami-wire::packet::wire_1_parsing_random_input_never_panics",
+    "kouneli-wire::packet::wire_1_oversize_input_is_rejected_before_anything_else",
+    "kouneli-wire::packet::wire_1_the_limit_never_exceeds_the_mtu",
+    "kouneli-wire::packet::wire_1_input_exactly_at_the_limit_is_accepted",
+    "kouneli-wire::packet::wire_1_parsing_random_input_never_panics",
 ]
 
 [[invariant]]
 id = "WIRE-2"
 text = "Encoding a parsed packet reproduces the original bytes exactly."
 tests = [
-    "ami-wire::packet::wire_2_encoding_a_parsed_packet_reproduces_its_bytes",
-    "ami-wire::packet::wire_2_every_valid_flags_byte_round_trips_through_a_packet",
+    "kouneli-wire::packet::wire_2_encoding_a_parsed_packet_reproduces_its_bytes",
+    "kouneli-wire::packet::wire_2_every_valid_flags_byte_round_trips_through_a_packet",
 ]
 
 [[invariant]]
 id = "WIRE-3"
 text = "Packets with unknown flags, trailing bytes or oversize payloads are rejected."
 tests = [
-    "ami-wire::packet::wire_3_packets_with_an_interface_access_code_are_rejected",
-    "ami-wire::packet::wire_3_flag_combinations_ami_rejects",
-    "ami-wire::packet::wire_3_oversize_payloads_are_rejected",
-    "ami-wire::packet::wire_3_truncated_headers_are_rejected",
+    "kouneli-wire::packet::wire_3_packets_with_an_interface_access_code_are_rejected",
+    "kouneli-wire::packet::wire_3_flag_combinations_kouneli_rejects",
+    "kouneli-wire::packet::wire_3_oversize_payloads_are_rejected",
+    "kouneli-wire::packet::wire_3_truncated_headers_are_rejected",
 ]
 
 [[invariant]]
 id = "ID-1"
 text = "A node's destination address is identical on every interface."
 tests = [
-    "ami-node::identity::id_1_a_destination_is_announced_with_one_address_on_every_interface",
-    "ami-node::identity::id_1_neighbours_on_different_interfaces_reach_the_same_destination",
+    "kouneli-node::identity::id_1_a_destination_is_announced_with_one_address_on_every_interface",
+    "kouneli-node::identity::id_1_neighbours_on_different_interfaces_reach_the_same_destination",
 ]
 
 [[invariant]]
 id = "CRYPTO-1"
 text = "No payload marked encrypted is ever sent in plaintext, and no encrypted traffic is sent on an interface configured for amateur bands."
 tests = [
-    "ami-crypto::token::crypto_1_a_token_never_contains_its_plaintext",
-    "ami-link::single::crypto_1_a_sealed_payload_never_contains_its_plaintext",
-    "ami-link::link::crypto_1_link_data_never_contains_its_plaintext",
-    "ami-iface::radio_limits::crypto_1_only_amateur_channels_refuse_encryption",
-    "ami-iface::rnode_transmit::crypto_1_an_amateur_channel_sends_only_what_isnt_encrypted",
-    "ami-iface::rnode_transmit::crypto_1_an_ism_channel_sends_encrypted_packets",
-    "ami-iface::rnode_driver::crypto_1_an_amateur_rnode_writes_nothing_encrypted",
-    "ami-runner::rnode::crypto_1_an_amateur_rnode_is_marked_in_the_node",
-    "ami-wire::encryption::crypto_1_only_plain_packets_and_announces_without_a_ratchet_carry_no_encryption",
-    "ami-node::plain_interfaces::crypto_1_the_nodes_own_sends_are_not_permitted_on_a_plain_interface",
-    "ami-node::plain_interfaces::crypto_1_an_open_link_stops_carrying_messages_once_its_interface_refuses",
-    "ami-node::plain_interfaces::crypto_1_a_relay_drops_encrypted_packets_for_a_plain_interface",
-    "ami-node::plain_interfaces::crypto_1_a_relay_passes_no_ratchet_announce_to_a_plain_interface",
-    "ami-node::plain_interfaces::crypto_1_no_link_is_answered_and_no_delivery_proved_on_a_plain_interface",
-    "ami-node::group_sender_edges::crypto_1_no_group_packet_goes_on_an_interface_that_refuses_encryption",
+    "kouneli-crypto::token::crypto_1_a_token_never_contains_its_plaintext",
+    "kouneli-link::single::crypto_1_a_sealed_payload_never_contains_its_plaintext",
+    "kouneli-link::link::crypto_1_link_data_never_contains_its_plaintext",
+    "kouneli-iface::radio_limits::crypto_1_only_amateur_channels_refuse_encryption",
+    "kouneli-iface::rnode_transmit::crypto_1_an_amateur_channel_sends_only_what_isnt_encrypted",
+    "kouneli-iface::rnode_transmit::crypto_1_an_ism_channel_sends_encrypted_packets",
+    "kouneli-iface::rnode_driver::crypto_1_an_amateur_rnode_writes_nothing_encrypted",
+    "kouneli-runner::rnode::crypto_1_an_amateur_rnode_is_marked_in_the_node",
+    "kouneli-wire::encryption::crypto_1_only_plain_packets_and_announces_without_a_ratchet_carry_no_encryption",
+    "kouneli-node::plain_interfaces::crypto_1_the_nodes_own_sends_are_not_permitted_on_a_plain_interface",
+    "kouneli-node::plain_interfaces::crypto_1_an_open_link_stops_carrying_messages_once_its_interface_refuses",
+    "kouneli-node::plain_interfaces::crypto_1_a_relay_drops_encrypted_packets_for_a_plain_interface",
+    "kouneli-node::plain_interfaces::crypto_1_a_relay_passes_no_ratchet_announce_to_a_plain_interface",
+    "kouneli-node::plain_interfaces::crypto_1_no_link_is_answered_and_no_delivery_proved_on_a_plain_interface",
+    "kouneli-node::group_sender_edges::crypto_1_no_group_packet_goes_on_an_interface_that_refuses_encryption",
 ]
 
 [[invariant]]
 id = "RADIO-1"
 text = "No interface exceeds its configured duty cycle or dwell-time limit over any measurement window."
 tests = [
-    "ami-sim::duty_cycle::radio_1_no_window_exceeds_the_duty_cycle",
-    "ami-sim::duty_cycle::radio_1_holds_when_frames_are_long_compared_to_the_window",
-    "ami-sim::radio::radio_1_a_shared_radio_stays_within_its_duty_cycle",
-    "ami-sim::radio::radio_1_a_half_duplex_radio_never_hears_while_transmitting",
-    "ami-iface::radio_limits::radio_1_eu_868_gets_ten_percent_only_in_the_band_spec_7_names",
-    "ami-iface::radio_limits::radio_1_an_eu_channel_across_the_ten_percent_band_edge_gets_the_stricter_limit",
-    "ami-iface::radio_limits::radio_1_a_channel_filling_its_band_exactly_is_allowed",
-    "ami-iface::radio_limits::radio_1_us_915_takes_only_500_khz_channels_which_have_no_limit",
-    "ami-iface::radio_limits::radio_1_a_channel_outside_its_region_is_refused",
-    "ami-iface::radio_limits::radio_1_a_frame_longer_than_a_dwell_limit_is_never_sent",
-    "ami-iface::radio_limits::radio_1_a_frame_may_spend_exactly_the_budget_and_no_more",
-    "ami-iface::radio_limits::radio_1_no_hour_holds_more_than_one_percent",
-    "ami-iface::rnode_session::radio_1_an_rnode_on_a_channel_outside_its_region_is_never_configured",
-    "ami-iface::rnode_transmit::radio_1_a_frame_is_charged_from_its_write_until_it_must_be_over",
-    "ami-iface::rnode_transmit::radio_1_frames_keep_within_the_duty_cycle",
-    "ami-iface::rnode_transmit::radio_1_a_channel_without_a_limit_queues_no_further_than_its_backlog",
-    "ami-iface::rnode_transmit::radio_1_the_ten_percent_band_caps_transmit_power_at_500_mw",
-    "ami-iface::rnode_driver::radio_1_the_driver_writes_a_frame_only_once_the_radio_is_free",
-    "ami-iface::rnode_driver::radio_1_a_frame_over_the_airtime_limit_is_refused",
-    "ami-iface::rnode_reopen::radio_1_a_reopened_rnode_keeps_its_airtime_history",
+    "kouneli-sim::duty_cycle::radio_1_no_window_exceeds_the_duty_cycle",
+    "kouneli-sim::duty_cycle::radio_1_holds_when_frames_are_long_compared_to_the_window",
+    "kouneli-sim::radio::radio_1_a_shared_radio_stays_within_its_duty_cycle",
+    "kouneli-sim::radio::radio_1_a_half_duplex_radio_never_hears_while_transmitting",
+    "kouneli-iface::radio_limits::radio_1_eu_868_gets_ten_percent_only_in_the_band_spec_7_names",
+    "kouneli-iface::radio_limits::radio_1_an_eu_channel_across_the_ten_percent_band_edge_gets_the_stricter_limit",
+    "kouneli-iface::radio_limits::radio_1_a_channel_filling_its_band_exactly_is_allowed",
+    "kouneli-iface::radio_limits::radio_1_us_915_takes_only_500_khz_channels_which_have_no_limit",
+    "kouneli-iface::radio_limits::radio_1_a_channel_outside_its_region_is_refused",
+    "kouneli-iface::radio_limits::radio_1_a_frame_longer_than_a_dwell_limit_is_never_sent",
+    "kouneli-iface::radio_limits::radio_1_a_frame_may_spend_exactly_the_budget_and_no_more",
+    "kouneli-iface::radio_limits::radio_1_no_hour_holds_more_than_one_percent",
+    "kouneli-iface::rnode_session::radio_1_an_rnode_on_a_channel_outside_its_region_is_never_configured",
+    "kouneli-iface::rnode_transmit::radio_1_a_frame_is_charged_from_its_write_until_it_must_be_over",
+    "kouneli-iface::rnode_transmit::radio_1_frames_keep_within_the_duty_cycle",
+    "kouneli-iface::rnode_transmit::radio_1_a_channel_without_a_limit_queues_no_further_than_its_backlog",
+    "kouneli-iface::rnode_transmit::radio_1_the_ten_percent_band_caps_transmit_power_at_500_mw",
+    "kouneli-iface::rnode_driver::radio_1_the_driver_writes_a_frame_only_once_the_radio_is_free",
+    "kouneli-iface::rnode_driver::radio_1_a_frame_over_the_airtime_limit_is_refused",
+    "kouneli-iface::rnode_reopen::radio_1_a_reopened_rnode_keeps_its_airtime_history",
 ]
 
 [[invariant]]
 id = "RES-1"
 text = "Queues, path tables, caches and relay storage stay within configured limits under any input."
 tests = [
-    "ami-sim::link::queue_is_bounded_and_reports_drops",
-    "ami-sim::link::lost_frames_still_hold_queue_space_while_on_the_air",
-    "ami-sim::duty_cycle::history_is_bounded",
-    "ami-sim::radio::res_1_shared_radio_and_channel_queues_stay_within_capacity",
-    "ami-route::paths::res_1_the_path_table_stays_within_its_limit_and_evicts_the_oldest",
-    "ami-route::paths::res_1_known_identities_and_seen_announces_stay_within_their_limits",
-    "ami-route::paths::res_1_random_announce_streams_never_exceed_any_limit",
-    "ami-route::limits::res_1_among_paths_expiring_together_the_one_with_most_hops_goes_first",
-    "ami-route::limits::res_1_the_least_recently_announced_identity_is_forgotten_first",
-    "ami-route::limits::res_1_a_full_duplicate_cache_still_blocks_replaying_the_current_announce",
-    "ami-route::limits::res_1_refreshing_a_path_moves_it_in_the_eviction_order",
-    "ami-route::admission::res_1_rate_limit_state_stays_within_its_limit",
-    "ami-route::budgets::res_1_interfaces_past_the_limit_are_refused",
-    "ami-route::rebroadcast::res_1_a_full_queue_keeps_its_relays_against_a_low_hop_flood",
-    "ami-route::rebroadcast::res_1_interfaces_open_only_up_to_the_limit",
-    "ami-link::channel::res_1_early_messages_never_exceed_the_window",
-    "ami-link::channel::res_1_the_send_window_spans_sequence_numbers_not_a_count",
-    "ami-link::table::res_1_the_table_never_exceeds_its_capacity",
-    "ami-transfer::reassembly::res_1_reassembly_never_holds_more_than_its_limits",
-    "ami-iface::framing::res_1_the_decoder_never_holds_more_than_one_packet",
-    "ami-iface::tcp::res_1_a_full_inbound_queue_drops_rather_than_grows",
-    "ami-iface::tcp::res_1_an_acceptor_holds_at_most_its_connections",
-    "ami-iface::tcp::res_1_an_acceptor_holds_at_most_its_share_from_one_address",
-    "ami-iface::slots::res_1_slots_stay_within_both_limits_and_come_back",
-    "ami-core::inbound::res_1_streams_share_a_byte_budget",
-    "ami-core::inbound::res_1_nothing_is_evicted_unless_that_makes_room",
-    "ami-core::inbound::res_1_an_exact_fit_evicts_nothing",
-    "ami-node::single::res_1_a_full_class_queue_refuses_more",
-    "ami-node::hardening::res_1_an_interface_past_its_budget_is_ignored_until_the_next_second",
-    "ami-delivery::seen::res_1_the_oldest_hash_is_forgotten_past_the_limit",
-    "ami-node::links::res_1_link_requests_count_against_the_interface_budget",
-    "ami-node::link_lifecycle::res_1_a_request_with_no_room_to_queue_is_abandoned",
-    "ami-node::link_lifecycle::res_1_a_send_refused_for_a_full_queue_never_arrives_later",
-    "ami-node::hardening::res_1_a_slow_interface_fills_at_most_three_quarters_of_a_class_queue",
-    "ami-node::forwarding_limits::res_1_forwarding_counts_against_the_arrival_interfaces_budget",
-    "ami-node::forwarding_limits::res_1_the_forwarded_cache_stays_within_its_limit",
-    "ami-node::forwarding_limits::res_1_forwarded_packets_fill_at_most_their_share_of_the_bulk_queue",
-    "ami-node::link_relay_limits::res_1_one_interface_holds_at_most_its_share_of_relayed_links",
-    "ami-node::path_requests::res_1_pending_path_requests_stay_within_their_limit",
-    "ami-node::path_requests::res_1_announces_kept_for_answers_go_with_their_interface",
-    "ami-route::path_answers::res_1_kept_copies_stay_within_the_path_table_limit",
-    "ami-node::pass_path_requests::res_1_requests_waiting_for_answers_grow_no_faster_than_the_budget",
-    "ami-node::delivery_proofs::res_1_receipts_waiting_stay_within_their_limit_and_the_oldest_goes",
-    "ami-node::proofs_across_relays::res_1_a_relays_reverse_table_holds_at_most_its_share_from_one_neighbour",
-    "ami-route::reverse::res_1_a_flood_on_one_interface_evicts_only_its_own_oldest",
-    "ami-route::reverse::res_1_a_full_table_takes_from_the_largest_share",
-    "ami-route::reverse::res_1_removed_entries_leave_both_limits_whole",
-    "ami-route::reverse::res_1_the_table_stays_within_its_limit_and_the_fastest_full_share_pays",
-    "ami-iface::driver::res_1_has_room_until_the_outbound_queue_is_full",
-    "ami-mode::member_keys::res_1_a_member_holds_keys_for_at_most_held_max_senders_and_groups",
-    "ami-mode::sender_keys::res_1_a_sender_keeps_keys_for_at_most_its_groups_and_their_members",
-    "ami-mode::capabilities::res_1_the_peer_table_forgets_the_least_recently_heard_first",
-    "ami-mode::capabilities::res_1_the_default_bound_is_one_per_known_destination",
-    "ami-mode::exchange::nothing_not_for_this_node_spends_a_signature_check",
-    "ami-mode::group_packets::the_replay_window_takes_new_counters_within_64_and_refuses_the_rest",
-    "ami-mode::group_proofs::res_1_a_wait_holds_at_most_63_members",
-    "ami-node::group_member::res_1_proofs_waiting_for_their_slots_are_bounded",
+    "kouneli-sim::link::queue_is_bounded_and_reports_drops",
+    "kouneli-sim::link::lost_frames_still_hold_queue_space_while_on_the_air",
+    "kouneli-sim::duty_cycle::history_is_bounded",
+    "kouneli-sim::radio::res_1_shared_radio_and_channel_queues_stay_within_capacity",
+    "kouneli-route::paths::res_1_the_path_table_stays_within_its_limit_and_evicts_the_oldest",
+    "kouneli-route::paths::res_1_known_identities_and_seen_announces_stay_within_their_limits",
+    "kouneli-route::paths::res_1_random_announce_streams_never_exceed_any_limit",
+    "kouneli-route::limits::res_1_among_paths_expiring_together_the_one_with_most_hops_goes_first",
+    "kouneli-route::limits::res_1_the_least_recently_announced_identity_is_forgotten_first",
+    "kouneli-route::limits::res_1_a_full_duplicate_cache_still_blocks_replaying_the_current_announce",
+    "kouneli-route::limits::res_1_refreshing_a_path_moves_it_in_the_eviction_order",
+    "kouneli-route::admission::res_1_rate_limit_state_stays_within_its_limit",
+    "kouneli-route::budgets::res_1_interfaces_past_the_limit_are_refused",
+    "kouneli-route::rebroadcast::res_1_a_full_queue_keeps_its_relays_against_a_low_hop_flood",
+    "kouneli-route::rebroadcast::res_1_interfaces_open_only_up_to_the_limit",
+    "kouneli-link::channel::res_1_early_messages_never_exceed_the_window",
+    "kouneli-link::channel::res_1_the_send_window_spans_sequence_numbers_not_a_count",
+    "kouneli-link::table::res_1_the_table_never_exceeds_its_capacity",
+    "kouneli-transfer::reassembly::res_1_reassembly_never_holds_more_than_its_limits",
+    "kouneli-iface::framing::res_1_the_decoder_never_holds_more_than_one_packet",
+    "kouneli-iface::tcp::res_1_a_full_inbound_queue_drops_rather_than_grows",
+    "kouneli-iface::tcp::res_1_an_acceptor_holds_at_most_its_connections",
+    "kouneli-iface::tcp::res_1_an_acceptor_holds_at_most_its_share_from_one_address",
+    "kouneli-iface::slots::res_1_slots_stay_within_both_limits_and_come_back",
+    "kouneli-core::inbound::res_1_streams_share_a_byte_budget",
+    "kouneli-core::inbound::res_1_nothing_is_evicted_unless_that_makes_room",
+    "kouneli-core::inbound::res_1_an_exact_fit_evicts_nothing",
+    "kouneli-node::single::res_1_a_full_class_queue_refuses_more",
+    "kouneli-node::hardening::res_1_an_interface_past_its_budget_is_ignored_until_the_next_second",
+    "kouneli-delivery::seen::res_1_the_oldest_hash_is_forgotten_past_the_limit",
+    "kouneli-node::links::res_1_link_requests_count_against_the_interface_budget",
+    "kouneli-node::link_lifecycle::res_1_a_request_with_no_room_to_queue_is_abandoned",
+    "kouneli-node::link_lifecycle::res_1_a_send_refused_for_a_full_queue_never_arrives_later",
+    "kouneli-node::hardening::res_1_a_slow_interface_fills_at_most_three_quarters_of_a_class_queue",
+    "kouneli-node::forwarding_limits::res_1_forwarding_counts_against_the_arrival_interfaces_budget",
+    "kouneli-node::forwarding_limits::res_1_the_forwarded_cache_stays_within_its_limit",
+    "kouneli-node::forwarding_limits::res_1_forwarded_packets_fill_at_most_their_share_of_the_bulk_queue",
+    "kouneli-node::link_relay_limits::res_1_one_interface_holds_at_most_its_share_of_relayed_links",
+    "kouneli-node::path_requests::res_1_pending_path_requests_stay_within_their_limit",
+    "kouneli-node::path_requests::res_1_announces_kept_for_answers_go_with_their_interface",
+    "kouneli-route::path_answers::res_1_kept_copies_stay_within_the_path_table_limit",
+    "kouneli-node::pass_path_requests::res_1_requests_waiting_for_answers_grow_no_faster_than_the_budget",
+    "kouneli-node::delivery_proofs::res_1_receipts_waiting_stay_within_their_limit_and_the_oldest_goes",
+    "kouneli-node::proofs_across_relays::res_1_a_relays_reverse_table_holds_at_most_its_share_from_one_neighbour",
+    "kouneli-route::reverse::res_1_a_flood_on_one_interface_evicts_only_its_own_oldest",
+    "kouneli-route::reverse::res_1_a_full_table_takes_from_the_largest_share",
+    "kouneli-route::reverse::res_1_removed_entries_leave_both_limits_whole",
+    "kouneli-route::reverse::res_1_the_table_stays_within_its_limit_and_the_fastest_full_share_pays",
+    "kouneli-iface::driver::res_1_has_room_until_the_outbound_queue_is_full",
+    "kouneli-mode::member_keys::res_1_a_member_holds_keys_for_at_most_held_max_senders_and_groups",
+    "kouneli-mode::sender_keys::res_1_a_sender_keeps_keys_for_at_most_its_groups_and_their_members",
+    "kouneli-mode::capabilities::res_1_the_peer_table_forgets_the_least_recently_heard_first",
+    "kouneli-mode::capabilities::res_1_the_default_bound_is_one_per_known_destination",
+    "kouneli-mode::exchange::nothing_not_for_this_node_spends_a_signature_check",
+    "kouneli-mode::group_packets::the_replay_window_takes_new_counters_within_64_and_refuses_the_rest",
+    "kouneli-mode::group_proofs::res_1_a_wait_holds_at_most_63_members",
+    "kouneli-node::group_member::res_1_proofs_waiting_for_their_slots_are_bounded",
 ]
 
 [[invariant]]
 id = "ROUTE-1"
 text = "An announce that has not passed destination-binding and signature verification never creates or changes state kept per destination or identity: path tables, announce caches, known public keys or rate limits. A valid announce is accepted."
 tests = [
-    "ami-wire::announce::route_1_a_valid_announce_is_accepted",
-    "ami-wire::announce::route_1_a_valid_announce_with_a_ratchet_is_accepted",
-    "ami-wire::announce::route_1_an_announce_for_another_destination_is_rejected",
-    "ami-wire::announce::route_1_changing_any_signed_field_is_rejected",
-    "ami-wire::announce::route_1_hops_and_transport_id_are_not_signed",
-    "ami-wire::announce::route_1_a_correctly_bound_weak_key_is_rejected",
-    "ami-route::paths::route_1_a_verified_announce_creates_a_path_and_a_known_identity",
-    "ami-route::paths::route_1_announces_that_fail_verification_never_change_the_router",
+    "kouneli-wire::announce::route_1_a_valid_announce_is_accepted",
+    "kouneli-wire::announce::route_1_a_valid_announce_with_a_ratchet_is_accepted",
+    "kouneli-wire::announce::route_1_an_announce_for_another_destination_is_rejected",
+    "kouneli-wire::announce::route_1_changing_any_signed_field_is_rejected",
+    "kouneli-wire::announce::route_1_hops_and_transport_id_are_not_signed",
+    "kouneli-wire::announce::route_1_a_correctly_bound_weak_key_is_rejected",
+    "kouneli-route::paths::route_1_a_verified_announce_creates_a_path_and_a_known_identity",
+    "kouneli-route::paths::route_1_announces_that_fail_verification_never_change_the_router",
 ]
 
 [[invariant]]
 id = "ROUTE-2"
 text = "A node's announces for a destination carry strictly increasing emission times, across restarts too, and an announce whose emission time is not later than that of its destination's current path never replaces the path."
 tests = [
-    "ami-wire::announce::route_2_the_emission_time_is_the_last_five_bytes_of_the_random_part",
-    "ami-node::announce_times::route_2_each_announce_is_later_than_the_last_even_after_a_restart",
-    "ami-node::announce_times::route_2_a_clock_behind_the_stored_time_still_counts_on",
-    "ami-route::paths::route_2_an_announce_no_later_than_the_current_path_never_replaces_it",
-    "ami-runner::emission::route_2_a_running_node_stores_each_new_time_and_a_restart_reads_it",
-    "ami-runner::emission::route_2_a_clock_behind_the_file_counts_on_from_it",
+    "kouneli-wire::announce::route_2_the_emission_time_is_the_last_five_bytes_of_the_random_part",
+    "kouneli-node::announce_times::route_2_each_announce_is_later_than_the_last_even_after_a_restart",
+    "kouneli-node::announce_times::route_2_a_clock_behind_the_stored_time_still_counts_on",
+    "kouneli-route::paths::route_2_an_announce_no_later_than_the_current_path_never_replaces_it",
+    "kouneli-runner::emission::route_2_a_running_node_stores_each_new_time_and_a_restart_reads_it",
+    "kouneli-runner::emission::route_2_a_clock_behind_the_file_counts_on_from_it",
 ]
 
 [[invariant]]
 id = "PRIO-1"
 text = "Under load, higher priority classes are never starved by lower ones."
 tests = [
-    "ami-core::inbound::prio_1_a_full_stream_drops_the_oldest_of_the_lowest_class",
-    "ami-core::inbound::prio_1_a_lower_class_never_displaces_a_higher_one",
-    "ami-node::single::prio_1_higher_classes_leave_first",
+    "kouneli-core::inbound::prio_1_a_full_stream_drops_the_oldest_of_the_lowest_class",
+    "kouneli-core::inbound::prio_1_a_lower_class_never_displaces_a_higher_one",
+    "kouneli-node::single::prio_1_higher_classes_leave_first",
 ]
 
 [[invariant]]
 id = "PRIO-2"
 text = "While every class other than control has frames waiting for an interface, each of them gets at least its weighted share of the bytes those classes send there, over any window of a bounded number of frames; control is always sent before them."
 tests = [
-    "ami-node::class_shares::prio_2_every_busy_class_gets_its_share_of_an_interface",
-    "ami-node::class_shares::prio_2_a_class_with_nothing_waiting_leaves_its_share_to_the_others",
-    "ami-node::class_shares::prio_2_control_is_always_sent_first",
-    "ami-sim::class_shares::prio_2_every_class_moves_under_sustained_load",
-    "ami-sim::class_shares::prio_2_the_shares_hold_over_links",
-    "ami-sim::class_shares::prio_2_control_goes_first_under_sustained_load",
+    "kouneli-node::class_shares::prio_2_every_busy_class_gets_its_share_of_an_interface",
+    "kouneli-node::class_shares::prio_2_a_class_with_nothing_waiting_leaves_its_share_to_the_others",
+    "kouneli-node::class_shares::prio_2_control_is_always_sent_first",
+    "kouneli-sim::class_shares::prio_2_every_class_moves_under_sustained_load",
+    "kouneli-sim::class_shares::prio_2_the_shares_hold_over_links",
+    "kouneli-sim::class_shares::prio_2_control_goes_first_under_sustained_load",
 ]
 
 [[invariant]]
 id = "API-1"
 text = "Payloads above max_payload are rejected, never silently split or truncated."
 tests = [
-    "ami-link::single::api_1_a_plaintext_over_the_limit_is_refused_not_split",
-    "ami-link::link::api_1_a_link_plaintext_over_the_limit_is_refused_not_split",
-    "ami-transfer::sending::api_1_a_transfer_over_the_limit_is_refused_not_truncated",
-    "ami-core::network::api_1_a_payload_over_max_payload_never_reaches_the_backend",
-    "ami-node::single::api_1_the_largest_payload_fits_and_one_more_byte_is_refused",
-    "ami-node::links::api_1_a_link_takes_no_more_than_a_single_packet",
+    "kouneli-link::single::api_1_a_plaintext_over_the_limit_is_refused_not_split",
+    "kouneli-link::link::api_1_a_link_plaintext_over_the_limit_is_refused_not_split",
+    "kouneli-transfer::sending::api_1_a_transfer_over_the_limit_is_refused_not_truncated",
+    "kouneli-core::network::api_1_a_payload_over_max_payload_never_reaches_the_backend",
+    "kouneli-node::single::api_1_the_largest_payload_fits_and_one_more_byte_is_refused",
+    "kouneli-node::links::api_1_a_link_takes_no_more_than_a_single_packet",
 ]
 
 [[invariant]]
 id = "API-2"
 text = "The real backends and the simulator pass the same API conformance vectors."
 tests = [
-    "ami-runner::api_vectors::api_2_the_simulator_passes_every_vector",
-    "ami-runner::api_vectors::api_2_real_nodes_over_tcp_pass_every_vector",
+    "kouneli-runner::api_vectors::api_2_the_simulator_passes_every_vector",
+    "kouneli-runner::api_vectors::api_2_real_nodes_over_tcp_pass_every_vector",
 ]
 
 [[invariant]]
 id = "GROUP-1"
 text = "A group send tries every member but the node's own destinations: by one group packet to the members it expects on an interface, a copy to each other member, and a copy to each expected member that doesn't prove the packet by the deadline; and one member's failure never stops the others."
 tests = [
-    "ami-core::groups::group_1_one_members_failure_never_stops_the_others",
-    "ami-core::groups::group_1_the_nodes_own_destinations_are_left_out_of_the_send",
-    "ami-core::groups::a_backend_that_takes_group_sends_gets_the_members_in_turn_and_its_results_count",
-    "ami-node::group_sender::one_packet_reaches_both_members_whose_proofs_settle_their_receipts",
-    "ami-node::group_sender::without_two_expected_members_or_groups_the_send_is_left_to_copies",
-    "ami-node::group_sender::the_sender_is_silent_until_the_deadline_then_copies_go_to_whoever_missed",
-    "ami-node::group_sender_edges::a_node_with_two_destinations_is_expected_under_its_lowest_and_copied_at_the_other",
-    "ami-sim::group_committees::group_1_one_transmission_reaches_committees_of_4_8_and_21_and_each_proves_it",
+    "kouneli-core::groups::group_1_one_members_failure_never_stops_the_others",
+    "kouneli-core::groups::group_1_the_nodes_own_destinations_are_left_out_of_the_send",
+    "kouneli-core::groups::a_backend_that_takes_group_sends_gets_the_members_in_turn_and_its_results_count",
+    "kouneli-node::group_sender::one_packet_reaches_both_members_whose_proofs_settle_their_receipts",
+    "kouneli-node::group_sender::without_two_expected_members_or_groups_the_send_is_left_to_copies",
+    "kouneli-node::group_sender::the_sender_is_silent_until_the_deadline_then_copies_go_to_whoever_missed",
+    "kouneli-node::group_sender_edges::a_node_with_two_destinations_is_expected_under_its_lowest_and_copied_at_the_other",
+    "kouneli-sim::group_committees::group_1_one_transmission_reaches_committees_of_4_8_and_21_and_each_proves_it",
 ]
 
 [[invariant]]
 id = "GROUP-2"
 text = "A member accepts a group key only for a group its own application defined, only from the identity behind one of that group's member destinations, never one older than a key it holds, and never from a key message meant for another member; it answers a key it already holds only under a higher sequence than any it answered."
 tests = [
-    "ami-mode::member_keys::group_2_a_member_takes_a_key_from_a_member_of_a_group_it_defined",
-    "ami-mode::member_keys::group_2_a_key_for_another_member_a_group_not_defined_or_a_non_member_is_refused",
-    "ami-mode::member_keys::group_2_a_newer_key_replaces_the_current_one_which_is_kept_and_an_older_one_is_refused",
-    "ami-mode::member_keys::group_2_the_current_key_resent_under_any_counter_changes_nothing",
-    "ami-mode::member_keys::group_2_a_key_message_far_older_than_the_senders_newest_announce_is_refused",
-    "ami-mode::exchange::nothing_is_keyed_or_answered_for_a_group_the_node_isnt_in_or_didnt_define",
-    "ami-node::group_keys::two_members_that_offer_groups_give_and_accept_each_others_keys",
+    "kouneli-mode::member_keys::group_2_a_member_takes_a_key_from_a_member_of_a_group_it_defined",
+    "kouneli-mode::member_keys::group_2_a_key_for_another_member_a_group_not_defined_or_a_non_member_is_refused",
+    "kouneli-mode::member_keys::group_2_a_newer_key_replaces_the_current_one_which_is_kept_and_an_older_one_is_refused",
+    "kouneli-mode::member_keys::group_2_the_current_key_resent_under_any_counter_changes_nothing",
+    "kouneli-mode::member_keys::group_2_a_key_message_far_older_than_the_senders_newest_announce_is_refused",
+    "kouneli-mode::exchange::nothing_is_keyed_or_answered_for_a_group_the_node_isnt_in_or_didnt_define",
+    "kouneli-node::group_keys::two_members_that_offer_groups_give_and_accept_each_others_keys",
 ]
 
 [[invariant]]
 id = "GROUP-3"
 text = "An expected member that doesn't prove a group packet by its deadline is marked missed and gets a copy, whose proof settles its receipt; a packet its driver never reports as sent within the queue wait gives every expected member a copy."
 tests = [
-    "ami-node::group_sender::the_sender_is_silent_until_the_deadline_then_copies_go_to_whoever_missed",
-    "ami-node::group_sender_edges::a_packet_handed_over_but_never_reported_ends_with_copies_and_no_miss",
-    "ami-node::group_sender_edges::a_packet_that_never_leaves_ends_after_the_queue_wait_with_copies_and_no_miss",
-    "ami-node::group_sender_edges::a_copy_that_cant_be_sent_leaves_its_receipt_unconfirmed",
-    "ami-mode::group_proofs::a_proof_after_the_deadline_counts_for_nothing",
-    "ami-mode::group_proofs::a_proof_counts_once_and_only_from_the_member_with_its_rank",
-    "ami-sim::group_committees::a_member_out_of_range_of_the_packet_gets_a_copy_at_the_deadline_and_the_key_again",
-    "ami-sim::group_committees::a_member_whose_proof_is_lost_gets_a_copy_and_the_message_twice",
+    "kouneli-node::group_sender::the_sender_is_silent_until_the_deadline_then_copies_go_to_whoever_missed",
+    "kouneli-node::group_sender_edges::a_packet_handed_over_but_never_reported_ends_with_copies_and_no_miss",
+    "kouneli-node::group_sender_edges::a_packet_that_never_leaves_ends_after_the_queue_wait_with_copies_and_no_miss",
+    "kouneli-node::group_sender_edges::a_copy_that_cant_be_sent_leaves_its_receipt_unconfirmed",
+    "kouneli-mode::group_proofs::a_proof_after_the_deadline_counts_for_nothing",
+    "kouneli-mode::group_proofs::a_proof_counts_once_and_only_from_the_member_with_its_rank",
+    "kouneli-sim::group_committees::a_member_out_of_range_of_the_packet_gets_a_copy_at_the_deadline_and_the_key_again",
+    "kouneli-sim::group_committees::a_member_whose_proof_is_lost_gets_a_copy_and_the_message_twice",
 ]
 
 [[invariant]]
 id = "GROUP-4"
 text = "A group packet is never forwarded, never sent on an interface that refuses encryption, taken only when heard directly, and delivered at most once under one key and counter."
 tests = [
-    "ami-node::forwarding::other_kinds_of_packet_are_not_forwarded",
-    "ami-node::group_sender_edges::crypto_1_no_group_packet_goes_on_an_interface_that_refuses_encryption",
-    "ami-node::group_member::only_direct_group_packets_on_a_timed_encrypting_interface_are_taken",
-    "ami-node::group_member::an_expected_member_delivers_once_and_proves_in_its_slot_alone",
-    "ami-node::group_member::each_mac_check_spends_the_inbound_budget_and_a_duplicate_none",
-    "ami-mode::group_packets::a_member_opens_a_packet_under_a_key_it_holds_once",
-    "ami-mode::group_packets::a_member_opens_under_the_previous_key_and_keeps_its_window",
-    "ami-mode::group_packets::the_replay_window_takes_new_counters_within_64_and_refuses_the_rest",
+    "kouneli-node::forwarding::other_kinds_of_packet_are_not_forwarded",
+    "kouneli-node::group_sender_edges::crypto_1_no_group_packet_goes_on_an_interface_that_refuses_encryption",
+    "kouneli-node::group_member::only_direct_group_packets_on_a_timed_encrypting_interface_are_taken",
+    "kouneli-node::group_member::an_expected_member_delivers_once_and_proves_in_its_slot_alone",
+    "kouneli-node::group_member::each_mac_check_spends_the_inbound_budget_and_a_duplicate_none",
+    "kouneli-mode::group_packets::a_member_opens_a_packet_under_a_key_it_holds_once",
+    "kouneli-mode::group_packets::a_member_opens_under_the_previous_key_and_keeps_its_window",
+    "kouneli-mode::group_packets::the_replay_window_takes_new_counters_within_64_and_refuses_the_rest",
 ]
 
 [[invariant]]
 id = "GROUP-5"
 text = "A sender hands out nothing on an interface from handing a group packet to its driver until that packet's deadline, and a member's group proofs on an interface, across every sender, draw on a bucket that holds a quarter of its hourly airtime allowance, or 9 s where there is none, and refills at that much an hour."
 tests = [
-    "ami-node::group_sender::the_sender_is_silent_until_the_deadline_then_copies_go_to_whoever_missed",
-    "ami-node::group_sender_edges::silence_starts_at_the_handover_and_the_deadline_at_the_air_report",
-    "ami-sim::group_committees::a_member_out_of_range_of_the_packet_gets_a_copy_at_the_deadline_and_the_key_again",
-    "ami-mode::air::group_proofs_may_spend_a_quarter_of_the_hourly_allowance",
-    "ami-mode::group_proofs::group_proofs_spend_at_most_their_budget_an_hour",
-    "ami-node::group_member::a_slot_implausible_and_a_spent_budget_send_no_proof",
-    "ami-sim::group_committees::a_members_proof_budget_is_shared_by_every_sender_and_past_it_it_gets_copies",
+    "kouneli-node::group_sender::the_sender_is_silent_until_the_deadline_then_copies_go_to_whoever_missed",
+    "kouneli-node::group_sender_edges::silence_starts_at_the_handover_and_the_deadline_at_the_air_report",
+    "kouneli-sim::group_committees::a_member_out_of_range_of_the_packet_gets_a_copy_at_the_deadline_and_the_key_again",
+    "kouneli-mode::air::group_proofs_may_spend_a_quarter_of_the_hourly_allowance",
+    "kouneli-mode::group_proofs::group_proofs_spend_at_most_their_budget_an_hour",
+    "kouneli-node::group_member::a_slot_implausible_and_a_spent_budget_send_no_proof",
+    "kouneli-sim::group_committees::a_members_proof_budget_is_shared_by_every_sender_and_past_it_it_gets_copies",
 ]
 
 [[invariant]]
 id = "STORE-1"
 text = "A held message's receipt becomes Delivered only on the recipient's proof of one of its attempts or its link's acknowledgement, and Unconfirmed once its hold ends, its attempts run out or the node closes. No attempt is made after either, and a single packet still queued for it is dropped."
 tests = [
-    "ami-delivery::holds::store_1_a_late_proof_of_an_earlier_attempt_delivers",
-    "ami-delivery::holds::store_1_a_proof_by_another_identity_or_of_another_hash_settles_nothing",
-    "ami-delivery::holds::store_1_a_hold_ends_unconfirmed_and_withdraws_its_attempts",
-    "ami-node::held_sends::store_1_a_hold_ends_unconfirmed_and_its_queued_attempt_never_leaves",
-    "ami-node::held_sends::store_1_a_forged_proof_of_a_held_attempt_settles_nothing",
-    "ami-sim::holding::store_1_a_recipient_that_never_comes_back_is_never_sent_to_after",
-    "ami-sim::holding::store_1_closing_the_node_ends_what_it_holds",
+    "kouneli-delivery::holds::store_1_a_late_proof_of_an_earlier_attempt_delivers",
+    "kouneli-delivery::holds::store_1_a_proof_by_another_identity_or_of_another_hash_settles_nothing",
+    "kouneli-delivery::holds::store_1_a_hold_ends_unconfirmed_and_withdraws_its_attempts",
+    "kouneli-node::held_sends::store_1_a_hold_ends_unconfirmed_and_its_queued_attempt_never_leaves",
+    "kouneli-node::held_sends::store_1_a_forged_proof_of_a_held_attempt_settles_nothing",
+    "kouneli-sim::holding::store_1_a_recipient_that_never_comes_back_is_never_sent_to_after",
+    "kouneli-sim::holding::store_1_closing_the_node_ends_what_it_holds",
 ]
 
 [[invariant]]
 id = "STORE-2"
 text = "A node never holds more messages than its bounds: 32 for each destination and 512 in all."
 tests = [
-    "ami-delivery::holds::store_2_a_destination_holds_32_and_the_node_512",
-    "ami-node::held_sends::store_2_a_destination_holds_32_and_its_own_waits_unsent",
+    "kouneli-delivery::holds::store_2_a_destination_holds_32_and_the_node_512",
+    "kouneli-node::held_sends::store_2_a_destination_holds_32_and_its_own_waits_unsent",
 ]
 
 [[invariant]]
 id = "COMPAT-1"
-text = "In compatibility mode, Ami interoperates with the pinned reference Reticulum version for announces, links and single-packet delivery."
+text = "In compatibility mode, Kouneli interoperates with the pinned reference Reticulum version for announces, links and single-packet delivery."
 # The interop tests run by hand or nightly (`just interop`), over TCP and
 # UDP unicast on 127.0.0.1, and with the reference as a transport node
-# between two `amid`s. Not covered: UDP broadcast, `amid` relaying for the
+# between two `kounelid`s. Not covered: UDP broadcast, `kounelid` relaying for the
 # reference, and answering its keepalives (decision register D49, D51).
 tests = [
-    "amid::interop::compat_1_the_reference_takes_amis_announce",
-    "amid::interop::compat_1_ami_takes_the_references_announce_and_its_single_packet_opens_there",
-    "amid::interop::compat_1_a_single_packet_from_the_reference_reaches_an_ami_stream",
-    "amid::interop::compat_1_the_reference_answers_amis_path_request",
-    "amid::interop::compat_1_a_link_from_ami_opens_at_the_reference",
-    "amid::interop::compat_1_a_link_from_the_reference_opens_with_ami",
-    "amid::interop::compat_1_a_message_on_amis_link_reaches_the_reference",
-    "amid::interop::compat_1_a_message_on_the_references_link_reaches_an_ami_stream",
-    "amid::interop::compat_1_a_link_the_reference_closes_is_closed_at_ami_and_sends_go_on",
-    "amid::interop::compat_1_ami_counts_the_references_implicit_proof_of_its_packet",
-    "amid::interop::compat_1_the_reference_takes_amis_implicit_proof",
-    "amid::interop_frames::compat_1_the_frames_have_the_sizes_adr_0004_records",
-    "amid::interop_frames::compat_1_each_side_takes_the_others_link_acknowledgements",
-    "amid::interop_udp::compat_1_over_udp_a_single_packet_from_ami_opens_at_the_reference",
-    "amid::interop_udp::compat_1_over_udp_the_reference_finds_ami_and_reaches_its_stream",
-    "amid::interop_udp::compat_1_over_udp_links_open_and_carry_messages_both_ways",
-    "amid::interop_udp::compat_1_over_udp_delivery_proofs_cross_both_ways",
-    "amid::interop_udp::compat_1_over_udp_the_reference_answers_amis_path_request",
-    "amid::interop_transport::compat_1_a_reference_transport_node_relays_between_two_amids",
-    "amid::interop_transport::compat_1_a_reference_transport_node_answers_amis_path_request_for_another",
-    "amid::interop_transport::compat_1_the_reference_takes_each_fresh_announce_from_a_restarted_amid",
+    "kounelid::interop::compat_1_the_reference_takes_amis_announce",
+    "kounelid::interop::compat_1_kouneli_takes_the_references_announce_and_its_single_packet_opens_there",
+    "kounelid::interop::compat_1_a_single_packet_from_the_reference_reaches_an_kouneli_stream",
+    "kounelid::interop::compat_1_the_reference_answers_amis_path_request",
+    "kounelid::interop::compat_1_a_link_from_kouneli_opens_at_the_reference",
+    "kounelid::interop::compat_1_a_link_from_the_reference_opens_with_ami",
+    "kounelid::interop::compat_1_a_message_on_amis_link_reaches_the_reference",
+    "kounelid::interop::compat_1_a_message_on_the_references_link_reaches_an_kouneli_stream",
+    "kounelid::interop::compat_1_a_link_the_reference_closes_is_closed_at_kouneli_and_sends_go_on",
+    "kounelid::interop::compat_1_kouneli_counts_the_references_implicit_proof_of_its_packet",
+    "kounelid::interop::compat_1_the_reference_takes_amis_implicit_proof",
+    "kounelid::interop_frames::compat_1_the_frames_have_the_sizes_adr_0004_records",
+    "kounelid::interop_frames::compat_1_each_side_takes_the_others_link_acknowledgements",
+    "kounelid::interop_udp::compat_1_over_udp_a_single_packet_from_kouneli_opens_at_the_reference",
+    "kounelid::interop_udp::compat_1_over_udp_the_reference_finds_kouneli_and_reaches_its_stream",
+    "kounelid::interop_udp::compat_1_over_udp_links_open_and_carry_messages_both_ways",
+    "kounelid::interop_udp::compat_1_over_udp_delivery_proofs_cross_both_ways",
+    "kounelid::interop_udp::compat_1_over_udp_the_reference_answers_amis_path_request",
+    "kounelid::interop_transport::compat_1_a_reference_transport_node_relays_between_two_amids",
+    "kounelid::interop_transport::compat_1_a_reference_transport_node_answers_amis_path_request_for_another",
+    "kounelid::interop_transport::compat_1_the_reference_takes_each_fresh_announce_from_a_restarted_kounelid",
 ]

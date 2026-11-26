@@ -1,4 +1,4 @@
-//! `cargo xtask bindgen`: Kotlin or Swift for `ami-ffi`, generated from its
+//! `cargo xtask bindgen`: Kotlin or Swift for `kouneli-ffi`, generated from its
 //! built library by UniFFI's generator (ADR 0006). The generator's crates are
 //! approved for xtask only, and only the `bindgen` feature builds them, so
 //! the checks don't need them and no shipped crate can reach them.

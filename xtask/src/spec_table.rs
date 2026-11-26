@@ -1,4 +1,4 @@
-//! Reads the crate table in spec §3: crate names, allowed Ami dependencies
+//! Reads the crate table in spec §3: crate names, allowed Kouneli dependencies
 //! and line budgets. The spec is authoritative, so the checks read it rather
 //! than keeping a copy.
 
@@ -6,7 +6,7 @@ use crate::ctx::{self, Ctx};
 
 pub struct CrateRule {
     pub name: String,
-    /// Ami crates this crate may depend on.
+    /// Kouneli crates this crate may depend on.
     pub allowed: Vec<String>,
     /// Maximum lines of Rust in the crate.
     pub budget: usize,
@@ -19,7 +19,7 @@ struct Row {
 }
 
 pub fn load(ctx: &Ctx) -> Result<Vec<CrateRule>, String> {
-    parse(&ctx::read(&ctx.path("spec/ami-spec.md"))?)
+    parse(&ctx::read(&ctx.path("spec/kouneli-spec.md"))?)
 }
 
 pub fn parse(spec: &str) -> Result<Vec<CrateRule>, String> {
@@ -43,11 +43,11 @@ pub fn parse(spec: &str) -> Result<Vec<CrateRule>, String> {
     Ok(rules)
 }
 
-/// A table row whose first cell is a backticked Ami crate name.
+/// A table row whose first cell is a backticked Kouneli crate name.
 fn row(line: &str) -> Option<Result<Row, String>> {
     let cells: Vec<&str> = line.split('|').map(str::trim).collect();
     let name = cells.get(1)?.strip_prefix('`')?.strip_suffix('`')?;
-    if !(name.starts_with("ami-") || name == "amid") {
+    if !(name.starts_with("kouneli-") || name == "kounelid") {
         return None;
     }
     Some(row_from_cells(name, &cells))
@@ -85,7 +85,7 @@ fn allowed_deps(deps: &str, names: &[String], index: usize) -> Result<Vec<String
 }
 
 fn full_name(short: &str, names: &[String]) -> Result<String, String> {
-    let prefixed = format!("ami-{short}");
+    let prefixed = format!("kouneli-{short}");
     names
         .iter()
         .find(|n| **n == prefixed || *n == short)
@@ -100,11 +100,11 @@ mod tests {
     const TABLE: &str = "\
 | Crate | Responsibility | May depend on | Line budget |
 | --- | --- | --- | --- |
-| `ami-types` | Ids, limits | none | 1,500 |
-| `ami-wire` | Packets | types | 2,500 |
-| `ami-core` | API, wiring | all of the above | 1,500 |
-| `ami-sim` | Simulator | all | 3,000 |
-| `amid` | Daemon | core | 1,000 |
+| `kouneli-types` | Ids, limits | none | 1,500 |
+| `kouneli-wire` | Packets | types | 2,500 |
+| `kouneli-core` | API, wiring | all of the above | 1,500 |
+| `kouneli-sim` | Simulator | all | 3,000 |
+| `kounelid` | Daemon | core | 1,000 |
 ";
 
     #[test]
@@ -113,22 +113,28 @@ mod tests {
         let names: Vec<_> = rules.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(
             names,
-            ["ami-types", "ami-wire", "ami-core", "ami-sim", "amid"]
+            [
+                "kouneli-types",
+                "kouneli-wire",
+                "kouneli-core",
+                "kouneli-sim",
+                "kounelid"
+            ]
         );
         assert!(rules[0].allowed.is_empty());
-        assert_eq!(rules[1].allowed, ["ami-types"]);
-        assert_eq!(rules[2].allowed, ["ami-types", "ami-wire"]);
+        assert_eq!(rules[1].allowed, ["kouneli-types"]);
+        assert_eq!(rules[2].allowed, ["kouneli-types", "kouneli-wire"]);
         assert_eq!(
             rules[3].allowed,
-            ["ami-types", "ami-wire", "ami-core", "amid"]
+            ["kouneli-types", "kouneli-wire", "kouneli-core", "kounelid"]
         );
-        assert_eq!(rules[4].allowed, ["ami-core"]);
+        assert_eq!(rules[4].allowed, ["kouneli-core"]);
         assert_eq!(rules[1].budget, 2_500);
     }
 
     #[test]
     fn rejects_unknown_dependency_names() {
-        let bad = "| `ami-wire` | Packets | nonsense | 2,500 |";
+        let bad = "| `kouneli-wire` | Packets | nonsense | 2,500 |";
         assert!(parse(bad).is_err());
     }
 

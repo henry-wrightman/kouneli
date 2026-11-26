@@ -3,4 +3,4 @@ expect = "found 1 wildcard dependency"
 online = true
 
 [append]
-"crates/ami-types/Cargo.toml" = "\n[dependencies]\nsmallvec = \"*\"\n"
+"crates/kouneli-types/Cargo.toml" = "\n[dependencies]\nsmallvec = \"*\"\n"

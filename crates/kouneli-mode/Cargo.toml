@@ -1,0 +1,16 @@
+[package]
+name = "kouneli-mode"
+description = "Kouneli mode: the capability field in announces, ami.node's messages, and the keys group delivery's stage 2 uses"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kouneli-types.workspace = true
+kouneli-crypto.workspace = true
+kouneli-wire.workspace = true
+
+[lints]
+workspace = true

@@ -8,11 +8,11 @@ Reticulum already solves routing over very slow links, announcements under bandw
 
 ## Decision
 
-Ami exposes its own stable public API. Internally, Phase 1 uses Reticulum-rs, pinned to one version, behind a backend trait. Phase 2 replaces it with Ami's own implementation of the same wire protocol. Ami may later add its own extensions or format if Kizuna needs them.
+Kouneli exposes its own stable public API. Internally, Phase 1 uses Reticulum-rs, pinned to one version, behind a backend trait. Phase 2 replaces it with Kouneli's own implementation of the same wire protocol. Kouneli may later add its own extensions or format if Kizuna needs them.
 
 ## Consequences
 
-- Kizuna depends only on Ami's API, so backends can change without touching Kizuna.
+- Kizuna depends only on Kouneli's API, so backends can change without touching Kizuna.
 - Existing RNode radios and Reticulum networks work from the start.
-- Ami must not copy code or text from the reference implementation, and the license question needs review before Phase 2.
-- Reticulum-rs completeness must be checked in Phase 0. If it is missing links, announces or LoRa support, Ami implements those parts itself.
+- Kouneli must not copy code or text from the reference implementation, and the license question needs review before Phase 2.
+- Reticulum-rs completeness must be checked in Phase 0. If it is missing links, announces or LoRa support, Kouneli implements those parts itself.

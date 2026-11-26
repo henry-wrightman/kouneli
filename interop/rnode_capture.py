@@ -1,9 +1,9 @@
 """Captures what the pinned reference Reticulum writes to an RNode, or with
---kiss to a KISS TNC, over a pseudo-terminal, so Ami can learn each host
+--kiss to a KISS TNC, over a pseudo-terminal, so Kouneli can learn each host
 protocol from behaviour (spec §4, decision register D54, ADR 0015). No radio
 is involved.
 
-Ami's own code. It uses only the reference's public API and its documented
+Kouneli's own code. It uses only the reference's public API and its documented
 config options. It writes its own config: one RNodeInterface or
 KISSInterface on a pty this script opens, no shared instance and no
 transport, so the reference reaches nothing else.

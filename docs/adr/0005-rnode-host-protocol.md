@@ -1,10 +1,10 @@
 # ADR 0005: The RNode host protocol, from observed behaviour
 
-Status: accepted (2026-11-16) as the basis for Ami's RNode driver (Phase 1 item 11). The host side was observed; each fact about the device's side is confirmed or corrected on a real RNode before any radio interface opens.
+Status: accepted (2026-11-16) as the basis for Kouneli's RNode driver (Phase 1 item 11). The host side was observed; each fact about the device's side is confirmed or corrected on a real RNode before any radio interface opens.
 
 ## Context
 
-Ami must drive LoRa radios that run the RNode firmware, over USB serial (spec §7). The driver needs the serial protocol between host and device: how to find the device, set the radio, turn it on, and pass packets.
+Kouneli must drive LoRa radios that run the RNode firmware, over USB serial (spec §7). The driver needs the serial protocol between host and device: how to find the device, set the radio, turn it on, and pass packets.
 
 **Sources.** Spec §4 allows observed behaviour and public descriptions only. As far as we know, the protocol's command bytes are written down only in source code: the RNode firmware's (GPL-3.0) and the reference's `RNodeInterface`. Neither was read. The human chose to observe the pinned reference (`rns` 1.6.0) driving a pseudo-terminal instead of a radio, then confirm the device's side on real hardware without transmitting (decision register D54).
 
@@ -56,13 +56,13 @@ About 0.2 s after the detect reply, the host writes one frame per setting, each 
 ### Packets
 
 - **The host sends each packet as one frame with command `0x00`.** *Observed* for 167-byte announces and 483-byte plain packets, each in one frame. That the frame holds the packet unchanged after the command byte is *Inferred:* the unescaped lengths match the packets' sizes, but the packets' own bytes weren't logged to compare.
-- **The host didn't split a 483-byte packet,** larger than a LoRa frame (255 bytes). *Observed.* So the firmware must split, *Inferred*. How it splits, and the airtime that costs: *Hardware.* `ami-sim` and the radio limits (D53) must count that airtime once it's known.
+- **The host didn't split a 483-byte packet,** larger than a LoRa frame (255 bytes). *Observed.* So the firmware must split, *Inferred*. How it splits, and the airtime that costs: *Hardware.* `kouneli-sim` and the radio limits (D53) must count that airtime once it's known.
 - **The host takes a command `0x00` frame from the device as a received packet.** *Observed:* a replayed announce was taken, and the host learned a one-hop path through `RNodeInterface`. That a real device passes received packets this way: *Hardware*
 - **Anything the device sends unprompted** (signal strength, channel load, errors, or a "ready" signal between packets): *Hardware*
 
 ## Decision
 
-- Ami's RNode codec and driver follow the facts above.
+- Kouneli's RNode codec and driver follow the facts above.
 - A driver may not turn a radio on (`0x06 01`) until the facts marked *Hardware* that bear on finding, configuring and transmitting are confirmed on a real device:
   - the detect answer;
   - what the device answers after each setting;

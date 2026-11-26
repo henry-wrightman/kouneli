@@ -4,7 +4,7 @@ expect = "test result: FAILED"
 # Appended to the crate's real lib.rs, so its integration tests still compile
 # and the run reaches the failing test.
 [append]
-"crates/ami-types/src/lib.rs" = """
+"crates/kouneli-types/src/lib.rs" = """
 
 #[cfg(test)]
 mod fixture_failing_test {

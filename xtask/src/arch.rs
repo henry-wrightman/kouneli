@@ -1,4 +1,4 @@
-//! check-arch: the workspace crates and their Ami dependencies match spec §3,
+//! check-arch: the workspace crates and their Kouneli dependencies match spec §3,
 //! third-party crates stay in the crates the decisions name (`third_party`),
 //! and no manifest swaps an approved crate for other code.
 
@@ -18,7 +18,7 @@ const CHECK: &str = "arch";
 /// The harness crate: in the workspace, outside the §3 table.
 const HARNESS: &str = "xtask";
 /// Any crate may use the simulator in its tests (dev-dependencies only).
-const SIM: &str = "ami-sim";
+const SIM: &str = "kouneli-sim";
 
 pub fn check(ctx: &Ctx, report: &mut Report) -> Result<(), String> {
     let rules = spec_table::load(ctx)?;
@@ -84,7 +84,7 @@ fn check_edges(rules: &[CrateRule], meta: &Metadata, report: &mut Report) {
         let internal = pkg
             .deps
             .iter()
-            .filter(|d| members.contains(d.name.as_str()) || is_ami(&d.name));
+            .filter(|d| members.contains(d.name.as_str()) || is_kouneli(&d.name));
         for dep in internal {
             if let Some(problem) = edge_problem(&pkg.name, rule, &dep.name, dep.kind) {
                 report.add(CHECK, format!("{} -> {}", pkg.name, dep.name), problem);
@@ -93,8 +93,8 @@ fn check_edges(rules: &[CrateRule], meta: &Metadata, report: &mut Report) {
     }
 }
 
-fn is_ami(name: &str) -> bool {
-    name.starts_with("ami-") || name == "amid"
+fn is_kouneli(name: &str) -> bool {
+    name.starts_with("kouneli-") || name == "kounelid"
 }
 
 fn edge_problem(from: &str, rule: Option<&CrateRule>, to: &str, kind: DepKind) -> Option<String> {

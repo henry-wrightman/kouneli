@@ -1,2 +1,2 @@
 description = "A crate root whose only docs are empty."
-expect = "crate ami-route has no `//!` crate documentation"
+expect = "crate kouneli-route has no `//!` crate documentation"

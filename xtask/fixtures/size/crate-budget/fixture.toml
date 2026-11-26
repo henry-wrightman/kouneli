@@ -1,18 +1,18 @@
-description = "ami-types grows past its 1,500-line §3 budget in small files."
+description = "kouneli-types grows past its 1,500-line §3 budget in small files."
 expect = "over its spec §3 budget"
 
 [[generate]]
-file = "crates/ami-types/src/part0.rs"
+file = "crates/kouneli-types/src/part0.rs"
 lines = 390
 
 [[generate]]
-file = "crates/ami-types/src/part1.rs"
+file = "crates/kouneli-types/src/part1.rs"
 lines = 390
 
 [[generate]]
-file = "crates/ami-types/src/part2.rs"
+file = "crates/kouneli-types/src/part2.rs"
 lines = 390
 
 [[generate]]
-file = "crates/ami-types/src/part3.rs"
+file = "crates/kouneli-types/src/part3.rs"
 lines = 390

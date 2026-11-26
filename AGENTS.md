@@ -1,10 +1,10 @@
-# Ami agent guide
+# Kouneli agent guide
 
-Ami (網, "net") is a network layer that works the same over LoRa, Wi-Fi, the internet and other links. Kizuna, a ledger in a separate repository, depends on Ami's public API.
+Kouneli (κουνέλι, "rabbit") is a network layer that works the same over LoRa, Wi-Fi, the internet and other links. Kizuna, a ledger in a separate repository, depends on Kouneli's public API.
 
 ## Read first, in order
 
-1. `spec/ami-spec.md`: the specification. It is authoritative.
+1. `spec/kouneli-spec.md`: the specification. It is authoritative.
 2. `spec/invariants.toml`: properties that tests must enforce.
 3. `docs/adr/`: decisions already made, and why.
 4. `docs/phase-2-checklist.md`: the current phase's work.
@@ -16,7 +16,7 @@ If the spec and the code disagree, the spec wins. If the spec is wrong or unclea
 1. Do not edit protected paths: `spec/`, `AGENTS.md`, `CLAUDE.md`, `.claude/`, and once `.harness-locked` exists, also `xtask/`, `.github/`, `deny.toml`, `clippy.toml`, `rust-toolchain.toml`, `xtask/fixtures/`, `justfile`, `.cargo/`, the root `Cargo.toml`, gitleaks config (`.gitleaks.toml`, `.gitleaksignore`), and the Android build's dependency files (`android/gradle/`, `android/settings.gradle.kts`, `android/gradle.properties`, `android/gradlew`, `android/gradlew.bat`; ADR 0008). Hooks block these edits. Propose the change in your reply instead.
 2. Never weaken or delete a test, invariant, lint, limit or fixture to make a check pass.
 3. No `unsafe`, no `unwrap`/`expect`/`panic!` on input paths, no indexing that can panic, no unbounded queues or collections on network paths.
-4. No new dependency without human approval. Crypto only through `ami-crypto`, which wraps reviewed libraries.
+4. No new dependency without human approval. Crypto only through `kouneli-crypto`, which wraps reviewed libraries.
 5. Do not copy code or documentation text from the reference Reticulum implementation. Its license is not standard open source.
 6. Never commit secrets, keys or `.env` files. Never commit to `main` directly; work on a branch.
 7. Do not push, publish crates, deploy, or transmit on real radios unless the human asked for that specific action.
@@ -36,9 +36,9 @@ If the spec and the code disagree, the spec wins. If the spec is wrong or unclea
 
 | Paths | Who can merge |
 | --- | --- |
-| Docs, tests that only add coverage, `ami-sim` | Agent, after CI passes |
-| `ami-iface`, `ami-ffi`, `ami-runner`, `amid` | Human, after CI and agent review |
-| `ami-types`, `ami-crypto`, `ami-wire`, `ami-route`, `ami-link`, `ami-delivery`, `ami-mode`, `ami-core` | Human, after an adversarial review |
+| Docs, tests that only add coverage, `kouneli-sim` | Agent, after CI passes |
+| `kouneli-iface`, `kouneli-ffi`, `kouneli-runner`, `kounelid` | Human, after CI and agent review |
+| `kouneli-types`, `kouneli-crypto`, `kouneli-wire`, `kouneli-route`, `kouneli-link`, `kouneli-delivery`, `kouneli-mode`, `kouneli-core` | Human, after an adversarial review |
 | Protected paths | Human only |
 
 ## Harness lock

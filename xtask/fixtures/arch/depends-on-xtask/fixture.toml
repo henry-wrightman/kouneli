@@ -2,6 +2,6 @@ description = "A crate depends on the harness."
 expect = "nothing may depend on xtask"
 
 [[replace]]
-file = "crates/ami-core/Cargo.toml"
-from = "ami-link.workspace = true\n"
-to = "ami-link.workspace = true\nxtask = { path = \"../../xtask\" }\n"
+file = "crates/kouneli-core/Cargo.toml"
+from = "kouneli-link.workspace = true\n"
+to = "kouneli-link.workspace = true\nxtask = { path = \"../../xtask\" }\n"

@@ -1,6 +1,6 @@
-//! Ami harness checks, run with `cargo xtask <command>` (see the justfile).
+//! Kouneli harness checks, run with `cargo xtask <command>` (see the justfile).
 //!
-//! Dev-only: no shipped Ami crate may depend on this crate or on the crates
+//! Dev-only: no shipped Kouneli crate may depend on this crate or on the crates
 //! it uses (`check-release-deps` enforces that).
 
 mod arch;
@@ -42,7 +42,7 @@ commands:
   check-ci            workflows pin actions by SHA, set permissions, avoid pull_request_target
   check-all           all of the above
   check-fixtures      every fixture in xtask/fixtures is rejected by its check
-  bindgen             Kotlin or Swift for ami-ffi from its built library (ADR 0006)
+  bindgen             Kotlin or Swift for kouneli-ffi from its built library (ADR 0006)
   vectors-json        the API vectors as JSON, for the Kotlin runner (ADR 0008): --out FILE";
 
 /// The in-process checks, in the order `check-all` runs them.

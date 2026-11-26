@@ -5,7 +5,7 @@ Status: accepted (2026-11-22, the human). ADR 0011's decision 3 left stage 2 for
 ## Context
 
 **What ADR 0011 left.** Stage 1 sends one encrypted single packet to each member (D76). Stage 2 is option B on LoRa: one transmission, encrypted with a key the members share, to the members that hear the sender directly, with option A's copies for the rest. It waited for three things:
-- **Ami mode (item 3):** done, ADR 0013. It gives peers' capabilities from announce app data, and `ami.node` for messages between Ami nodes.
+- **Kouneli mode (item 3):** done, ADR 0013. It gives peers' capabilities from announce app data, and `ami.node` for messages between Kouneli nodes.
 - **Collisions in the simulator (item 11):** done, D82 and D85.
 - **An observation of the reference's group destinations by the interop rig:** not done. See *Not verified*.
 
@@ -18,7 +18,7 @@ Status: accepted (2026-11-22, the human). ADR 0011's decision 3 left stage 2 for
 
 **What the reference does** (from its source, 1.6.0, ADR 0011; not observed): a group destination's packets are encrypted with a key every member already holds, are never announced and never forwarded (a forwarded one is dropped), and have no proofs. A reference node that isn't a member ignores them.
 
-**What the simulator measured.** Radio-level, on one shared channel with every node in range of every other: `ami-sim/tests/group_stage2.rs`, the ignored `measurements_for_the_adr`.
+**What the simulator measured.** Radio-level, on one shared channel with every node in range of every other: `kouneli-sim/tests/group_stage2.rs`, the ignored `measurements_for_the_adr`.
 - **Frame sizes are decision 3's:** a 483-byte single packet per member in stage 1, a 467-byte group packet in stage 2, and an 84-byte proof back from each member.
 - **The radio model:** RNode's split-packet airtime, a 50 ms turnaround, and listening first with up to 64 backoff slots of 25 ms (D82, D85).
 - *Simulated, provisional* until item 16 measures real radios.
@@ -134,7 +134,7 @@ So every member is still delivered to, at worst later than in stage 1. A member 
 **Every expected member proves the packet,** whatever `prove_deliveries` says: that setting is about single packets, and stage 2 can't work without proofs.
 - **The proof** is the implicit proof a single packet gets, the member's signature over the packet's hash, plus a 1-byte rank: the member's place among the packet's expected members, in ascending order of their destinations.
 - **The sender checks each proof** against that member's identity only: at most one signature check per proof, at most one proof counted per expected member.
-- **Proofs are Ami-only meaning,** since the reference doesn't prove group packets.
+- **Proofs are Kouneli-only meaning,** since the reference doesn't prove group packets.
 
 **When the proofs go: in slots.**
 - **Each expected member replies in the slot of its rank** after the packet ends, listening first. Ranks run over expected members only, so no slot stands empty.
@@ -166,12 +166,12 @@ So every member is still delivered to, at worst later than in stage 1. A member 
 
 A member whose proof was lost receives both the group packet and its fallback copy, which have different hashes. The alternatives:
 - **Allow it, and say so (recommended).** §12's rule text gains: a group send's message may reach a member more than once, as a held send's may. Kizuna's signed messages make that harmless.
-- **Deduplicate at the receiver,** with a message id in an Ami-mode header inside the stage-1 copy. That changes what a copy to a capable member carries, for little gain.
+- **Deduplicate at the receiver,** with a message id in an Kouneli-mode header inside the stage-1 copy. That changes what a copy to a capable member carries, for little gain.
 
-### 8. Ami mode
+### 8. Kouneli mode
 
 - **The capability:** bit 0 of version 1, *groups*. The node takes key messages and accepts keys, opens group packets, and proves them as decision 5 says.
-- **It ships Ami mode,** as ADR 0013's decision 5 says the first capability does:
+- **It ships Kouneli mode,** as ADR 0013's decision 5 says the first capability does:
   - the 7-byte app-data field;
   - `ami.node`, announced every 6 hours;
   - the message header;
@@ -191,7 +191,7 @@ A member whose proof was lost receives both the group packet and its fallback co
 
 ## Recommendation
 
-Decisions 1 to 9 as written: a key per sender with acceptance and retries, trust anchored in each member's definition, a counter and an expected map inside the packet, replies in slots whose length the sender sets, the sender's silence until the deadline, fallback copies, a proof budget, and duplicates allowed. It ships Ami mode, in two parts:
+Decisions 1 to 9 as written: a key per sender with acceptance and retries, trust anchored in each member's definition, a counter and an expected map inside the packet, replies in slots whose length the sender sets, the sender's silence until the deadline, fallback copies, a proof budget, and duplicates allowed. It ships Kouneli mode, in two parts:
 
 1. **`ami.node`, the capability field, and key messages with their acceptance.** Nothing is sent as a group packet yet. Interop tests check that the reference takes the announces.
 2. **Group packets, proofs in slots and fallback copies.** The simulator's committee tests (D85) run over LoRa with nodes. They should show the sender's airtime near one transmission, every member delivered to, and every expected member proven by the deadline.
@@ -220,7 +220,7 @@ Decisions 1 to 9 as written: a key per sender with acceptance and retries, trust
   - **GROUP-5:** a sender sends nothing on an interface between its group packet and that packet's deadline, and a member spends no more than a quarter of its hourly airtime allowance on group proofs.
   - **RES-1** gains tests for the key tables, the replay windows and the proof tracking.
   - **CRYPTO-1** gains a test that no group packet goes out on a plain interface.
-- **Fuzz targets:** the key message, the key-accepted message, the group packet's token contents, and Ami mode's app-data field and message header.
+- **Fuzz targets:** the key message, the key-accepted message, the group packet's token contents, and Kouneli mode's app-data field and message header.
 - **Kizuna:**
   - **Nothing in its code needs to change to benefit:** it already defines committees as groups and calls `send_group`.
   - **Its timeouts must allow the deadline and a fallback copy.** At SF10 with 21 members, a proposal's members are proven within about 26 s, and a straggler's copy takes about 4.4 s more, plus its own proof.
@@ -229,7 +229,7 @@ Decisions 1 to 9 as written: a key per sender with acceptance and retries, trust
 
 ## Not verified
 
-- **The reference's group destinations,** from its source only. Stage 2's packets are Ami-only, and reference nodes that aren't members should ignore them, but the interop rig should observe both before part 2 ships.
+- **The reference's group destinations,** from its source only. Stage 2's packets are Kouneli-only, and reference nodes that aren't members should ignore them, but the interop rig should observe both before part 2 ships.
 - **Every figure is simulated:** one channel, every node in range of every other, no capture, a guessed turnaround and split (D82, D85). The ten seeds vary both the channel's and the members' randomness. Item 16 measures real radios, including whether members hear a packet end within the 20 ms guard of each other, which slots depend on. Over Bluetooth serial (§7) the host learns of it later.
 - **Hidden members:** a member that hears the sender but not other members can't sense their proofs. Slots keep proofs apart in time, but the simulator didn't test it.
 - **The key and acceptance message sizes, and the duty-cycle budget,** are estimates from the formats above, not measurements.

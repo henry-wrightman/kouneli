@@ -8,7 +8,7 @@ Phase 2 item 9 asks for keys on Android "kept with the Android keystore, or encr
 
 - **ADR 0006 point 6:** keys never cross into Kotlin, and there is no export.
 - **ADR 0006 rule 7:** no callbacks from Rust into Kotlin.
-- **Signing and key agreement happen in Rust** (`ami-crypto`, D2): Ed25519 for announces and proofs, X25519 for links, at every send and every link.
+- **Signing and key agreement happen in Rust** (`kouneli-crypto`, D2): Ed25519 for announces and proofs, X25519 for links, at every send and every link.
 
 There are three ways to hold the keys:
 
@@ -22,7 +22,7 @@ There are three ways to hold the keys:
 ## Decision
 
 1. **C: the keys file stays in the data directory, and that directory is the app's no-backup directory.**
-   - ADR 0008's library gives Kotlin `AmiNode.start(context, options)`, which passes `context.noBackupFilesDir`, so an app can't pick a directory that's backed up by mistake.
+   - ADR 0008's library gives Kotlin `KouneliNode.start(context, options)`, which passes `context.noBackupFilesDir`, so an app can't pick a directory that's backed up by mistake.
    - Rust is unchanged: `keys::load_or_create` and its checks run as they do.
 2. **Credential-encrypted storage only.** The node starts after the user first unlocks the phone, not in Direct Boot. A relay rebooted overnight starts relaying once it's unlocked.
 3. **Apps exclude the directory in their backup rules as well:** `dataExtractionRules` from Android 12, and `fullBackupContent` before. The library's documentation says so. A library can't set an app's rules itself.
@@ -30,8 +30,8 @@ There are three ways to hold the keys:
 
 ## Consequences
 
-- **Item 9 needs no change in Rust.** The Kotlin helper is `AmiNode.start(context, options)` in `android/ami` (`DataDirectory.kt`), which makes `noBackupFilesDir/ami` with mode 0700.
-- **A phone's identity is lost with the app's data:** uninstalling, clearing storage, or a factory reset. Kizuna's accounts must not depend on a phone's Ami identity surviving that, which is already true of a laptop's.
+- **Item 9 needs no change in Rust.** The Kotlin helper is `KouneliNode.start(context, options)` in `android/kouneli` (`DataDirectory.kt`), which makes `noBackupFilesDir/kouneli` with mode 0700.
+- **A phone's identity is lost with the app's data:** uninstalling, clearing storage, or a factory reset. Kizuna's accounts must not depend on a phone's Kouneli identity surviving that, which is already true of a laptop's.
 - **The strength is Android's:** the lock screen credential and the device's KeyMint. A device with no lock screen keeps the files encrypted at rest under keys anyone holding the phone can unlock.
 
 ## Not verified

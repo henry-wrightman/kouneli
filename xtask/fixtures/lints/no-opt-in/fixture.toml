@@ -2,6 +2,6 @@ description = "A crate drops `[lints] workspace = true`."
 expect = "does not opt into the workspace lints"
 
 [[replace]]
-file = "crates/ami-link/Cargo.toml"
+file = "crates/kouneli-link/Cargo.toml"
 from = "\n[lints]\nworkspace = true\n"
 to = "\n"

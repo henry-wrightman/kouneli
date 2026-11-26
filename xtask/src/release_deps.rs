@@ -1,7 +1,7 @@
 //! check-release-deps: no test-only crate is reachable from a shipped crate
 //! through normal or build dependencies.
 //!
-//! Test-only crates are `ami-sim`, `xtask`, and every crate that `deny.toml`
+//! Test-only crates are `kouneli-sim`, `xtask`, and every crate that `deny.toml`
 //! approves with a reason starting "xtask only".
 //!
 //! Each shipped crate is resolved on its own, with all its features, as it
@@ -19,7 +19,7 @@ use crate::metadata;
 use crate::report::Report;
 
 const CHECK: &str = "release-deps";
-const TEST_ONLY: [&str; 2] = ["ami-sim", "xtask"];
+const TEST_ONLY: [&str; 2] = ["kouneli-sim", "xtask"];
 const XTASK_ONLY_REASON: &str = "xtask only";
 const EDGES: &str = "normal,build,no-proc-macro";
 
@@ -104,10 +104,12 @@ mod tests {
 
     #[test]
     fn names_come_from_the_start_of_each_line() {
-        let tree = "ami-ffi v0.0.0 (/repo/crates/ami-ffi)\n\
+        let tree = "kouneli-ffi v0.0.0 (/repo/crates/kouneli-ffi)\n\
                     uniffi v0.32.2\n\
                     anyhow v1.0.104 (*)\n\n";
-        let expected: BTreeSet<String> = ["ami-ffi", "anyhow", "uniffi"].map(str::to_owned).into();
+        let expected: BTreeSet<String> = ["kouneli-ffi", "anyhow", "uniffi"]
+            .map(str::to_owned)
+            .into();
         assert_eq!(names(tree), expected);
     }
 }

@@ -1,21 +1,42 @@
 # Changes for applications
 
-What changed in the public API (spec §12), in the vectors (`spec/vectors/`), and in the other Ami items an application such as Kizuna links in (`ami-runner`, `ami-iface`, `ami-wire`, `ami-types::limits`), between the commits an application pins. Newest first. An application pins Ami by commit; each section names the commit to move to.
+What changed in the public API (spec §12), in the vectors (`spec/vectors/`), and in the other Kouneli items an application such as Kizuna links in (`kouneli-runner`, `kouneli-iface`, `kouneli-wire`, `kouneli-types::limits`), between the commits an application pins. Newest first. An application pins Kouneli by commit; each section names the commit to move to.
+
+## The rename to Kouneli
+
+Ami is now Kouneli (D105). The commit to move to is named once this change merges; an application pinned to `4d84530` applies this section and the one below it. Nothing on the wire changed, so nodes before and after the rename work together. But every build that names a crate, type or flag must follow.
+
+### What breaks the build
+
+- **Crates:** `ami-*` are now `kouneli-*`: `kouneli-core`, `kouneli-runner`, `kouneli-iface` and the rest. In Rust, `ami_core::…` is `kouneli_core::…`. The git dependency is the same repository, under its new name once the human renames it (GitHub redirects the old URL meanwhile).
+- **Types:** the FFI's `Ami…` types are `Kouneli…`, such as `KouneliNode`, `KouneliOptions` and `KouneliError`. In Kotlin, the package is `kouneli.android`, and the generated bindings' module follows the crate (`kouneli_ffi`).
+- **Ami mode is Kouneli mode:** `NodeOptions::kouneli_mode`, `KouneliOptions.kouneliMode`, `NodeThread::offers_kouneli_mode`, and `kounelid run --kouneli-mode`.
+- **The daemon is `kounelid`:** its flags are unchanged otherwise, and so is its data directory.
+
+### What doesn't change
+
+- **The wire:** the `ami.node` destination and the group domains `ami.group`, `ami.group.key` and `ami.group.accepted`, and so every destination hash, group id and signature.
+- **Data:** a daemon's data directory (`keys`, `emission-time`, `control/socket`), and the Android library's `ami` directory, so phones keep their identity.
+
+### For Kizuna
+
+Re-pin to the merge commit. Rename the dependencies in `Cargo.toml` (`ami-core` to `kouneli-core`, and so on). Then rename the paths in the code, `ami_core::` to `kouneli_core::`, and any use of Ami mode. The protocol is unchanged, so Kizuna nodes on the old pin and the new still talk.
+
 
 ## Since `4d84530`
 
-A single packet's proof wait on LoRa (D97), `amid` refusing amateur use (ADR 0015), `ami-iface`'s radio parts made radio-neutral (D99), and a KISS TNC's session, driver and opening, with nothing transmitted yet (D102 to D104). The commit to move to is named once this change merges. Nothing breaks the build, and §12 and the vectors are unchanged.
+A single packet's proof wait on LoRa (D97), `kounelid` refusing amateur use (ADR 0015), `kouneli-iface`'s radio parts made radio-neutral (D99), and a KISS TNC's session, driver and opening, with nothing transmitted yet (D102 to D104). The commit to move to is named once this change merges. Nothing breaks the build, and §12 and the vectors are unchanged.
 
 - **On a LoRa radio with air timing (D90), a single packet's proof wait counts from when the radio reports it ended on the air,** and from each later frame of the node's own there while the wait runs: a member can't send its proof while the sender is still transmitting. Elsewhere it still counts from when the packet leaves the queue (D61).
 - **The bound:** a queue wait (60 s) and the proof wait after the packet was handed to the radio, 70 s by default. A packet the radio never reports sent, such as one its airtime limit refused, stays `Pending` until then, unless the interface closes first, when its wait counts from the handover again.
 - **The proof wait for copies is shorter.** At SF10 in the simulator, the default 10 s covers copies to 7 members, 30 s to 13, and 60 s to 20, where 120 s was needed before (D95).
 - **Proofs of copies sent together can collide,** as every member proves once the copies end, and a proof isn't sent again. Some receipts end `Unconfirmed` for messages that arrived: up to half at 20 members in the simulator.
-- **`amid run --region amateur` is refused,** while parsing and again in `daemon::start`, until a radio can identify its station with a callsign (spec §7). `ami-iface` keeps the amateur region, and the radio is off either way (D69).
-- **`ami-iface`, additions only (D99).** Every `rnode` path still resolves.
+- **`kounelid run --region amateur` is refused,** while parsing and again in `daemon::start`, until a radio can identify its station with a callsign (spec §7). `kouneli-iface` keeps the amateur region, and the radio is off either way (D69).
+- **`kouneli-iface`, additions only (D99).** Every `rnode` path still resolves.
   - `radio::ChannelSpan` (a channel's centre and width in hertz); `Region::rules` takes it or a `Channel`.
   - `radio::BitRateAirtime`, `radio::AirtimeModel` and `radio::HostLink`; `radio::TransmitGate::with` builds a gate from a region's rules, an airtime model and a host link. `TransmitGate`, `Refusal`, `Slot`, `MAX_BACKLOG`, `PART_HEADER_ALLOWANCE` and `packet_airtime` are also in `radio` now.
   - `serial::open_port_at(path, baud)` and `serial::BAUD_RATES`, with the `serial` feature; `rnode::open_port` is the same port at 115,200 baud.
-- **`ami-iface::kiss`, new (D102):** a KISS TNC's session with no I/O.
+- **`kouneli-iface::kiss`, new (D102):** a KISS TNC's session with no I/O.
   - `KissConfig`, `TncSettings` and `KissConfigError`;
   - `KissSession`, with `KissOutput`, `KissStats` and `KissSendError`;
   - `OPEN_DELAY`, `READY_TIMEOUT`, `FRAME_OVERHEAD_BYTES` and `STUFFING_PERCENT`.
@@ -25,8 +46,8 @@ A single packet's proof wait on LoRa (D97), `amid` refusing amateur use (ADR 001
   - `kiss::connect_tnc`, for a software TNC on this host, and `TCP_LINK_BAUD`;
   - `InterfaceKind::Kiss`. `InterfaceKind` is `#[non_exhaustive]`, so this breaks no build.
 - **Opening a KISS TNC (D104):**
-  - `ami_runner::KissPort`, `KissPort::check`, `KissOpenError` and `Node::open_kiss`;
-  - `amid run --kiss` or `--kiss-tcp` with its flags (`running-amid.md`).
+  - `kouneli_runner::KissPort`, `KissPort::check`, `KissOpenError` and `Node::open_kiss`;
+  - `kounelid run --kiss` or `--kiss-tcp` with its flags (`running-kounelid.md`).
   - **Nothing is transmitted yet,** and nothing received is used. Until item 8 settles the regulations, a KISS interface is held both ways: every packet to send is counted as refused by the radio, every packet received is counted as dropped, and the TNC is only set up.
 
 ## From `fe86421` to `4d84530`
@@ -37,20 +58,20 @@ The spec's §11 now gives the group packet's and group proof's layouts, and the 
 
 ### What breaks the build
 
-- **Nothing in Kotlin or in `ami-runner`.**
+- **Nothing in Kotlin or in `kouneli-runner`.**
   - `NodeOptions` is `#[non_exhaustive]`, so its new field breaks no one.
-  - The Kotlin `AmiOptions` and `AmiNodeStatus` each gain `amiMode`, with a default of `false`, so code that builds either without it is unchanged.
+  - The Kotlin `KouneliOptions` and `KouneliNodeStatus` each gain `amiMode`, with a default of `false`, so code that builds either without it is unchanged.
   - §12 and the vectors are unchanged.
-- **Rust code that builds `ami_ffi::AmiOptions` with a struct literal** must add `ami_mode`, or use `..` from another value.
+- **Rust code that builds `kouneli_ffi::KouneliOptions` with a struct literal** must add `kouneli_mode`, or use `..` from another value.
 
 ### What's new
 
-- **Ami mode's *groups*,** off by default:
-  - `NodeOptions::ami_mode(true)` in `ami-runner`;
-  - `AmiOptions.amiMode` in Kotlin;
-  - `amid run --ami-mode`.
+- **Kouneli mode's *groups*,** off by default:
+  - `NodeOptions::kouneli_mode(true)` in `kouneli-runner`;
+  - `KouneliOptions.amiMode` in Kotlin;
+  - `kounelid run --kouneli-mode`.
 
-  `NodeThread::offers_ami_mode` and `AmiNodeStatus.amiMode` say whether it's on, and `amid status` shows `ami_mode` and `ami_node`.
+  `NodeThread::offers_kouneli_mode` and `KouneliNodeStatus.amiMode` say whether it's on, and `kounelid status` shows `kouneli_mode` and `kouneli_node`.
 - **At a node with it on:**
   - announces open with a 7-byte field saying what the node offers;
   - the node announces `ami.node` on the first interface to open, then every 6 hours on all of them; peers on its other interfaces find it by path request until then;
@@ -60,15 +81,15 @@ The spec's §11 now gives the group packet's and group proof's layouts, and the 
   - **Copies:** everyone else gets a copy, as before.
   - **The API:** `send_group` and `GroupReceipt` are the same either way.
   - **Proofs:** members prove group packets even with `prove_deliveries(false)` (ADR 0016).
-- **`ami-iface`:**
+- **`kouneli-iface`:**
   - `Interface::sent` and `try_sent` report when each frame an RNode sent ended on the air;
   - `rnode::start_delay` and `LISTEN_BACKOFF_MAX` give an RNode's timing.
 
-### Before turning Ami mode on
+### Before turning Kouneli mode on
 
-From the simulator's committees (D95; *simulated, provisional* until real radios are measured) and the interop rig (`interop_ami_mode`):
+From the simulator's committees (D95; *simulated, provisional* until real radios are measured) and the interop rig (`interop_kouneli_mode`):
 
-- **Every committee node turns it on,** or its members get copies as before. Nodes that don't offer it, Ami or reference, take the field and `ami.node`'s announce as ordinary announces, and ignore group packets. The interop tests check this against the reference.
+- **Every committee node turns it on,** or its members get copies as before. Nodes that don't offer it, Kouneli or reference, take the field and `ami.node`'s announce as ordinary announces, and ignore group packets. The interop tests check this against the reference.
 - **Keys take time.**
   - **The first key:** a node sends each member's first key at a random time within 10 minutes (D88).
   - **On a busy channel:** a committee of 21 at SF10 took 3 to 4 hours to exchange every key. Until then, sends go partly or wholly as copies.
@@ -92,15 +113,15 @@ From the simulator's committees (D95; *simulated, provisional* until real radios
 ### What's new
 
 - **Applications can turn links off** (D85):
-  - `NodeOptions::open_links(false)` in `ami-runner`;
-  - `AmiOptions.openLinks` in Kotlin, which defaults to `true`, so `AmiOptions()` is unchanged;
-  - `amid run --no-links`.
+  - `NodeOptions::open_links(false)` in `kouneli-runner`;
+  - `KouneliOptions.openLinks` in Kotlin, which defaults to `true`, so `KouneliOptions()` is unchanged;
+  - `kounelid run --no-links`.
 
   On by default, as before. Off, every message is a single packet, settled only by the recipient's delivery proof.
 
 ### Before turning links off
 
-- **Recipients must prove deliveries.** With links off, a message's receipt is settled only by the recipient's proof. A recipient running `prove_deliveries(false)` never sends one, so every receipt for it ends `Unconfirmed`, and a held send to it is retried up to 16 times. Kizuna's `kz-net` sets `prove_deliveries(false)` today. So either turn proofs on at every node, or rely on Kizuna's own confirmations rather than Ami's receipts, and don't hold sends.
+- **Recipients must prove deliveries.** With links off, a message's receipt is settled only by the recipient's proof. A recipient running `prove_deliveries(false)` never sends one, so every receipt for it ends `Unconfirmed`, and a held send to it is retried up to 16 times. Kizuna's `kz-net` sets `prove_deliveries(false)` today. So either turn proofs on at every node, or rely on Kizuna's own confirmations rather than Kouneli's receipts, and don't hold sends.
 - **`link_quality` reports nothing** with links off, since the node opens no links to report on.
 - **A longer proof wait** (`NodeOptions::proof_wait`) still applies on LoRa: under load, proofs came after the default 10 s in the simulator's tests.
 
@@ -110,8 +131,8 @@ From the simulator's committees (D95; *simulated, provisional* until real radios
 
 ### What breaks the build
 
-- **Nothing in Rust.** No public signature changed in `ami-types`, `ami-core` or `ami-wire`, and the vectors are unchanged.
-- **Kotlin:** `AmiError.DataDirectory`'s `reason` is now the error's message, such as "someone else can write to the data directory", instead of a `Debug` form such as "keys: DirectoryExposed". Code that matched on the old text needs changing.
+- **Nothing in Rust.** No public signature changed in `kouneli-types`, `kouneli-core` or `kouneli-wire`, and the vectors are unchanged.
+- **Kotlin:** `KouneliError.DataDirectory`'s `reason` is now the error's message, such as "someone else can write to the data directory", instead of a `Debug` form such as "keys: DirectoryExposed". Code that matched on the old text needs changing.
 
 ### What behaves differently
 
@@ -122,10 +143,10 @@ From the simulator's committees (D95; *simulated, provisional* until real radios
 ### What's new
 
 - **Startup errors are ordinary errors.**
-  - `KeysError` and `EmissionError` (`ami-runner`) and `NodeError` (`ami-node`) implement `Display` and `std::error::Error`, so `?` converts them into `Box<dyn Error>`, and each prints what's wrong.
+  - `KeysError` and `EmissionError` (`kouneli-runner`) and `NodeError` (`kouneli-node`) implement `Display` and `std::error::Error`, so `?` converts them into `Box<dyn Error>`, and each prints what's wrong.
   - `NodeThread::start`'s `io::Error` wraps the `NodeError` itself, so `get_ref` and `downcast_ref` recover it.
-- **`ami-iface::rnode::packet_airtime`:** a packet's time on air as an RNode sends it, in parts of at most one LoRa packet. The RNode driver uses it, and so does the simulator.
-- **A guide for applications:** `docs/using-ami.md`, with `crates/ami-runner/examples/two_nodes.rs`, which `cargo test` runs.
+- **`kouneli-iface::rnode::packet_airtime`:** a packet's time on air as an RNode sends it, in parts of at most one LoRa packet. The RNode driver uses it, and so does the simulator.
+- **A guide for applications:** `docs/using-kouneli.md`, with `crates/kouneli-runner/examples/two_nodes.rs`, which `cargo test` runs.
 
 ### For LoRa
 
@@ -141,13 +162,13 @@ The simulator's committee tests (D85; *simulated, provisional* until real radios
 
 ### What breaks the build
 
-- **`Network` has three more methods:** `send_with`, `define_group` and `forget_group`, with no defaults. Every implementation outside Ami adds them. In Kizuna those are `kz-sim`'s `SimNetwork`, `kz-net`'s test `Fake` and `kz-node`'s fault double `AnyNet`. Building Kizuna against `fc30185` breaks there and nowhere else.
+- **`Network` has three more methods:** `send_with`, `define_group` and `forget_group`, with no defaults. Every implementation outside Kouneli adds them. In Kizuna those are `kz-sim`'s `SimNetwork`, `kz-net`'s test `Fake` and `kz-node`'s fault double `AnyNet`. Building Kizuna against `fc30185` breaks there and nowhere else.
 - **`GroupReceipt` was rebuilt.** `GroupReceipt::accepted(n)` is gone. A receipt is now `GroupReceipt::new(results)`, one `(Destination, Result<SendReceipt, SendError>)` for each member tried, read with `members()`, `delivery()` and the async `delivered()`.
-- **`ami_core::Backend`,** for anyone implementing a backend outside Ami, gains `is_local` with no default, and `send_held` and `close` with defaults.
+- **`kouneli_core::Backend`,** for anyone implementing a backend outside Kouneli, gains `is_local` with no default, and `send_held` and `close` with defaults.
 
 ### A new dependency
 
-- **`ami-runner` always depends on `nix` 0.30, with only its `fs` feature,** for the lock that guards creating the keys file (D10). It used to come only with the `serial` feature. An application that approves its dependencies approves this one; Kizuna's lockfile has no `nix` yet.
+- **`kouneli-runner` always depends on `nix` 0.30, with only its `fs` feature,** for the lock that guards creating the keys file (D10). It used to come only with the `serial` feature. An application that approves its dependencies approves this one; Kizuna's lockfile has no `nix` yet.
 
 ### What's new in §12
 
@@ -180,13 +201,13 @@ The simulator's committee tests (D85; *simulated, provisional* until real radios
 
 ### Runner, interfaces and vectors
 
-- **`ami-runner`:**
+- **`kouneli-runner`:**
   - `Node::set_transport(bool)` switches relaying while the node runs (D73);
   - `NodeThread` runs a node on a thread of its own, for the bindings;
   - `keys::load_or_create` creates the keys file under a lock, and creates and removes `keys.lock` in the keys directory as it does;
   - `NodeOptions`, `EmissionStore` and `NetworkHandle` are otherwise unchanged.
-- **`ami-iface`:** Bluetooth links and a chunker were added (`InterfaceKind` is `#[non_exhaustive]`). `TcpConfig` and `open_udp` are unchanged.
-- **`ami-wire`:** unchanged for `NameHash` and `destination_hash`. `ENCRYPTED_MDU` is still 383, so Kizuna's compile-time check holds.
+- **`kouneli-iface`:** Bluetooth links and a chunker were added (`InterfaceKind` is `#[non_exhaustive]`). `TcpConfig` and `open_udp` are unchanged.
+- **`kouneli-wire`:** unchanged for `NameHash` and `destination_hash`. `ENCRYPTED_MDU` is still 383, so Kizuna's compile-time check holds.
 - **Vectors:**
   - new files `groups.toml` and `hold.toml`;
   - new steps `define_group` (`node`, `group`, `aspect`, `members`, `expect`), `forget_group` (`node`, `group`) and `send_group` (`from`, `group`, `class`, `payload`, `tried`, `expect`);
@@ -195,5 +216,5 @@ The simulator's committee tests (D85; *simulated, provisional* until real radios
   - in a `send_group`, `"max"` is the smallest `max_payload` among the members other than the sender, or 0 if there are none;
   - a group name keeps the id its first successful `define_group` returned, and a later `define_group` with that name must return the same id.
 
-  A runner that rejects keys and steps it doesn't know needs all of these before it can read the new files. Kizuna's does (`kz-sim/tests/ami_vectors/run.rs`).
-- **Kizuna's simulator** still answers `send_group` with `Unsupported`, as Ami did at `fcd8657`, and its scenarios assert that. It needs groups and holds of its own before it can pass `groups.toml` and `hold.toml`.
+  A runner that rejects keys and steps it doesn't know needs all of these before it can read the new files. Kizuna's does (`kz-sim/tests/kouneli_vectors/run.rs`).
+- **Kizuna's simulator** still answers `send_group` with `Unsupported`, as Kouneli did at `fcd8657`, and its scenarios assert that. It needs groups and holds of its own before it can pass `groups.toml` and `hold.toml`.

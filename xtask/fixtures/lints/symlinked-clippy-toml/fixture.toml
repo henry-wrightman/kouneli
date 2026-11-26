@@ -2,5 +2,5 @@ description = "A crate clippy.toml added as a symlink, which the walker can't se
 expect = "symbolic link"
 
 [[symlink]]
-link = "crates/ami-types/clippy.toml"
+link = "crates/kouneli-types/clippy.toml"
 target = "../../docs/lenient.toml"

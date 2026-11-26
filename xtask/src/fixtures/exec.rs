@@ -9,7 +9,7 @@ use crate::metadata::cargo;
 use crate::report::Report;
 
 /// Fixtures that run cargo tools put their bad code in this crate.
-const PROBE_CRATE: &str = "ami-types";
+const PROBE_CRATE: &str = "kouneli-types";
 const TAIL_LINES: usize = 15;
 
 struct Outcome {

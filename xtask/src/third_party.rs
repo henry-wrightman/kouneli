@@ -1,4 +1,4 @@
-//! check-arch's rules for third-party crates (D69): which Ami crates may
+//! check-arch's rules for third-party crates (D69): which Kouneli crates may
 //! depend on a third-party crate directly, and with which features.
 //! cargo-deny decides which crates are approved at all; these rules keep
 //! each approved crate where the decisions put it.
@@ -24,40 +24,40 @@ struct Rule {
 const fn crypto(krate: &'static str) -> Rule {
     Rule {
         krate,
-        any: &["ami-crypto"],
+        any: &["kouneli-crypto"],
         limited: &[],
-        why: "crypto only through ami-crypto (D2)",
+        why: "crypto only through kouneli-crypto (D2)",
     }
 }
 
-/// The browser node's bindings, only in `ami-wasm` (ADR 0014, D81).
+/// The browser node's bindings, only in `kouneli-wasm` (ADR 0014, D81).
 const fn browser(krate: &'static str) -> Rule {
     Rule {
         krate,
-        any: &["ami-wasm"],
+        any: &["kouneli-wasm"],
         limited: &[],
-        why: "browser bindings only in ami-wasm (ADR 0014, D81)",
+        why: "browser bindings only in kouneli-wasm (ADR 0014, D81)",
     }
 }
 
 const RULES: [Rule; 17] = [
     Rule {
         krate: "tokio",
-        any: &["ami-iface", "ami-runner", "ami-ws", "amid"],
-        limited: &[("ami-core", &["sync"])],
+        any: &["kouneli-iface", "kouneli-runner", "kouneli-ws", "kounelid"],
+        limited: &[("kouneli-core", &["sync"])],
         why: "the runtime stays at the edges (D1, ADR 0003)",
     },
     Rule {
         krate: "uniffi",
-        any: &["ami-ffi"],
+        any: &["kouneli-ffi"],
         limited: &[],
-        why: "bindings only in ami-ffi (ADR 0006)",
+        why: "bindings only in kouneli-ffi (ADR 0006)",
     },
     Rule {
         krate: "nix",
-        any: &["ami-iface"],
-        limited: &[("ami-runner", &["fs"])],
-        why: "serial ports in the RNode driver (D57); the keys file's lock in ami-runner (D10)",
+        any: &["kouneli-iface"],
+        limited: &[("kouneli-runner", &["fs"])],
+        why: "serial ports in the RNode driver (D57); the keys file's lock in kouneli-runner (D10)",
     },
     crypto("aes"),
     crypto("cbc"),
@@ -131,32 +131,35 @@ mod tests {
     #[test]
     fn listed_crates_may_use_any_features() {
         assert_eq!(
-            problem("ami-runner", &dep("tokio", &["rt", "net"], false)),
+            problem("kouneli-runner", &dep("tokio", &["rt", "net"], false)),
             None
         );
-        assert_eq!(problem("ami-ffi", &dep("uniffi", &[], true)), None);
+        assert_eq!(problem("kouneli-ffi", &dep("uniffi", &[], true)), None);
     }
 
     #[test]
     fn unlisted_crates_may_not_depend_at_all() {
-        let found = problem("ami-ffi", &dep("tokio", &["sync"], false));
-        assert!(found.is_some_and(|p| p.contains("ami-ffi may not depend on tokio")));
-        let found = problem("ami-link", &dep("sha2", &[], false));
-        assert!(found.is_some_and(|p| p.contains("crypto only through ami-crypto")));
+        let found = problem("kouneli-ffi", &dep("tokio", &["sync"], false));
+        assert!(found.is_some_and(|p| p.contains("kouneli-ffi may not depend on tokio")));
+        let found = problem("kouneli-link", &dep("sha2", &[], false));
+        assert!(found.is_some_and(|p| p.contains("crypto only through kouneli-crypto")));
     }
 
     #[test]
     fn limited_crates_keep_to_their_features() {
-        assert_eq!(problem("ami-core", &dep("tokio", &["sync"], false)), None);
-        let found = problem("ami-core", &dep("tokio", &["sync", "rt"], false));
+        assert_eq!(
+            problem("kouneli-core", &dep("tokio", &["sync"], false)),
+            None
+        );
+        let found = problem("kouneli-core", &dep("tokio", &["sync", "rt"], false));
         assert!(found.is_some_and(|p| p.contains("found rt")));
-        let found = problem("ami-core", &dep("tokio", &["sync"], true));
+        let found = problem("kouneli-core", &dep("tokio", &["sync"], true));
         assert!(found.is_some_and(|p| p.contains("found default")));
     }
 
     #[test]
     fn other_crates_are_left_to_cargo_deny() {
-        assert_eq!(problem("ami-types", &dep("bytes", &[], true)), None);
+        assert_eq!(problem("kouneli-types", &dep("bytes", &[], true)), None);
     }
 
     #[test]

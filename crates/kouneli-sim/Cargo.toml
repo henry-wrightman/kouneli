@@ -1,0 +1,20 @@
+[package]
+name = "kouneli-sim"
+description = "Deterministic link simulator for tests (dev-only)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kouneli-core.workspace = true
+kouneli-iface.workspace = true
+kouneli-types.workspace = true
+kouneli-node.workspace = true
+
+[dev-dependencies]
+bytes.workspace = true
+
+[lints]
+workspace = true

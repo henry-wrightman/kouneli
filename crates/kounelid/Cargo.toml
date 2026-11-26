@@ -1,0 +1,23 @@
+[package]
+name = "kounelid"
+description = "Kouneli daemon and command-line interface"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kouneli-core.workspace = true
+kouneli-iface.workspace = true
+kouneli-node.workspace = true
+# The daemon drives radios, so it opens serial ports (D57, D67).
+kouneli-runner = { workspace = true, features = ["serial"] }
+tokio = { workspace = true, features = ["rt", "time", "sync", "net", "io-util"] }
+
+[dev-dependencies]
+bytes.workspace = true
+tokio = { workspace = true, features = ["rt", "time", "sync", "net", "io-util", "test-util"] }
+
+[lints]
+workspace = true

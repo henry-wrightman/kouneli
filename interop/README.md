@@ -1,6 +1,6 @@
 # Interop rig
 
-This rig runs Ami against the pinned reference Reticulum, `rns` 1.6.0 (ADR 0004, decision register D16 and D49). The reference runs only as a separate program, never as a Cargo dependency, and only on 127.0.0.1.
+This rig runs Kouneli against the pinned reference Reticulum, `rns` 1.6.0 (ADR 0004, decision register D16 and D49). The reference runs only as a separate program, never as a Cargo dependency, and only on 127.0.0.1.
 
 ## Install the reference
 
@@ -13,14 +13,14 @@ This creates `target/interop/venv` with the given Python (default `python3.12`; 
 ## Run the interop tests
 
 ```sh
-AMI_INTEROP_PYTHON=$(interop/setup.sh) cargo test -p amid --test 'interop*' -- --ignored
+KOUNELI_INTEROP_PYTHON=$(interop/setup.sh) cargo test -p kounelid --test 'interop*' -- --ignored
 ```
 
-Each test starts `amid` listening on 127.0.0.1 and the reference as its TCP client, then checks what crossed. `interop_frames` also captures the frames and checks the sizes ADR 0004 records. `interop_udp` gives each side a UDP socket on 127.0.0.1 instead. The tests are `#[ignore]`d, so `just check` skips them. Run with `--ignored` but without `AMI_INTEROP_PYTHON`, they fail.
+Each test starts `kounelid` listening on 127.0.0.1 and the reference as its TCP client, then checks what crossed. `interop_frames` also captures the frames and checks the sizes ADR 0004 records. `interop_udp` gives each side a UDP socket on 127.0.0.1 instead. The tests are `#[ignore]`d, so `just check` skips them. Run with `--ignored` but without `KOUNELI_INTEROP_PYTHON`, they fail.
 
 ## Files
 
-- **`reference_peer.py`:** Ami's own driver for the reference, written against its public API.
+- **`reference_peer.py`:** Kouneli's own driver for the reference, written against its public API.
   - It writes the reference's config: one TCP client, TCP server or UDP interface on 127.0.0.1, no shared instance, and no LAN discovery. Flags turn on transport, stamping and stamp enforcement, all off by default. With stamping on, its announces carry stamps of value 8 rather than the reference's 25, which takes about a minute of proof of work on average.
   - It prints events as JSON lines and takes commands on stdin. The list is in the file.
 - **`frame_proxy.py`:** a TCP proxy that sits between two peers and writes every frame it sees, in hex, to a JSON lines file. Use it to capture what the reference sends, for example to confirm a fact ADR 0004 marks *observe*:
@@ -29,14 +29,14 @@ Each test starts `amid` listening on 127.0.0.1 and the reference as its TCP clie
   python3 interop/frame_proxy.py 47312 47311 capture.jsonl
   ```
 
-  Here `amid` listens on 47311, and the reference connects to 47312.
-- **`known_answers.py`:** writes the known-answer fixtures Ami's tests read, from the reference's library on fixed inputs (ADR 0004, "Known answers"). Run it again when the pin moves:
+  Here `kounelid` listens on 47311, and the reference connects to 47312.
+- **`known_answers.py`:** writes the known-answer fixtures Kouneli's tests read, from the reference's library on fixed inputs (ADR 0004, "Known answers"). Run it again when the pin moves:
 
   ```sh
-  target/interop/venv/bin/python -I interop/known_answers.py crates/ami-crypto/tests/fixtures/reference.txt crates/ami-wire/tests/fixtures/reference.txt
+  target/interop/venv/bin/python -I interop/known_answers.py crates/kouneli-crypto/tests/fixtures/reference.txt crates/kouneli-wire/tests/fixtures/reference.txt
   ```
 
-  A token, a sealed packet and the announces carry randomness or the time, so those lines change on every run, and so does the emission time `ami-wire`'s test expects.
+  A token, a sealed packet and the announces carry randomness or the time, so those lines change on every run, and so does the emission time `kouneli-wire`'s test expects.
 - **`rnode_capture.py`:** captures what the reference writes to an RNode, with a pseudo-terminal standing in for the device (ADR 0005, D54).
   - It opens the pty itself and takes no port, so it can't reach a real radio.
   - It logs both directions in hex to a JSON lines file, and answers only by the rules it is given.

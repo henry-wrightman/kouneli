@@ -45,7 +45,7 @@ Paths are relative to the crate or the repository root. Everything in this table
   - CI runs them against an unpinned `git clone` of the Python repository.
 - **Neither version names the Reticulum protocol version it targets.**
 
-**Dependencies.** In a throwaway copy of the workspace, adding `reticulum = "=0.1.0"` to `ami-core` brings in about 150 third-party crates, including tokio (`full`), tonic and prost, and env_logger. tonic and prost are gRPC crates used only for Kaonic. Its `build.rs` runs `tonic-build`, which needs `protoc`.
+**Dependencies.** In a throwaway copy of the workspace, adding `reticulum = "=0.1.0"` to `kouneli-core` brings in about 150 third-party crates, including tokio (`full`), tonic and prost, and env_logger. tonic and prost are gRPC crates used only for Kaonic. Its `build.rs` runs `tonic-build`, which needs `protoc`.
 
 `cargo deny check` results:
 
@@ -56,34 +56,34 @@ Paths are relative to the crate or the repository root. Everything in this table
 | Sources | ok |
 | Bans | failed |
 
-The bans check fails because 128 crates on Ami's target platforms, including `reticulum` itself, are not on the approved list. It also finds duplicate versions of `getrandom`, `socket2` and `syn`. `main` could only be used as a git dependency, and `deny.toml` denies unknown git sources.
+The bans check fails because 128 crates on Kouneli's target platforms, including `reticulum` itself, are not on the approved list. It also finds duplicate versions of `getrandom`, `socket2` and `syn`. `main` could only be used as a git dependency, and `deny.toml` denies unknown git sources.
 
 ## Decision
 
-Recommended answer to the spec §17 open decision: **do not use Reticulum-rs in Phase 1.** Ami implements the Reticulum-compatible protocol itself from Phase 1.
+Recommended answer to the spec §17 open decision: **do not use Reticulum-rs in Phase 1.** Kouneli implements the Reticulum-compatible protocol itself from Phase 1.
 
 - **0.1.0 completes none of the three required parts.** It has no routing or hop limit, no complete link handshake, no encrypted single-packet delivery and no RNode interface.
 - **`main` has routing and links but is still short.** It is unreleased and has no RNode interface, hop limit, single-packet encryption, bounded state or destination binding.
-- **A hybrid is also rejected.** In a hybrid, Ami would keep 0.1.0 or a fork of `main` and add the missing parts in `ami-wire` and `ami-link`. That would bring in about 150 unapproved crates and a `protoc` build step. It would also keep the panic paths, the unbounded tables, the unbound announces and the non-constant-time MAC check, all of which conflict with spec §2, spec §9 and AGENTS.md rule 3.
-- **The backend trait from ADR 0001 stays.** Ami's own implementation becomes its first real backend, alongside the simulator.
+- **A hybrid is also rejected.** In a hybrid, Kouneli would keep 0.1.0 or a fork of `main` and add the missing parts in `kouneli-wire` and `kouneli-link`. That would bring in about 150 unapproved crates and a `protoc` build step. It would also keep the panic paths, the unbounded tables, the unbound announces and the non-constant-time MAC check, all of which conflict with spec §2, spec §9 and AGENTS.md rule 3.
+- **The backend trait from ADR 0001 stays.** Kouneli's own implementation becomes its first real backend, alongside the simulator.
 
 ## Consequences
 
 - **Phase 1 implements the protocol across four crates:**
-  - packets in `ami-wire`
-  - announces and path tables in `ami-route`
-  - links in `ami-link`
-  - the RNode serial and Bluetooth driver in `ami-iface`
+  - packets in `kouneli-wire`
+  - announces and path tables in `kouneli-route`
+  - links in `kouneli-link`
+  - the RNode serial and Bluetooth driver in `kouneli-iface`
 - **The spec needs changes, which only the human can make:**
   - §3 diagram
-  - §4 backend table and fallback rule, which names only `ami-wire` and `ami-link`
+  - §4 backend table and fallback rule, which names only `kouneli-wire` and `kouneli-link`
   - §16 rows for Phase 1 and Phase 2. The Phase 2 gate said "without Reticulum-rs" and is replaced by interop on Android and over Bluetooth plus the PRIO-1 tests.
   - §17 row
-- **Ami must choose and pin its own Python Reticulum release for interop tests** (spec §4, §15).
+- **Kouneli must choose and pin its own Python Reticulum release for interop tests** (spec §4, §15).
 - **Reticulum-rs describes itself as a port of the reference implementation, so it is treated as possibly derived from it.** No code or text is adapted from it unless the spec §17 license review allows it. It may be run as a separate program to observe behavior, for example as an extra interop peer, but never added as a Cargo dependency.
-- **The spec §17 license review moves to before Phase 1,** because Ami's own implementation now starts then.
+- **The spec §17 license review moves to before Phase 1,** because Kouneli's own implementation now starts then.
 - **Phase 1 grows by roughly the work Phase 2 had planned.** Kizuna's API (spec §12) is unaffected, but the real-radio measurements that Kizuna's design needs (spec §15) will come later.
-- **Revisit this decision before Phase 1 work on `ami-route` starts,** if a tagged release meets all of these:
+- **Revisit this decision before Phase 1 work on `kouneli-route` starts,** if a tagged release meets all of these:
   - adds an RNode interface
   - adds encrypted single-packet delivery
   - enforces hop limits and destination binding

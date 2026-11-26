@@ -15,167 +15,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ami-core"
-version = "0.0.0"
-dependencies = [
- "ami-crypto",
- "ami-link",
- "ami-route",
- "ami-types",
- "ami-wire",
- "bytes",
- "tokio",
-]
-
-[[package]]
-name = "ami-crypto"
-version = "0.0.0"
-dependencies = [
- "aes",
- "ami-types",
- "cbc",
- "ed25519-dalek",
- "getrandom 0.2.17",
- "hkdf",
- "hmac",
- "sha2",
- "subtle",
- "x25519-dalek",
- "zeroize",
-]
-
-[[package]]
-name = "ami-delivery"
-version = "0.0.0"
-dependencies = [
- "ami-crypto",
- "ami-link",
- "ami-route",
- "ami-types",
- "ami-wire",
-]
-
-[[package]]
-name = "ami-ffi"
-version = "0.0.0"
-dependencies = [
- "ami-core",
- "ami-iface",
- "ami-runner",
- "bytes",
- "uniffi",
-]
-
-[[package]]
-name = "ami-iface"
-version = "0.0.0"
-dependencies = [
- "ami-types",
- "ami-wire",
- "nix",
- "tokio",
-]
-
-[[package]]
-name = "ami-link"
-version = "0.0.0"
-dependencies = [
- "ami-crypto",
- "ami-types",
- "ami-wire",
-]
-
-[[package]]
-name = "ami-mode"
-version = "0.0.0"
-dependencies = [
- "ami-crypto",
- "ami-types",
- "ami-wire",
-]
-
-[[package]]
-name = "ami-node"
-version = "0.0.0"
-dependencies = [
- "ami-core",
- "ami-crypto",
- "ami-delivery",
- "ami-link",
- "ami-mode",
- "ami-route",
- "ami-transfer",
- "ami-types",
- "ami-wire",
- "bytes",
-]
-
-[[package]]
-name = "ami-route"
-version = "0.0.0"
-dependencies = [
- "ami-types",
- "ami-wire",
-]
-
-[[package]]
-name = "ami-runner"
-version = "0.0.0"
-dependencies = [
- "ami-core",
- "ami-iface",
- "ami-node",
- "ami-sim",
- "bytes",
- "nix",
- "tokio",
- "toml",
-]
-
-[[package]]
-name = "ami-sim"
-version = "0.0.0"
-dependencies = [
- "ami-core",
- "ami-iface",
- "ami-node",
- "ami-types",
- "bytes",
-]
-
-[[package]]
-name = "ami-transfer"
-version = "0.0.0"
-dependencies = [
- "ami-crypto",
- "ami-types",
-]
-
-[[package]]
-name = "ami-types"
-version = "0.0.0"
-
-[[package]]
-name = "ami-wire"
-version = "0.0.0"
-dependencies = [
- "ami-crypto",
- "ami-types",
-]
-
-[[package]]
-name = "amid"
-version = "0.0.0"
-dependencies = [
- "ami-core",
- "ami-iface",
- "ami-node",
- "ami-runner",
- "bytes",
- "tokio",
-]
-
-[[package]]
 name = "anyhow"
 version = "1.0.104"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -539,6 +378,167 @@ name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
+
+[[package]]
+name = "kouneli-core"
+version = "0.0.0"
+dependencies = [
+ "bytes",
+ "kouneli-crypto",
+ "kouneli-link",
+ "kouneli-route",
+ "kouneli-types",
+ "kouneli-wire",
+ "tokio",
+]
+
+[[package]]
+name = "kouneli-crypto"
+version = "0.0.0"
+dependencies = [
+ "aes",
+ "cbc",
+ "ed25519-dalek",
+ "getrandom 0.2.17",
+ "hkdf",
+ "hmac",
+ "kouneli-types",
+ "sha2",
+ "subtle",
+ "x25519-dalek",
+ "zeroize",
+]
+
+[[package]]
+name = "kouneli-delivery"
+version = "0.0.0"
+dependencies = [
+ "kouneli-crypto",
+ "kouneli-link",
+ "kouneli-route",
+ "kouneli-types",
+ "kouneli-wire",
+]
+
+[[package]]
+name = "kouneli-ffi"
+version = "0.0.0"
+dependencies = [
+ "bytes",
+ "kouneli-core",
+ "kouneli-iface",
+ "kouneli-runner",
+ "uniffi",
+]
+
+[[package]]
+name = "kouneli-iface"
+version = "0.0.0"
+dependencies = [
+ "kouneli-types",
+ "kouneli-wire",
+ "nix",
+ "tokio",
+]
+
+[[package]]
+name = "kouneli-link"
+version = "0.0.0"
+dependencies = [
+ "kouneli-crypto",
+ "kouneli-types",
+ "kouneli-wire",
+]
+
+[[package]]
+name = "kouneli-mode"
+version = "0.0.0"
+dependencies = [
+ "kouneli-crypto",
+ "kouneli-types",
+ "kouneli-wire",
+]
+
+[[package]]
+name = "kouneli-node"
+version = "0.0.0"
+dependencies = [
+ "bytes",
+ "kouneli-core",
+ "kouneli-crypto",
+ "kouneli-delivery",
+ "kouneli-link",
+ "kouneli-mode",
+ "kouneli-route",
+ "kouneli-transfer",
+ "kouneli-types",
+ "kouneli-wire",
+]
+
+[[package]]
+name = "kouneli-route"
+version = "0.0.0"
+dependencies = [
+ "kouneli-types",
+ "kouneli-wire",
+]
+
+[[package]]
+name = "kouneli-runner"
+version = "0.0.0"
+dependencies = [
+ "bytes",
+ "kouneli-core",
+ "kouneli-iface",
+ "kouneli-node",
+ "kouneli-sim",
+ "nix",
+ "tokio",
+ "toml",
+]
+
+[[package]]
+name = "kouneli-sim"
+version = "0.0.0"
+dependencies = [
+ "bytes",
+ "kouneli-core",
+ "kouneli-iface",
+ "kouneli-node",
+ "kouneli-types",
+]
+
+[[package]]
+name = "kouneli-transfer"
+version = "0.0.0"
+dependencies = [
+ "kouneli-crypto",
+ "kouneli-types",
+]
+
+[[package]]
+name = "kouneli-types"
+version = "0.0.0"
+
+[[package]]
+name = "kouneli-wire"
+version = "0.0.0"
+dependencies = [
+ "kouneli-crypto",
+ "kouneli-types",
+]
+
+[[package]]
+name = "kounelid"
+version = "0.0.0"
+dependencies = [
+ "bytes",
+ "kouneli-core",
+ "kouneli-iface",
+ "kouneli-node",
+ "kouneli-runner",
+ "tokio",
+]
 
 [[package]]
 name = "libc"

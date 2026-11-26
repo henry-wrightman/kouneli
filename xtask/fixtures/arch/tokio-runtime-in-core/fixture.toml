@@ -1,7 +1,7 @@
-description = "ami-core turns on Tokio's runtime, which ADR 0003 keeps at the edges."
-expect = "ami-core may use tokio only with features: sync; found rt"
+description = "kouneli-core turns on Tokio's runtime, which ADR 0003 keeps at the edges."
+expect = "kouneli-core may use tokio only with features: sync; found rt"
 
 [[replace]]
-file = "crates/ami-core/Cargo.toml"
+file = "crates/kouneli-core/Cargo.toml"
 from = 'tokio = { workspace = true, features = ["sync"] }'
 to = 'tokio = { workspace = true, features = ["sync", "rt"] }'
