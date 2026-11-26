@@ -60,7 +60,7 @@ The spec's §11 now gives the group packet's and group proof's layouts, and the 
 
 - **Nothing in Kotlin or in `kouneli-runner`.**
   - `NodeOptions` is `#[non_exhaustive]`, so its new field breaks no one.
-  - The Kotlin `KouneliOptions` and `KouneliNodeStatus` each gain `amiMode`, with a default of `false`, so code that builds either without it is unchanged.
+  - The Kotlin `KouneliOptions` and `KouneliNodeStatus` each gain `kouneliMode`, with a default of `false`, so code that builds either without it is unchanged.
   - §12 and the vectors are unchanged.
 - **Rust code that builds `kouneli_ffi::KouneliOptions` with a struct literal** must add `kouneli_mode`, or use `..` from another value.
 
@@ -68,10 +68,10 @@ The spec's §11 now gives the group packet's and group proof's layouts, and the 
 
 - **Kouneli mode's *groups*,** off by default:
   - `NodeOptions::kouneli_mode(true)` in `kouneli-runner`;
-  - `KouneliOptions.amiMode` in Kotlin;
+  - `KouneliOptions.kouneliMode` in Kotlin;
   - `kounelid run --kouneli-mode`.
 
-  `NodeThread::offers_kouneli_mode` and `KouneliNodeStatus.amiMode` say whether it's on, and `kounelid status` shows `kouneli_mode` and `kouneli_node`.
+  `NodeThread::offers_kouneli_mode` and `KouneliNodeStatus.kouneliMode` say whether it's on, and `kounelid status` shows `kouneli_mode` and `kouneli_node`.
 - **At a node with it on:**
   - announces open with a 7-byte field saying what the node offers;
   - the node announces `ami.node` on the first interface to open, then every 6 hours on all of them; peers on its other interfaces find it by path request until then;
