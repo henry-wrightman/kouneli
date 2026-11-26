@@ -1910,6 +1910,16 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 - **`kouneli-iface` is at 9,495 of its 9,500 lines.** The drivers' part needs more, so either a raised budget or the radio parts split into a crate of their own, along D100's seam. That is the human's.
 - **Revisit when:** item 8 settles the amateur rules, such as a different interval, or identification at the start of every transmission.
 
+### D107. Line budget for `kouneli-iface` raised for identification in the drivers
+
+- **Why:** the gate's identification (D106) left `kouneli-iface` at 9,495 of its 9,500 lines. The KISS and RNode drivers still have to send the identification and refuse a callsign outside the amateur region, about 300 to 400 lines with their tests.
+- **Choice (the human's, 2026-11-25):** `kouneli-iface` 9,500 to 10,000.
+  - **Raised, not split.** The other way was to move the radio rules (`kouneli-iface::radio`: the limits, airtime, the transmit gate and identification, about 2,450 lines with their tests) to a crate of their own, along D100's seam. They use nothing else in `kouneli-iface`, and `kouneli-sim` uses them more than any other crate does. But that is a larger protected change, whose move would likely need the size check waived, and the crate grows little after the drivers' part: the browser gateway gets a crate of its own (D81).
+- **What it doesn't do:** change how budgets are counted, or where any code lives.
+- **Revisit when:**
+  - a third radio driver is planned, or `kouneli-iface` is within 500 lines of its budget again: split the radio rules out then;
+  - the radio rules need a stricter review tier than `kouneli-iface`'s.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
