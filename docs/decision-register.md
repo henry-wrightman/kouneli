@@ -1882,6 +1882,34 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 - **What it doesn't do:** rename the GitHub repository or the local folder, which are the human's; or rename Kizuna, which is its own repository's work.
 - **Revisit when:** a protocol change is wanted that would also rename the wire names.
 
+### D106. Station identification in the transmit gate (ADR 0015 decision 4, first part)
+
+- **Why:** item 12's step 4. Spec §7 says an amateur interface identifies "before its first transmission, at an interval the operator sets, and when it stops after transmitting", but doesn't say what the interval means for a station that has gone quiet, or how long it may be.
+- **Choice (the human's on the three questions, 2026-11-25):**
+  - **The interval applies only while the station is active.** It identifies:
+    - before a packet, if it hasn't identified within the interval;
+    - once the interval has passed since it last identified, if it has sent since, whether or not more is queued;
+    - when it stops, if it has sent since it last identified.
+
+    A station that has gone quiet stops identifying. The reference instead identifies on the interval for good once it has transmitted, with a short callsign (ADR 0015, Observed).
+  - **The interval is 1 to 10 minutes,** 10 by default: the strict side, as ADR 0015 settles item 8's amateur policy early. The 1-minute floor stops identification crowding the channel.
+  - **A callsign is refused outside the amateur region.** That is for the drivers' configurations, the next PRs.
+  - **`kouneli-iface::radio::{Callsign, Identification}`:**
+    - a callsign is 3 to 15 ASCII letters, digits, slashes or dashes, with at least a letter and a digit, as given;
+    - its frame is the reference's, the callsign zero-padded to 15 bytes (`CALLSIGN_FRAME_LEN`), shorter than a packet header, so other stations drop it.
+  - **The gate enforces it,** so both radio drivers share one rule:
+    - `TransmitGate::identifying` gives a gate a callsign;
+    - such a gate refuses a packet with `Refusal::Unidentified` unless the station has identified and the packet's booking ends within the interval of it. So an identification right after the packet still starts within the interval, and frames booked behind others can't stretch the gap;
+    - `identify` admits the identification, charged its airtime and booked behind the frames before like a packet, but not parsed as one. It returns the frame to write;
+    - `wants_identification`, `next_identification` and `owes_identification` tell a driver when to call it: before a queued packet, on the interval, and at the end. Before a queued packet it assumes the longest one, so it identifies up to one packet's time early rather than have the packet refused;
+    - a gate given a callsign after it has sent owes an identification at once.
+- **What it doesn't do:**
+  - change either driver. The KISS and RNode drivers identify, and refuse amateur use without a callsign, in the next PRs. Until then, `kounelid` still refuses the amateur region;
+  - transmit anything: the RNode's radio stays off (D69) and KISS is held (D104);
+  - identify when the port fails or hangs up, which nothing can.
+- **`kouneli-iface` is at 9,495 of its 9,500 lines.** The drivers' part needs more, so either a raised budget or the radio parts split into a crate of their own, along D100's seam. That is the human's.
+- **Revisit when:** item 8 settles the amateur rules, such as a different interval, or identification at the start of every transmission.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
