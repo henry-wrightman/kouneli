@@ -12,7 +12,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::sync_channel;
 use std::time::Duration;
 
-const AMID: &str = env!("CARGO_BIN_EXE_kounelid");
+const KOUNELID: &str = env!("CARGO_BIN_EXE_kounelid");
 
 /// How long a daemon may take to say it started. A first launch can be
 /// slow: macOS checks a freshly linked binary before it runs, which took
@@ -55,7 +55,7 @@ impl Drop for Running {
 
 #[test]
 fn help_prints_the_usage_and_succeeds() {
-    let out = Command::new(AMID).arg("help").output().unwrap();
+    let out = Command::new(KOUNELID).arg("help").output().unwrap();
     assert!(out.status.success());
     assert!(
         String::from_utf8(out.stdout)
@@ -66,7 +66,7 @@ fn help_prints_the_usage_and_succeeds() {
 
 #[test]
 fn a_bad_command_line_says_why_and_exits_2() {
-    let out = Command::new(AMID).output().unwrap();
+    let out = Command::new(KOUNELID).output().unwrap();
     assert_eq!(out.status.code(), Some(2));
     let stderr = String::from_utf8(out.stderr).unwrap();
     assert!(
@@ -80,7 +80,7 @@ fn a_bad_command_line_says_why_and_exits_2() {
 #[test]
 fn a_daemon_that_cant_start_says_why_and_exits_1() {
     let data = Data::new("exposed", 0o777);
-    let out = Command::new(AMID)
+    let out = Command::new(KOUNELID)
         .args(["run", "--data"])
         .arg(&data.0)
         .output()
@@ -96,7 +96,7 @@ fn a_daemon_that_cant_start_says_why_and_exits_1() {
 fn a_daemon_reports_what_it_set_up_and_runs_until_stopped() {
     let data = Data::new("running", 0o700);
     let mut child = Running(
-        Command::new(AMID)
+        Command::new(KOUNELID)
             .args([
                 "run",
                 "--listen",
@@ -147,7 +147,7 @@ fn a_daemon_reports_what_it_set_up_and_runs_until_stopped() {
 /// Starts `kounelid run` on `data` and waits until it says it is running.
 fn daemon(data: &Data) -> Running {
     let mut child = Running(
-        Command::new(AMID)
+        Command::new(KOUNELID)
             .args(["run", "--aspect", "kizuna.zone", "--data"])
             .arg(&data.0)
             .stderr(Stdio::piped())
@@ -169,7 +169,7 @@ fn daemon(data: &Data) -> Running {
 fn the_control_commands_talk_to_a_running_daemon() {
     let data = Data::new("control", 0o700);
     let mut child = daemon(&data);
-    let status = Command::new(AMID)
+    let status = Command::new(KOUNELID)
         .args(["status", "--data"])
         .arg(&data.0)
         .output()
@@ -181,7 +181,7 @@ fn the_control_commands_talk_to_a_running_daemon() {
             .starts_with("identity IdentityHash(")
     );
     let mut subscriber = Running(
-        Command::new(AMID)
+        Command::new(KOUNELID)
             .args(["subscribe", "--aspect", "kizuna.zone", "--data"])
             .arg(&data.0)
             .stdout(Stdio::piped())
@@ -194,7 +194,7 @@ fn the_control_commands_talk_to_a_running_daemon() {
         .unwrap();
     assert!(first.starts_with("subscribed Destination("), "{first}");
     let nowhere = "000102030405060708090a0b0c0d0e0f";
-    let sent = Command::new(AMID)
+    let sent = Command::new(KOUNELID)
         .args(["send", "--to", nowhere, "hello", "--data"])
         .arg(&data.0)
         .output()
@@ -208,7 +208,7 @@ fn the_control_commands_talk_to_a_running_daemon() {
     child.0.wait().unwrap();
     // The daemon's end closes, so the subscriber finishes on its own.
     assert!(subscriber.0.wait().unwrap().success());
-    let gone = Command::new(AMID)
+    let gone = Command::new(KOUNELID)
         .args(["status", "--data"])
         .arg(&data.0)
         .output()

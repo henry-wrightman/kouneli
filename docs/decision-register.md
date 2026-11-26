@@ -1514,7 +1514,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 
        A refused timing leaves the interface without one, and nothing reports it yet.
   2. **A group send reaches the engine** through a new `Backend::send_group`, which returns each member's result. It returns nothing where a backend doesn't take group sends, and then `kouneli-core` sends a copy to each member as now. §12 doesn't change.
-  3. **Kouneli mode turns on outside tests** through a `NodeOptions` setting, `kounelid --kouneli-mode` and `KouneliOptions.amiMode`, off by default.
+  3. **Kouneli mode turns on outside tests** through a `NodeOptions` setting, `kounelid --kouneli-mode` and `KouneliOptions.kouneliMode`, off by default.
      - It is offered only by a node that stores its emission times, so key counters increase across restarts.
      - It comes after interop tests show that the reference takes an announce opening with the capability field, and ignores group packets and `ami.node` messages.
      - Kizuna then opts in.
@@ -1640,7 +1640,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 - **Choices:**
   - **An option, off by default:**
     - `NodeOptions::kouneli_mode` in `kouneli-runner`;
-    - `KouneliOptions.amiMode` in the bindings, whose status says whether it's on;
+    - `KouneliOptions.kouneliMode` in the bindings, whose status says whether it's on;
     - `kounelid run --kouneli-mode`, whose status shows `kouneli_mode` and `kouneli_node`.
 
     It offers *groups*, the one capability so far.

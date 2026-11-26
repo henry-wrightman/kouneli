@@ -9,7 +9,7 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use super::android::{self, Session};
-use super::{AMID, ASPECT, Dir, Running, STARTUP, deadline, lines, wait_for, wait_within};
+use super::{ASPECT, Dir, KOUNELID, Running, STARTUP, deadline, lines, wait_for, wait_within};
 
 pub struct Amid {
     side: Side,
@@ -164,7 +164,7 @@ impl Amid {
 
     fn spawn_in(data: Dir, interface: &[&str], extra: &[&str]) -> Self {
         let mut process = Running(
-            Command::new(AMID)
+            Command::new(KOUNELID)
                 .args(["run", "--aspect", ASPECT, "--data"])
                 .arg(&data.0)
                 .args(interface)
@@ -201,7 +201,7 @@ impl Amid {
         let Side::Local { data, .. } = &self.side else {
             panic!("only a local kounelid takes commands");
         };
-        let mut command = Command::new(AMID);
+        let mut command = Command::new(KOUNELID);
         command
             .arg(args[0])
             .arg("--data")

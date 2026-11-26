@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, sync_channel};
 use std::time::{Duration, Instant};
 
-pub const AMID: &str = env!("CARGO_BIN_EXE_kounelid");
+pub const KOUNELID: &str = env!("CARGO_BIN_EXE_kounelid");
 pub const NEEDS: &str = "needs the reference: KOUNELI_INTEROP_PYTHON=$(interop/setup.sh)";
 /// Kouneli's aspect, which the reference addresses as app `kizuna`, aspect `zone`.
 pub const ASPECT: &str = "kizuna.zone";
