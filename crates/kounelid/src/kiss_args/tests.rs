@@ -60,6 +60,7 @@ fn a_kiss_tnc_takes_every_setting_and_the_tncs_defaults() {
             },
             flow_control: false,
             max_frame: 500,
+            identification: None,
         }
     );
     assert_eq!(run("").unwrap(), None, "no TNC without --kiss");

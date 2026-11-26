@@ -268,13 +268,42 @@ impl TransmitGate {
     /// radio is free, as it does before a packet.
     #[must_use]
     pub fn wants_identification(&self, now: Duration, queued: bool) -> bool {
-        let longest = self.airtime(MTU).map_or(Duration::MAX, |airtime| {
-            airtime.saturating_add(self.link.start_delay(MTU))
-        });
-        let end = now.max(self.free_at).saturating_add(longest);
+        let end = now.max(self.free_at).saturating_add(self.frame_time(MTU));
         self.identifier.is_some_and(|identifier| {
             (queued && identifier.needed_by(end))
                 || identifier.next_due().is_some_and(|due| now >= due)
+        })
+    }
+
+    /// Whether the interval holds an identification, `slack` for the driver
+    /// to come back, and the longest packet after it, or the gate doesn't
+    /// identify. If not, a driver would identify over and over and send
+    /// nothing else, so its configuration is refused.
+    #[must_use]
+    pub fn identification_fits(&self, slack: Duration) -> bool {
+        let needed = self
+            .frame_time(CALLSIGN_FRAME_LEN)
+            .saturating_add(slack)
+            .saturating_add(self.frame_time(MTU));
+        self.identifier
+            .is_none_or(|identifier| needed <= identifier.identification.interval())
+    }
+
+    /// Takes the station as unidentified again, owing an identification
+    /// before anything else and at the end: for an identification admitted
+    /// but not written. Its airtime stays charged.
+    pub const fn identification_lost(&mut self) {
+        if let Some(identifier) = &mut self.identifier {
+            *identifier = Identifier::new(identifier.identification);
+            identifier.sent();
+        }
+    }
+
+    /// The longest a frame of `len` bytes takes once handed over: the host
+    /// link, the device's delay and its time on air.
+    fn frame_time(&self, len: usize) -> Duration {
+        self.airtime(len).map_or(Duration::MAX, |airtime| {
+            airtime.saturating_add(self.link.start_delay(len))
         })
     }
 

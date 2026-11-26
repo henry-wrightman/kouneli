@@ -43,6 +43,7 @@ fn config(flow_control: bool) -> KissConfig {
         tnc: tnc(100, ms(40)),
         flow_control,
         max_frame: MTU,
+        identification: None,
     }
 }
 

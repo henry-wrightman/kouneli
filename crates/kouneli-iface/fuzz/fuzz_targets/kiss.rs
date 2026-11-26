@@ -32,6 +32,7 @@ fn session() -> KissSession {
         },
         flow_control: true,
         max_frame: MTU,
+        identification: None,
     };
     let mut session = KissSession::new(config).unwrap();
     session.on_tick(OPEN_DELAY);
