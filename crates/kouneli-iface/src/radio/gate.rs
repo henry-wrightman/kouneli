@@ -20,6 +20,7 @@ use core::time::Duration;
 use kouneli_types::limits::MTU;
 use kouneli_wire::Packet;
 
+use super::identify::{CALLSIGN_FRAME_LEN, Identification, Identifier};
 use super::{
     BitRateAirtime, DutyCycleError, DutyCycleLimiter, LimitError, LoraParams, MAX_LORA_PAYLOAD,
     RadioRules,
@@ -130,6 +131,10 @@ pub enum Refusal {
     Backlog,
     /// The region's airtime limit has no room for it (RADIO-1).
     Airtime(DutyCycleError),
+    /// The station must identify before it (spec §7).
+    Unidentified,
+    /// An identification was asked of a gate with no callsign.
+    NoCallsign,
 }
 
 impl fmt::Display for Refusal {
@@ -140,6 +145,8 @@ impl fmt::Display for Refusal {
             Self::TooLong { len } => write!(f, "a {len}-byte packet is too long"),
             Self::Backlog => f.write_str("too many frames already waiting"),
             Self::Airtime(error) => error.fmt(f),
+            Self::Unidentified => f.write_str("the station hasn't identified"),
+            Self::NoCallsign => f.write_str("no callsign to identify with"),
         }
     }
 }
@@ -155,6 +162,8 @@ pub struct TransmitGate {
     limiter: Option<DutyCycleLimiter>,
     /// When the last frame admitted must be over.
     free_at: Duration,
+    /// How and when the station identifies, on an amateur channel.
+    identifier: Option<Identifier>,
 }
 
 impl TransmitGate {
@@ -180,7 +189,24 @@ impl TransmitGate {
             link,
             limiter,
             free_at: Duration::ZERO,
+            identifier: None,
         })
+    }
+
+    /// The same gate, which sends no packet until the station has
+    /// identified with `identification`'s callsign, nor one that would end
+    /// more than its interval after it last did, so the next can follow in
+    /// time (spec §7). Its callers give one for an amateur channel only, and
+    /// refuse amateur use without one. Given to a gate that has already
+    /// sent, it owes an identification at once.
+    #[must_use]
+    pub const fn identifying(mut self, identification: Identification) -> Self {
+        let mut identifier = Identifier::new(identification);
+        if !self.free_at.is_zero() {
+            identifier.sent();
+        }
+        self.identifier = Some(identifier);
+        self
     }
 
     /// When the radio is free again: when the last frame admitted must be
@@ -197,22 +223,94 @@ impl TransmitGate {
     ///
     /// # Errors
     ///
-    /// [`Refusal`] says why it may not be sent.
+    /// [`Refusal`] says why it may not be sent, such as
+    /// [`Refusal::Unidentified`] when the station must identify first.
     pub fn admit(&mut self, packet: &[u8], now: Duration) -> Result<Slot, Refusal> {
-        let airtime = self.airtime(packet.len())?;
+        self.airtime(packet.len())?;
         if !self.encryption {
             let parsed = Packet::parse(packet, MTU).map_err(|_| Refusal::Unreadable)?;
             if parsed.flags.carries_encryption() {
                 return Err(Refusal::Encrypted);
             }
         }
+        let slot = self.book(packet.len(), now, true)?;
+        if let Some(identifier) = &mut self.identifier {
+            identifier.sent();
+        }
+        Ok(slot)
+    }
+
+    /// Admits the station's identification at `now`, a frame that isn't a
+    /// packet, charged its airtime like one, and returns it with its slot.
+    /// A refused identification changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::NoCallsign`] for a gate that doesn't identify, or why the
+    /// frame may not go now, as for a packet.
+    pub fn identify(&mut self, now: Duration) -> Result<(Slot, [u8; CALLSIGN_FRAME_LEN]), Refusal> {
+        let identification = self
+            .identifier
+            .map(|identifier| identifier.identification)
+            .ok_or(Refusal::NoCallsign)?;
+        let slot = self.book(CALLSIGN_FRAME_LEN, now, false)?;
+        if let Some(identifier) = &mut self.identifier {
+            identifier.identified(slot.start);
+        }
+        Ok((slot, identification.callsign().frame()))
+    }
+
+    /// Whether the station should identify at `now`: before a packet it
+    /// has `queued` that could end past the interval since it last did, so
+    /// the packet is never refused for want of one; or once the interval
+    /// has passed and it has sent since. A quiet station stops identifying.
+    /// The identification is booked like a packet, so a driver asks once the
+    /// radio is free, as it does before a packet.
+    #[must_use]
+    pub fn wants_identification(&self, now: Duration, queued: bool) -> bool {
+        let longest = self.airtime(MTU).map_or(Duration::MAX, |airtime| {
+            airtime.saturating_add(self.link.start_delay(MTU))
+        });
+        let end = now.max(self.free_at).saturating_add(longest);
+        self.identifier.is_some_and(|identifier| {
+            (queued && identifier.needed_by(end))
+                || identifier.next_due().is_some_and(|due| now >= due)
+        })
+    }
+
+    /// When the station must next identify though it sends nothing more,
+    /// if it must.
+    #[must_use]
+    pub fn next_identification(&self) -> Option<Duration> {
+        self.identifier.and_then(|identifier| identifier.next_due())
+    }
+
+    /// Whether the station has sent since it last identified, so must
+    /// identify when it stops (spec §7).
+    #[must_use]
+    pub fn owes_identification(&self) -> bool {
+        self.identifier
+            .is_some_and(|identifier| identifier.sent_since)
+    }
+
+    /// Books a frame of `len` bytes at `now`, after the frames before, within
+    /// the backlog and the airtime limit. A packet waits for the station to
+    /// identify, where it must. A refused frame changes nothing.
+    fn book(&mut self, len: usize, now: Duration, packet: bool) -> Result<Slot, Refusal> {
+        let airtime = self.airtime(len)?;
         let start = now.max(self.free_at);
         if start.saturating_sub(now) > MAX_BACKLOG {
             return Err(Refusal::Backlog);
         }
         let end = start
-            .saturating_add(self.link.start_delay(packet.len()))
+            .saturating_add(self.link.start_delay(len))
             .saturating_add(airtime);
+        let unidentified = self
+            .identifier
+            .is_some_and(|identifier| identifier.needed_by(end));
+        if packet && unidentified {
+            return Err(Refusal::Unidentified);
+        }
         if let Some(limiter) = &mut self.limiter {
             limiter.try_transmit(start, end).map_err(Refusal::Airtime)?;
         }

@@ -277,6 +277,8 @@ fn each_refusal_says_why() {
         Refusal::TooLong { len: 501 },
         Refusal::Backlog,
         Refusal::Airtime(DutyCycleError::Exceeded),
+        Refusal::Unidentified,
+        Refusal::NoCallsign,
     ];
     let texts: Vec<String> = refusals.iter().map(ToString::to_string).collect();
     assert!(texts.iter().all(|text| !text.is_empty()));

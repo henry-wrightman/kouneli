@@ -7,6 +7,7 @@
 mod bit_rate;
 mod duty;
 mod gate;
+mod identify;
 mod lora;
 mod region;
 
@@ -16,6 +17,9 @@ pub use duty::{AirtimeLimit, DutyCycleError, DutyCycleLimiter, LimitError, MAX_D
 pub use gate::{
     AirtimeModel, HostLink, MAX_BACKLOG, PART_HEADER_ALLOWANCE, Refusal, Slot, TransmitGate,
     packet_airtime,
+};
+pub use identify::{
+    CALLSIGN_FRAME_LEN, Callsign, IDENTIFICATION_INTERVAL, Identification, IdentificationError,
 };
 pub use lora::{
     Bandwidth, CodingRate, HeaderMode, LoraError, LoraParams, LowDataRateOptimize,
