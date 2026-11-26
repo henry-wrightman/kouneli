@@ -47,6 +47,7 @@ fn config() -> KissConfig {
         },
         flow_control: false,
         max_frame: InterfaceKind::Kiss.mtu(),
+        identification: None,
     }
 }
 

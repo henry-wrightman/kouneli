@@ -3,8 +3,9 @@
 //! sets the TNC up, frames each packet as a data frame on port 0, keeps
 //! READY flow control, and drops and counts what isn't a packet.
 //!
-//! Licence-free bands only for now: the amateur region is refused until a
-//! TNC can identify its station (spec §7).
+//! On an amateur channel the TNC needs the operator's callsign, and the
+//! driver identifies the station with it (spec §7, D106); a callsign
+//! anywhere else is refused.
 
 mod session;
 mod thread;
@@ -16,8 +17,8 @@ use core::time::Duration;
 use kouneli_types::limits::MTU;
 
 use crate::radio::{
-    AirtimeModel, BitRateAirtime, ChannelSpan, HostLink, LimitError, RadioRules, Region,
-    RegionError, TransmitGate,
+    AirtimeModel, BitRateAirtime, ChannelSpan, HostLink, Identification, LimitError, RadioRules,
+    Region, RegionError, TransmitGate,
 };
 
 pub use session::{KissOutput, KissSendError, KissSession, KissStats, OPEN_DELAY, READY_TIMEOUT};
@@ -40,6 +41,10 @@ const FULL_DUPLEX: u8 = 0x05;
 /// The TNC's own delay before it sends, beyond its channel access: the
 /// RNode's allowance (D64). *Provisional.*
 pub const CHANNEL_ACCESS_BASE: Duration = crate::rnode::DEVICE_DELAY_ALLOWANCE;
+
+/// The longest the driver may take to come back to its queue: one timed
+/// read.
+const DRIVER_TURN: Duration = Duration::from_millis(100);
 
 /// The most a frame is allowed to wait for the channel (*provisional*).
 pub const CHANNEL_ACCESS_MAX: Duration = Duration::from_secs(10);
@@ -89,6 +94,9 @@ pub struct KissConfig {
     /// The longest packet the TNC takes in one frame. Kouneli doesn't split
     /// packets, so it must take the MTU.
     pub max_frame: usize,
+    /// How the station identifies: needed on an amateur channel, refused on
+    /// any other (spec §7, D106).
+    pub identification: Option<Identification>,
 }
 
 /// Why a configuration was refused before anything was written.
@@ -103,8 +111,13 @@ pub enum KissConfigError {
         /// The most the region allows.
         max_dbm: u8,
     },
-    /// The amateur region, refused until a TNC can identify (spec §7).
+    /// The amateur region without a callsign to identify with (spec §7).
     Amateur,
+    /// A callsign outside the amateur region (D106).
+    CallsignOutsideAmateur,
+    /// An identification interval too short to hold an identification and
+    /// the longest packet after it.
+    IntervalTooShort,
     /// The TNC can't take a whole packet in one frame.
     FrameTooSmall {
         /// The longest it takes.
@@ -130,9 +143,13 @@ impl fmt::Display for KissConfigError {
             Self::TxPower { dbm, max_dbm } => {
                 write!(f, "{dbm} dBm is above the {max_dbm} dBm the region allows")
             }
-            Self::Amateur => f.write_str(
-                "amateur use needs a TNC that identifies with a callsign, which none does yet",
-            ),
+            Self::Amateur => f.write_str("amateur use needs the operator's callsign"),
+            Self::CallsignOutsideAmateur => {
+                f.write_str("a callsign identifies a station on an amateur channel only")
+            }
+            Self::IntervalTooShort => {
+                f.write_str("the identification interval can't hold an identification and a packet")
+            }
             Self::FrameTooSmall { max_frame } => write!(
                 f,
                 "a TNC that takes {max_frame}-byte frames can't carry a {MTU}-byte packet"
@@ -156,12 +173,19 @@ impl KissConfig {
     ///
     /// # Errors
     ///
-    /// [`KissConfigError::Amateur`] for the amateur region,
-    /// [`KissConfigError::Region`] if the region doesn't allow the channel,
-    /// or [`KissConfigError::TxPower`] if the power is above its limit.
+    /// [`KissConfigError::Amateur`] for the amateur region without a
+    /// callsign, [`KissConfigError::CallsignOutsideAmateur`] for a callsign
+    /// elsewhere, [`KissConfigError::Region`] if the region doesn't allow the
+    /// channel, or [`KissConfigError::TxPower`] if the power is above its
+    /// limit.
     pub fn rules(&self) -> Result<RadioRules, KissConfigError> {
-        if self.region == Region::Amateur {
-            return Err(KissConfigError::Amateur);
+        match (
+            self.region == Region::Amateur,
+            self.identification.is_some(),
+        ) {
+            (true, false) => return Err(KissConfigError::Amateur),
+            (false, true) => return Err(KissConfigError::CallsignOutsideAmateur),
+            _ => {}
         }
         let rules = self
             .region
@@ -193,12 +217,27 @@ impl KissConfig {
     ///
     /// # Errors
     ///
-    /// Whatever [`KissSession::new`] would refuse the configuration for, or
-    /// [`KissConfigError::Airtime`].
+    /// Whatever [`KissSession::new`] would refuse the configuration for,
+    /// [`KissConfigError::Airtime`], or
+    /// [`KissConfigError::IntervalTooShort`].
     pub fn gate(&self, link: HostLink) -> Result<TransmitGate, KissConfigError> {
         self.check()?;
         let model = AirtimeModel::BitRate(self.airtime());
-        TransmitGate::with(self.rules()?, model, link).map_err(KissConfigError::Airtime)
+        let gate =
+            TransmitGate::with(self.rules()?, model, link).map_err(KissConfigError::Airtime)?;
+        let gate = match self.identification {
+            Some(identification) => gate.identifying(identification),
+            None => gate,
+        };
+        let slack = if self.flow_control {
+            DRIVER_TURN.saturating_add(READY_TIMEOUT)
+        } else {
+            DRIVER_TURN
+        };
+        if !gate.identification_fits(slack) {
+            return Err(KissConfigError::IntervalTooShort);
+        }
+        Ok(gate)
     }
 
     /// The setting commands written at start, in order: TX delay,

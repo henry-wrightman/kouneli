@@ -13,6 +13,11 @@
 //! A [`Kiss`] keeps one airtime history and one clock for every time its
 //! port is opened, as an RNode does (D67).
 //!
+//! On an amateur channel the gate sends no packet until the station has
+//! identified (D106). The driver identifies, as a data frame of the
+//! callsign, whenever the gate wants it: before a packet, on the interval
+//! while it sends, and once more as it stops if it has sent since.
+//!
 //! **Nothing transmits yet.** A TNC sends whatever data frame it is given,
 //! so until item 8 settles the regulations the interface is held both ways,
 //! as the RNode's radio stays off (D69, D104): every packet to send is
@@ -35,7 +40,7 @@ use super::{
     channel_access,
 };
 use crate::driver::Uplink;
-use crate::radio::{HostLink, TransmitGate};
+use crate::radio::{CALLSIGN_FRAME_LEN, HostLink, Slot, TransmitGate};
 use crate::rnode::READ_LEN;
 use crate::timed_read::HangupWatch;
 use crate::{Interface, InterfaceKind};
@@ -192,6 +197,20 @@ impl Kiss {
     }
 }
 
+/// What the driver hands the TNC next.
+enum Next {
+    /// Nothing yet.
+    Wait,
+    /// The interface is gone, or the gate poisoned: the driver stops.
+    Stop,
+    /// The station's identification, the callsign padded.
+    Identify([u8; CALLSIGN_FRAME_LEN]),
+    /// A packet the gate admitted: it, its frame and its slot.
+    Packet(Vec<u8>, Vec<u8>, Slot),
+    /// A packet refused, counted.
+    Refused,
+}
+
 /// The driver's state, owned by its thread.
 struct Driver<P> {
     port: P,
@@ -217,6 +236,7 @@ impl<P: Read + Write> Driver<P> {
     fn run(&mut self) {
         let mut buf = [0_u8; READ_LEN];
         while self.turn(&mut buf).unwrap_or(false) {}
+        self.sign_off();
     }
 
     fn now(&self) -> Duration {
@@ -276,27 +296,12 @@ impl<P: Read + Write> Driver<P> {
     /// poisoned by a panic elsewhere.
     fn send(&mut self) -> io::Result<bool> {
         while self.session.can_send(self.now()) {
-            let next = {
-                let Ok(mut gate) = self.gate.lock() else {
-                    return Ok(false);
-                };
-                let now = self.epoch.elapsed();
-                if now < gate.free_at() {
-                    return Ok(true);
-                }
-                let packet = match self.outgoing.try_recv() {
-                    Ok(packet) => packet,
-                    Err(TryRecvError::Empty) => return Ok(true),
-                    Err(TryRecvError::Disconnected) => return Ok(false),
-                };
-                // Until transmission is on, every packet is refused, before
-                // the gate charges anything (D104).
-                let frame = KissSession::frame(&packet).ok().filter(|_| self.transmit);
-                let slot = frame.as_ref().and_then(|_| gate.admit(&packet, now).ok());
-                frame.zip(slot).map(|(frame, slot)| (packet, frame, slot))
-            };
-            match next {
-                Some((packet, frame, slot)) => {
+            match self.next() {
+                Next::Wait => return Ok(true),
+                Next::Stop => return Ok(false),
+                Next::Identify(callsign) => self.identification(&callsign)?,
+                Next::Refused => self.uplink.refused_radio(),
+                Next::Packet(packet, frame, slot) => {
                     self.write(&frame)?;
                     self.session.sent(self.now());
                     // The gate's end, or later if the write took longer than
@@ -309,10 +314,39 @@ impl<P: Read + Write> Driver<P> {
                     let ended = planned.max(written).unwrap_or_else(Instant::now);
                     self.uplink.sent(packet, ended);
                 }
-                None => self.uplink.refused_radio(),
             }
         }
         Ok(true)
+    }
+
+    /// What goes next, decided under one lock of the gate at one time: the
+    /// station's identification if the gate wants one, else the next queued
+    /// packet, admitted or refused. Nothing while the radio is busy.
+    fn next(&mut self) -> Next {
+        let Ok(mut gate) = self.gate.lock() else {
+            return Next::Stop;
+        };
+        let now = self.epoch.elapsed();
+        if now < gate.free_at() {
+            return Next::Wait;
+        }
+        if self.transmit && gate.wants_identification(now, !self.outgoing.is_empty()) {
+            return gate
+                .identify(now)
+                .map_or(Next::Wait, |(_, callsign)| Next::Identify(callsign));
+        }
+        let packet = match self.outgoing.try_recv() {
+            Ok(packet) => packet,
+            Err(TryRecvError::Empty) => return Next::Wait,
+            Err(TryRecvError::Disconnected) => return Next::Stop,
+        };
+        // Until transmission is on, every packet is refused, before the gate
+        // charges anything (D104).
+        let frame = KissSession::frame(&packet).ok().filter(|_| self.transmit);
+        let slot = frame.as_ref().and_then(|_| gate.admit(&packet, now).ok());
+        frame.zip(slot).map_or(Next::Refused, |(frame, slot)| {
+            Next::Packet(packet, frame, slot)
+        })
     }
 
     fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
@@ -324,5 +358,8 @@ impl<P: Read + Write> Driver<P> {
     }
 }
 
+mod identify;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_identify;

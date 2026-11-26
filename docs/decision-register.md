@@ -1920,6 +1920,38 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - a third radio driver is planned, or `kouneli-iface` is within 500 lines of its budget again: split the radio rules out then;
   - the radio rules need a stricter review tier than `kouneli-iface`'s.
 
+### D108. The KISS driver identifies its station (ADR 0015 decision 4, D106)
+
+- **Why:** item 12's step 4, for KISS. The gate decides when a station must identify (D106); the driver has to send it.
+- **Choice:**
+  - **`KissConfig::identification`:**
+    - needed in the amateur region, where `KissConfigError::Amateur` now means no callsign;
+    - refused anywhere else, as `CallsignOutsideAmateur`, as D106 decided.
+  - **An interval too short to hold an identification, the driver's turn and the longest packet after it is refused** (`IntervalTooShort`, through `TransmitGate::identification_fits`).
+    - Otherwise the driver would identify over and over and send nothing else, since each packet would wait for a fresher identification than the last.
+    - The driver's turn is one timed read, 100 ms, and with flow control a READY's wait, 5 s, more.
+    - At 1 minute this refuses only bit rates below about 90 bit/s, with the default TNC settings.
+  - **The driver identifies whenever the gate wants it:**
+    - before a queued packet;
+    - on the interval while it sends;
+    - once more as it stops, if it has sent since.
+
+    Before a packet and on the interval, it does this only once the radio is free and the session may hand a frame over, so READY flow control and the airtime limit apply to it as to a packet. It decides between identifying and the next packet under one lock of the gate, at one time, so a packet it then takes is never refused for want of an identification. The frame is a data frame on port 0, as the reference sends it.
+  - **As it stops,** it identifies only if the interface was dropped with the TNC set up, once the last frame is over, without waiting for a READY. After the port failed or hung up nothing can be sent, so it neither waits nor tries, and the interface reads as closed at once.
+  - **A write that fails leaves the identification owed** (`TransmitGate::identification_lost`): another start of the same TNC, which shares its gate, identifies before anything else. The airtime stays charged.
+  - **A held TNC never identifies** (D104): its packets never reach the gate, so it owes nothing.
+  - **Tests alone can shorten the interval below a minute** (`Identification::every`, `cfg(test)`), so the driver's tests don't wait minutes.
+  - **`KissSession` takes an amateur configuration with a callsign.** It has no I/O and sends nothing itself; the gate is what holds a packet back until the station has identified.
+- **What it doesn't do:**
+  - the RNode's identification, the next PR;
+  - let `kounelid` take a callsign, or the amateur region: `kounelid` still refuses amateur use, and gives every KISS TNC no callsign;
+  - identify after the port fails or hangs up, which nothing can;
+  - make sure the identification at the end is written before `kounelid` exits. The driver's thread isn't joined, so a daemon that exits at once may not sign off. The PR that lets `kounelid` take a callsign needs a stop that waits for it;
+  - identify early. On the interval it comes up to a turn (100 ms) after it's due, or with flow control up to a READY's wait (5 s);
+  - avoid an identification before a queued packet that is then refused, such as an encrypted one: at most one an interval, as nothing was sent.
+- **Budget:** `kouneli-iface` is at 9,904 of its 10,000 lines, within D107's 500. The RNode's part may not fit in the 96 left, so the radio split (D107) is likely due first.
+- **Revisit when:** item 8 settles the amateur rules, or a real TNC shows that identification frames need a pause before or after them.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

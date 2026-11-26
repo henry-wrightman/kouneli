@@ -167,6 +167,7 @@ impl KissArgs {
             },
             flow_control: self.flow_control,
             max_frame: self.max_frame.ok_or(need(MAX_FRAME))?,
+            identification: None,
         };
         Kiss::new(config, port.link()).map_err(ArgsError::KissRefused)?;
         Ok(Some((port, config)))

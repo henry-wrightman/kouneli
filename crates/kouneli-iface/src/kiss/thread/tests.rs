@@ -19,14 +19,14 @@ use crate::radio::{ChannelSpan, Region};
 use crate::{FrameDecoder, Framing, Interface, InterfaceId, InterfaceKind};
 use kouneli_types::limits::MTU;
 
-const ID: InterfaceId = InterfaceId::new(9);
+pub(super) const ID: InterfaceId = InterfaceId::new(9);
 
-fn ms(n: u64) -> Duration {
+pub(super) fn ms(n: u64) -> Duration {
     Duration::from_millis(n)
 }
 
 /// Runs `body` on its own thread and fails if it takes over 40 s.
-fn within(body: fn()) {
+pub(super) fn within(body: fn()) {
     let (tx, rx) = mpsc::sync_channel(1);
     thread::spawn(move || {
         body();
@@ -35,7 +35,7 @@ fn within(body: fn()) {
     rx.recv_timeout(Duration::from_secs(40)).unwrap();
 }
 
-fn tnc(persistence: u8, slot_time: Duration) -> TncSettings {
+pub(super) fn tnc(persistence: u8, slot_time: Duration) -> TncSettings {
     TncSettings {
         tx_delay: ms(300),
         persistence,
@@ -45,7 +45,7 @@ fn tnc(persistence: u8, slot_time: Duration) -> TncSettings {
 }
 
 /// 9,600 baud in the EU's 10% sub-band, so frames clear the gate quickly.
-fn config(flow_control: bool) -> KissConfig {
+pub(super) fn config(flow_control: bool) -> KissConfig {
     KissConfig {
         region: Region::Eu868,
         channel: ChannelSpan {
@@ -57,21 +57,22 @@ fn config(flow_control: bool) -> KissConfig {
         tnc: tnc(100, ms(40)),
         flow_control,
         max_frame: MTU,
+        identification: None,
     }
 }
 
 /// A frame the TNC read, and when.
-type Seen = (Instant, Vec<u8>);
+pub(super) type Seen = (Instant, Vec<u8>);
 
 /// The fake TNC's side: every frame it reads, and its end of the stream.
-struct Tnc {
-    frames: mpsc::Receiver<Seen>,
+pub(super) struct Tnc {
+    pub(super) frames: mpsc::Receiver<Seen>,
     stream: TcpStream,
 }
 
 impl Tnc {
     /// Frames read until one satisfies `done`, or panics after 8 s.
-    fn until(&self, done: impl Fn(&[u8]) -> bool) -> Vec<Seen> {
+    pub(super) fn until(&self, done: impl Fn(&[u8]) -> bool) -> Vec<Seen> {
         let deadline = Instant::now().checked_add(Duration::from_secs(8)).unwrap();
         let mut seen = Vec::new();
         loop {
@@ -87,19 +88,19 @@ impl Tnc {
 
     /// The next data frame the driver writes, without its command byte, and
     /// when it was read.
-    fn data(&self) -> (Instant, Vec<u8>) {
+    pub(super) fn data(&self) -> (Instant, Vec<u8>) {
         let (at, frame) = self.until(|frame| frame[0] == 0x00).pop().unwrap();
         (at, frame[1..].to_vec())
     }
 
     /// Writes `content` to the driver as one KISS frame.
-    fn write(&mut self, content: &[u8]) {
+    pub(super) fn write(&mut self, content: &[u8]) {
         let frame = Framing::Kiss.encode(content);
         self.stream.write_all(&frame).unwrap();
     }
 
     /// Writes a data frame on port 0 carrying `packet`.
-    fn send(&mut self, packet: &[u8]) {
+    pub(super) fn send(&mut self, packet: &[u8]) {
         let mut frame = vec![0x00];
         frame.extend_from_slice(packet);
         self.write(&frame);
@@ -107,7 +108,7 @@ impl Tnc {
 }
 
 /// A fake TNC listening on loopback, and the driver's end of a connection.
-fn tnc_pair() -> (TcpStream, Tnc) {
+pub(super) fn tnc_pair() -> (TcpStream, Tnc) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = connect_tnc(listener.local_addr().unwrap()).unwrap();
     let (stream, _) = listener.accept().unwrap();
@@ -128,14 +129,14 @@ fn tnc_pair() -> (TcpStream, Tnc) {
 }
 
 /// A KISS interface for `config` connected over TCP to a fake TNC.
-fn connected(config: KissConfig) -> (Interface, Tnc) {
+pub(super) fn connected(config: KissConfig) -> (Interface, Tnc) {
     let (port, tnc) = tnc_pair();
     let kiss = Kiss::new(config, KissLink::Tcp).unwrap().transmitting();
     (kiss.start(ID, port).unwrap(), tnc)
 }
 
 /// Polls `check` until it holds, or panics after `limit`.
-fn soon(limit: Duration, mut check: impl FnMut() -> bool) {
+pub(super) fn soon(limit: Duration, mut check: impl FnMut() -> bool) {
     let deadline = Instant::now().checked_add(limit).unwrap();
     while !check() {
         assert!(Instant::now() < deadline, "not within {limit:?}");

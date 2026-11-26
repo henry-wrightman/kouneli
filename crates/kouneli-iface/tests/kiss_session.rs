@@ -14,7 +14,9 @@ use core::time::Duration;
 use kouneli_iface::kiss::{
     KissConfig, KissConfigError, KissSendError, KissSession, OPEN_DELAY, READY_TIMEOUT, TncSettings,
 };
-use kouneli_iface::radio::{ChannelSpan, DutyCycleError, HostLink, Refusal, Region, RegionError};
+use kouneli_iface::radio::{
+    Callsign, ChannelSpan, DutyCycleError, HostLink, Identification, Refusal, Region, RegionError,
+};
 use kouneli_types::limits::MTU;
 
 fn ms(n: u64) -> Duration {
@@ -40,6 +42,7 @@ fn config(flow_control: bool) -> KissConfig {
         },
         flow_control,
         max_frame: MTU,
+        identification: None,
     }
 }
 
@@ -82,13 +85,49 @@ fn radio_1_a_configuration_the_region_refuses_is_refused() {
 }
 
 #[test]
-fn crypto_1_the_amateur_region_is_refused_until_a_tnc_can_identify() {
+fn crypto_1_the_amateur_region_is_refused_without_a_callsign() {
     let mut amateur = config(false);
     amateur.region = Region::Amateur;
     assert_eq!(
         KissSession::new(amateur).err(),
         Some(KissConfigError::Amateur)
     );
+}
+
+#[test]
+fn an_amateur_tnc_needs_a_callsign_and_a_licence_free_one_takes_none() {
+    let call = Identification::with_default_interval(Callsign::new("M0ABC").unwrap());
+    let mut amateur = config(false);
+    amateur.region = Region::Amateur;
+    amateur.identification = Some(call);
+    assert!(KissSession::new(amateur).is_ok());
+    let link = HostLink {
+        bits_per_second: NonZeroU32::new(9_600).unwrap(),
+        device_delay: ms(50),
+    };
+    assert!(
+        amateur
+            .gate(link)
+            .unwrap()
+            .wants_identification(ms(0), true)
+    );
+    // A callsign on a licence-free channel is a mistake, not identification.
+    let mut eu = config(false);
+    eu.identification = Some(call);
+    assert_eq!(
+        KissSession::new(eu).err(),
+        Some(KissConfigError::CallsignOutsideAmateur)
+    );
+    assert_eq!(
+        eu.gate(link).err(),
+        Some(KissConfigError::CallsignOutsideAmateur)
+    );
+    assert!(
+        KissConfigError::CallsignOutsideAmateur
+            .to_string()
+            .contains("amateur")
+    );
+    assert!(KissConfigError::Amateur.to_string().contains("callsign"));
 }
 
 #[test]
