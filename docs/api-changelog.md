@@ -2,6 +2,20 @@
 
 What changed in the public API (spec §12), in the vectors (`spec/vectors/`), and in the other Kouneli items an application such as Kizuna links in (`kouneli-runner`, `kouneli-iface`, `kouneli-wire`, `kouneli-types::limits`), between the commits an application pins. Newest first. An application pins Kouneli by commit; each section names the commit to move to.
 
+## Since the rename
+
+Station identification on amateur channels (D106, D108), and the radio rules moved to a crate of their own (D109). The commit to move to is named once this change merges. Nothing on the wire changed, and §12 and the vectors are unchanged; `kounelid` still refuses amateur use.
+
+### What breaks the build
+
+- **`KissConfig` has a new field, `identification`:** the operator's callsign and how often to identify. Give `None` off amateur channels; a callsign elsewhere is refused (`KissConfigError::CallsignOutsideAmateur`).
+- **An RNode's transmit gate is `config.gate()`,** where it was `TransmitGate::new(&config)`.
+
+### What doesn't change
+
+- **`kouneli_iface::radio`** still names everything it did. It is now the crate `kouneli-radio`, re-exported there.
+- **Licence-free KISS and RNode setups** behave as before.
+
 ## The rename to Kouneli
 
 Ami is now Kouneli (D105). The commit to move to is named once this change merges; an application pinned to `4d84530` applies this section and the one below it. Nothing on the wire changed, so nodes before and after the rename work together. But every build that names a crate, type or flag must follow.

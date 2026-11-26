@@ -16,7 +16,7 @@ use std::time::Instant;
 use core::time::Duration;
 
 use kouneli_iface::radio::{Bandwidth, Channel, CodingRate, LoraParams, Region, SpreadingFactor};
-use kouneli_iface::rnode::{RnodeConfig, TransmitGate, open_port, start};
+use kouneli_iface::rnode::{RnodeConfig, open_port, start};
 use kouneli_iface::{FrameDecoder, Framing, Interface, InterfaceId, InterfaceKind};
 use kouneli_types::Destination;
 use kouneli_types::limits::MTU;
@@ -235,7 +235,7 @@ fn radio_1_the_driver_writes_a_frame_only_once_the_radio_is_free() {
 
 fn radio_1_the_driver_writes_a_frame_only_once_the_radio_is_free_body() {
     let slow = config(Region::Us915, 915_000_000, Bandwidth::Khz500, 9);
-    let airtime = TransmitGate::new(&slow).unwrap().airtime(200).unwrap();
+    let airtime = slow.gate().unwrap().airtime(200).unwrap();
     let (port, device) = device(true);
     let interface = start(ID, port, slow).unwrap();
     device.configured();

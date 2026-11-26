@@ -17,6 +17,7 @@ publish = false
 kouneli-types = { path = "crates/kouneli-types" }
 kouneli-crypto = { path = "crates/kouneli-crypto" }
 kouneli-wire = { path = "crates/kouneli-wire" }
+kouneli-radio = { path = "crates/kouneli-radio" }
 kouneli-route = { path = "crates/kouneli-route" }
 kouneli-link = { path = "crates/kouneli-link" }
 kouneli-iface = { path = "crates/kouneli-iface" }

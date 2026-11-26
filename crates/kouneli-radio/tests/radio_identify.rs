@@ -9,7 +9,7 @@
 use core::num::NonZeroU32;
 use core::time::Duration;
 
-use kouneli_iface::radio::{
+use kouneli_radio::{
     AirtimeModel, BitRateAirtime, CALLSIGN_FRAME_LEN, Callsign, ChannelSpan, HostLink,
     IDENTIFICATION_INTERVAL, Identification, IdentificationError, Refusal, Region, TransmitGate,
 };
@@ -286,7 +286,7 @@ fn a_refused_identification_changes_nothing() {
     let mut gate = amateur_gate(10 * MINUTE);
     let (id, _) = gate.identify(Duration::ZERO).unwrap();
     // Booked further ahead than the backlog allows.
-    while gate.free_at() <= id.end + kouneli_iface::radio::MAX_BACKLOG {
+    while gate.free_at() <= id.end + kouneli_radio::MAX_BACKLOG {
         gate.admit(&plain(400), id.end).unwrap();
     }
     let free_at = gate.free_at();

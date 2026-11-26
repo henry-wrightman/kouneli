@@ -435,6 +435,7 @@ dependencies = [
 name = "kouneli-iface"
 version = "0.0.0"
 dependencies = [
+ "kouneli-radio",
  "kouneli-types",
  "kouneli-wire",
  "nix",
@@ -471,6 +472,14 @@ dependencies = [
  "kouneli-mode",
  "kouneli-route",
  "kouneli-transfer",
+ "kouneli-types",
+ "kouneli-wire",
+]
+
+[[package]]
+name = "kouneli-radio"
+version = "0.0.0"
+dependencies = [
  "kouneli-types",
  "kouneli-wire",
 ]

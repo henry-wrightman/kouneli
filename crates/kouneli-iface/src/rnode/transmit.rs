@@ -1,6 +1,7 @@
 //! The RNode's transmit gate (spec §7, invariants RADIO-1 and CRYPTO-1,
 //! decision register D64): the radio-neutral [`TransmitGate`] with LoRa's
-//! airtime and the RNode's serial link (ADR 0015 decision 2).
+//! airtime and the RNode's serial link (ADR 0015 decision 2), built by
+//! [`RnodeConfig::gate`].
 
 use core::num::NonZeroU32;
 use core::time::Duration;
@@ -38,14 +39,16 @@ const RNODE_LINK: HostLink = HostLink {
     device_delay: DEVICE_DELAY_ALLOWANCE,
 };
 
-impl TransmitGate {
-    /// A gate for an RNode set up as `config`, with no frames sent yet.
+impl RnodeConfig {
+    /// The transmit gate for an RNode set up as this says, with no frames
+    /// sent yet.
     ///
     /// # Errors
     ///
     /// [`ConfigError`] if the region refuses the channel or the transmit
     /// power, or its airtime limit can't be set up.
-    pub fn new(config: &RnodeConfig) -> Result<Self, ConfigError> {
+    pub fn gate(&self) -> Result<TransmitGate, ConfigError> {
+        let config = self;
         let rules = config.rules()?;
         let lora = LoraParams::new(
             config.spreading_factor,
@@ -56,7 +59,7 @@ impl TransmitGate {
             preamble_symbols: PREAMBLE_ALLOWANCE,
             ..lora
         });
-        Self::with(rules, airtime, RNODE_LINK).map_err(ConfigError::Airtime)
+        TransmitGate::with(rules, airtime, RNODE_LINK).map_err(ConfigError::Airtime)
     }
 }
 

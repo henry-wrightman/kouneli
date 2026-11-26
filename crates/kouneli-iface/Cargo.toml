@@ -1,6 +1,6 @@
 [package]
 name = "kouneli-iface"
-description = "Interface drivers: TCP, UDP, RNode serial or Bluetooth"
+description = "Interface drivers: TCP, UDP, RNode serial or Bluetooth, KISS TNCs"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,6 +14,7 @@ serial = ["dep:nix"]
 
 [dependencies]
 nix = { workspace = true, optional = true }
+kouneli-radio.workspace = true
 kouneli-types.workspace = true
 kouneli-wire.workspace = true
 tokio = { workspace = true, features = ["rt", "net", "time", "io-util", "sync"] }

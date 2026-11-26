@@ -72,7 +72,7 @@ impl Rnode {
     /// power, or the device can't be set to the frequency.
     pub fn new(config: RnodeConfig) -> Result<Self, ConfigError> {
         Session::new(config)?;
-        let gate = TransmitGate::new(&config)?;
+        let gate = config.gate()?;
         Ok(Self {
             config,
             gate: Arc::new(Mutex::new(gate)),

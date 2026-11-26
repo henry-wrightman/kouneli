@@ -123,13 +123,6 @@ impl Identification {
         Ok(Self { callsign, interval })
     }
 
-    /// Identifying as `callsign` every `interval`, however short: for tests
-    /// alone, which can't wait a minute.
-    #[cfg(test)]
-    pub(crate) const fn every(callsign: Callsign, interval: Duration) -> Self {
-        Self { callsign, interval }
-    }
-
     /// Identifying as `callsign` every [`IDENTIFICATION_INTERVAL`].
     #[must_use]
     pub const fn with_default_interval(callsign: Callsign) -> Self {

@@ -28,6 +28,7 @@
 /crates/kouneli-types/      @henry-wrightman
 /crates/kouneli-crypto/     @henry-wrightman
 /crates/kouneli-wire/       @henry-wrightman
+/crates/kouneli-radio/      @henry-wrightman
 /crates/kouneli-route/      @henry-wrightman
 /crates/kouneli-link/       @henry-wrightman
 /crates/kouneli-iface/      @henry-wrightman

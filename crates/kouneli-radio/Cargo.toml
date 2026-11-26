@@ -1,0 +1,15 @@
+[package]
+name = "kouneli-radio"
+description = "Radio rules with no I/O: each region's limits, airtime, the transmit gate and station identification"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kouneli-types.workspace = true
+kouneli-wire.workspace = true
+
+[lints]
+workspace = true
