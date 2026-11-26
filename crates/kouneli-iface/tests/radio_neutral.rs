@@ -267,7 +267,7 @@ fn the_rnodes_gate_is_the_neutral_gate_with_its_lora_and_link() {
         rnode_link,
     )
     .unwrap();
-    let mut rnode = TransmitGate::new(&config).unwrap();
+    let mut rnode = config.gate().unwrap();
     for (len, at) in [(100, 0), (MTU, 1), (20, 2), (300, 3_600), (MTU, 3_601)] {
         let packet = vec![0x01; len];
         let now = Duration::from_secs(at);

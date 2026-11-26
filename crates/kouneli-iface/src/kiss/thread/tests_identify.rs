@@ -19,8 +19,7 @@ use kouneli_wire::{DestinationType, Flags, Packet, PacketType, Propagation};
 /// M0ABC's identification frame.
 const FRAME: &[u8; 15] = b"M0ABC\0\0\0\0\0\0\0\0\0\0";
 
-/// A 9,600 baud TNC on 70 cm, identifying as M0ABC every `interval`. Tests
-/// alone may set an interval under a minute.
+/// A 9,600 baud TNC on 70 cm, identifying as M0ABC every `interval`.
 fn amateur(interval: Duration) -> KissConfig {
     let callsign = Callsign::new("M0ABC").unwrap();
     KissConfig {
@@ -29,7 +28,7 @@ fn amateur(interval: Duration) -> KissConfig {
             frequency_hz: 433_500_000,
             width_hz: NonZeroU32::new(25_000).unwrap(),
         },
-        identification: Some(Identification::every(callsign, interval)),
+        identification: Some(Identification::new(callsign, interval).unwrap()),
         ..config(false)
     }
 }
@@ -99,19 +98,31 @@ fn while_it_sends_it_identifies_on_the_interval_then_goes_quiet() {
 }
 
 fn while_it_sends_it_identifies_on_the_interval_then_goes_quiet_body() {
-    let (interface, tnc) = connected(amateur(Duration::from_secs(3)));
-    let packet = plain(0x41, 60);
-    interface.send(packet.clone()).unwrap();
-    let (identified, frame) = tnc.data();
+    let minute = Duration::from_secs(60);
+    let mut kiss = Kiss::new(amateur(minute), KissLink::Tcp)
+        .unwrap()
+        .transmitting();
+    // An earlier start of the same TNC identified, then sent, nearly a
+    // minute ago on the gate's clock, rather than the test waiting a minute:
+    // the interval runs out half a second after the TNC is set up.
+    kiss.epoch = std::time::Instant::now()
+        .checked_sub(minute.checked_sub(ms(2_500)).unwrap())
+        .unwrap();
+    {
+        let mut gate = kiss.gate.lock().unwrap();
+        let (id, _) = gate.identify(Duration::ZERO).unwrap();
+        gate.admit(&plain(0x41, 60), id.end).unwrap();
+        assert_eq!(gate.next_identification(), Some(minute));
+    }
+    let (port, tnc) = tnc_pair();
+    let interface = kiss.start(ID, port).unwrap();
+    // With nothing to send, it identifies once the interval is out, and not
+    // before.
+    tnc.until(|frame| frame[0] == 0x05);
+    assert!(no_data_for(&tnc, ms(250)));
+    let (at, frame) = tnc.data();
     assert_eq!(frame, FRAME);
-    assert_eq!(tnc.data().1, packet);
-    // With nothing more to send, it identifies once the interval is out.
-    let (again, frame) = tnc.data();
-    assert_eq!(frame, FRAME);
-    // Booked the interval after the first was, which was written, and read
-    // here, a little later.
-    let interval = Duration::from_secs(3).checked_sub(ms(50)).unwrap();
-    assert!(again >= identified.checked_add(interval).unwrap());
+    assert!(at >= kiss.epoch.checked_add(minute).unwrap());
     // Then, having sent nothing since, it neither identifies again nor as
     // it stops.
     assert!(no_data_for(&tnc, ms(1_000)));
@@ -127,7 +138,7 @@ fn a_held_tnc_never_identifies() {
 fn a_held_tnc_never_identifies_body() {
     let (port, tnc) = tnc_pair();
     // Transmission off, as outside this crate's tests (D104).
-    let kiss = Kiss::new(amateur(Duration::from_secs(3)), KissLink::Tcp).unwrap();
+    let kiss = Kiss::new(amateur(Duration::from_secs(600)), KissLink::Tcp).unwrap();
     let interface = kiss.start(ID, port).unwrap();
     interface.send(plain(0x41, 60)).unwrap();
     tnc.until(|frame| frame[0] == 0x05);
@@ -141,15 +152,18 @@ fn a_held_tnc_never_identifies_body() {
 
 #[test]
 fn an_interval_that_cant_hold_an_identification_and_a_packet_is_refused() {
-    // It would identify over and over, sending nothing else. The driver's
-    // own turn counts, and with flow control a READY's wait.
-    let short = Kiss::new(amateur(ms(400)), KissLink::Tcp);
-    assert_eq!(short.err(), Some(KissConfigError::IntervalTooShort));
-    assert!(Kiss::new(amateur(Duration::from_secs(3)), KissLink::Tcp).is_ok());
-    let flow = KissConfig {
-        flow_control: true,
-        ..amateur(Duration::from_secs(3))
+    // It would identify over and over, sending nothing else. At a minute,
+    // 50 bit/s can't carry a whole packet and an identification; 88 bit/s
+    // can, with the driver's own turn, but not with a READY's wait too.
+    let slow = |bits: u32, flow_control: bool| KissConfig {
+        bits_per_second: NonZeroU32::new(bits).unwrap(),
+        flow_control,
+        ..amateur(Duration::from_secs(60))
     };
+    let short = Kiss::new(slow(50, false), KissLink::Tcp);
+    assert_eq!(short.err(), Some(KissConfigError::IntervalTooShort));
+    assert!(Kiss::new(slow(88, false), KissLink::Tcp).is_ok());
+    let flow = slow(88, true);
     assert_eq!(
         Kiss::new(flow, KissLink::Tcp).err(),
         Some(KissConfigError::IntervalTooShort)

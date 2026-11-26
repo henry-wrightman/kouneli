@@ -84,7 +84,7 @@ const EU: (Region, u64, Bandwidth) = (Region::Eu868, 868_100_000, Bandwidth::Khz
 const TEN_PERCENT: (Region, u64, Bandwidth) = (Region::Eu868, 869_525_000, Bandwidth::Khz125);
 
 fn gate((region, frequency_hz, bandwidth): (Region, u64, Bandwidth)) -> TransmitGate {
-    TransmitGate::new(&config(region, frequency_hz, bandwidth)).unwrap()
+    config(region, frequency_hz, bandwidth).gate().unwrap()
 }
 
 #[test]
@@ -150,7 +150,7 @@ fn a_refused_packet_changes_nothing() {
 fn a_frame_costs_its_parts_time_on_air() {
     let config = config(EU.0, EU.1, EU.2);
     let lora = lora(&config);
-    let gate = TransmitGate::new(&config).unwrap();
+    let gate = config.gate().unwrap();
     let part = MAX_LORA_PAYLOAD - PART_HEADER_ALLOWANCE;
     let on_air = |len| lora.time_on_air(len).unwrap();
     // One part, with room for the device's header, up to a full one.
@@ -250,7 +250,7 @@ fn radio_1_the_ten_percent_band_caps_transmit_power_at_500_mw() {
         max_dbm: 26,
     };
     assert_eq!(Session::new(over).err(), Some(refused));
-    assert_eq!(TransmitGate::new(&over).err(), Some(refused));
+    assert_eq!(over.gate().err(), Some(refused));
     // So does a channel that reaches into the band: 869.3875–869.5125 MHz.
     over.channel.frequency_hz = 869_450_000;
     assert_eq!(Session::new(over).err(), Some(refused));

@@ -1949,8 +1949,29 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - make sure the identification at the end is written before `kounelid` exits. The driver's thread isn't joined, so a daemon that exits at once may not sign off. The PR that lets `kounelid` take a callsign needs a stop that waits for it;
   - identify early. On the interval it comes up to a turn (100 ms) after it's due, or with flow control up to a READY's wait (5 s);
   - avoid an identification before a queued packet that is then refused, such as an encrypted one: at most one an interval, as nothing was sent.
-- **Budget:** `kouneli-iface` is at 9,904 of its 10,000 lines, within D107's 500. The RNode's part may not fit in the 96 left, so the radio split (D107) is likely due first.
+- **Budget:** `kouneli-iface` was then at 9,904 of its 10,000 lines, within D107's 500, so the radio rules moved out for the RNode's part (D109).
 - **Revisit when:** item 8 settles the amateur rules, or a real TNC shows that identification frames need a pause before or after them.
+
+### D109. The radio rules move to `kouneli-radio`
+
+- **Why:** the KISS driver's identification (D108) left `kouneli-iface` at 9,904 of its 10,000 lines. The RNode's needs about 180 more, and D107's trigger for the split, within 500 lines of the budget, was met.
+- **Choice (the human's, 2026-11-26):** split, along D100's seam, rather than raise the budget again.
+  - **What moves:**
+    - `kouneli-iface::radio` becomes the crate `kouneli-radio`, unchanged: the region limits, airtime for LoRa and a bit rate, the duty-cycle limiter, the transmit gate and station identification;
+    - its two test files that use nothing else, `radio_limits.rs` and `radio_identify.rs`. The nine RADIO-1 and CRYPTO-1 tests in `radio_limits.rs` are named under the new crate in `spec/invariants.toml`.
+  - **What stays:** the drivers, and the tests that use an RNode's configuration (`radio_neutral.rs`, `rnode_transmit.rs`).
+  - **`kouneli-iface` re-exports it as `kouneli_iface::radio`,** so no driver, the runner, `kounelid` or `kouneli-sim` changes.
+  - **One name changes:** an RNode's gate was built by `TransmitGate::new(&RnodeConfig)`, a method only `TransmitGate`'s own crate may add. It is now `RnodeConfig::gate()`, as a KISS TNC's is `KissConfig::gate(link)`.
+  - **It depends on `kouneli-types` and `kouneli-wire` only,** as the module did. `kouneli-iface` may now depend on it too.
+  - **It is merged after an adversarial review,** as the other crates whose rules decide what goes on air or on the wire are. In `kouneli-iface` a human merged after an agent's review.
+  - **Budgets:** `kouneli-radio` 2,500, holding about 1,900 now. `kouneli-iface` goes from 10,000 to 9,000, holding about 8,000.
+  - **The KISS driver's tests no longer set an interval under a minute.** That needed a constructor only this crate's tests could reach, and a crate's `cfg(test)` doesn't cross crates. Instead:
+    - the interval test moves the shared gate's clock a minute back;
+    - the too-short-interval test uses a slow bit rate at a minute.
+
+    No interval under a minute can be built anywhere.
+- **What it doesn't do:** change any rule or behaviour, or have `kouneli-sim` depend on `kouneli-radio` directly. It still reaches it through `kouneli-iface`.
+- **Revisit when:** `kouneli-sim` should depend on `kouneli-radio` directly. It can't drop `kouneli-iface` for it alone, as it also uses the RNode's device delay (`kouneli_iface::rnode::DEVICE_DELAY_ALLOWANCE`).
 
 ## Deferred past the MVP
 

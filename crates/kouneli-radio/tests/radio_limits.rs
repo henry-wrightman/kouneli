@@ -7,7 +7,7 @@
 
 use core::time::Duration;
 
-use kouneli_iface::radio::{
+use kouneli_radio::{
     AirtimeLimit, Bandwidth, Channel, CodingRate, DutyCycleError, DutyCycleLimiter, LimitError,
     LoraParams, Region, RegionError, SpreadingFactor,
 };

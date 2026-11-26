@@ -15,54 +15,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "kouneli-crypto"
-version = "0.0.0"
-dependencies = [
- "aes",
- "kouneli-types",
- "cbc",
- "ed25519-dalek",
- "getrandom 0.2.17",
- "hkdf",
- "hmac",
- "sha2",
- "subtle",
- "x25519-dalek",
- "zeroize",
-]
-
-[[package]]
-name = "kouneli-iface"
-version = "0.0.0"
-dependencies = [
- "kouneli-types",
- "kouneli-wire",
- "tokio",
-]
-
-[[package]]
-name = "kouneli-iface-fuzz"
-version = "0.0.0"
-dependencies = [
- "kouneli-iface",
- "kouneli-types",
- "kouneli-wire",
- "libfuzzer-sys",
-]
-
-[[package]]
-name = "kouneli-types"
-version = "0.0.0"
-
-[[package]]
-name = "kouneli-wire"
-version = "0.0.0"
-dependencies = [
- "kouneli-crypto",
- "kouneli-types",
-]
-
-[[package]]
 name = "arbitrary"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -289,6 +241,63 @@ checksum = "1c00acbd29eabad4a2392fa0e921c874934dbbf4194312ad20f04a0ed67a3cb3"
 dependencies = [
  "getrandom 0.4.3",
  "libc",
+]
+
+[[package]]
+name = "kouneli-crypto"
+version = "0.0.0"
+dependencies = [
+ "aes",
+ "cbc",
+ "ed25519-dalek",
+ "getrandom 0.2.17",
+ "hkdf",
+ "hmac",
+ "kouneli-types",
+ "sha2",
+ "subtle",
+ "x25519-dalek",
+ "zeroize",
+]
+
+[[package]]
+name = "kouneli-iface"
+version = "0.0.0"
+dependencies = [
+ "kouneli-radio",
+ "kouneli-types",
+ "kouneli-wire",
+ "tokio",
+]
+
+[[package]]
+name = "kouneli-iface-fuzz"
+version = "0.0.0"
+dependencies = [
+ "kouneli-iface",
+ "kouneli-types",
+ "kouneli-wire",
+ "libfuzzer-sys",
+]
+
+[[package]]
+name = "kouneli-radio"
+version = "0.0.0"
+dependencies = [
+ "kouneli-types",
+ "kouneli-wire",
+]
+
+[[package]]
+name = "kouneli-types"
+version = "0.0.0"
+
+[[package]]
+name = "kouneli-wire"
+version = "0.0.0"
+dependencies = [
+ "kouneli-crypto",
+ "kouneli-types",
 ]
 
 [[package]]
