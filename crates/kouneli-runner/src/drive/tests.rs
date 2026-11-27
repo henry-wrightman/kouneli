@@ -7,10 +7,12 @@ use kouneli_core::{Aspect, InboundConfig, Inboxes, Kouneli};
 use kouneli_iface::{
     Interface, InterfaceId, QUEUE_LEN, TcpConfig, connect_tcp, listen_tcp, open_udp,
 };
-use kouneli_node::{ANNOUNCE_INTERVAL, Engine, IdentityKeys, Millis, NodeBackend, RouterConfig};
+use kouneli_node::{
+    ANNOUNCE_INTERVAL, Engine, IdentityKeys, Millis, NodeBackend, ROOM_RETRY, RouterConfig,
+};
 use tokio::time::Instant;
 
-use super::{RETRY, flush, prepare};
+use super::{flush, prepare};
 use crate::clock;
 use crate::node::{Backend, Shared};
 
@@ -72,7 +74,7 @@ fn frames_waiting_for_an_interface_bring_the_next_look_close() {
     open(&network, InterfaceId::new(1), now);
     register(&network, now);
     let at = prepare(&network, &[], &shared, now);
-    assert!(at <= Instant::now() + RETRY);
+    assert!(at <= Instant::now() + Duration::from_millis(ROOM_RETRY.0));
     assert_eq!(network.backend().engine().queued(), 1, "the frame waits");
     assert_eq!(shared.frames_dropped.load(Ordering::Relaxed), 0);
 }
@@ -110,7 +112,7 @@ fn a_relay_held_for_a_full_interface_brings_the_next_look_close() {
             .receive(InterfaceId::new(2), &announce, now);
         let at = prepare(&relay, &[full], &shared, now);
         assert!(relay.backend().engine().relays_held());
-        assert!(at <= Instant::now() + RETRY);
+        assert!(at <= Instant::now() + Duration::from_millis(ROOM_RETRY.0));
     });
 }
 

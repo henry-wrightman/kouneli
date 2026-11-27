@@ -2025,6 +2025,16 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - identify on SIGKILL, or on a signal other than SIGINT and SIGTERM.
 - **Revisit when:** item 8 settles the amateur rules, or `kounelid` runs somewhere signals don't reach it, such as a service manager that stops it another way.
 
+### D112. When a driver looks again moves into `kouneli-node` (ADR 0014 decision 2)
+
+- **Why:** the browser gateway's first step. ADR 0014 has the browser node's driver share the rules `kouneli-runner`'s applies, in `kouneli-node`, before `kouneli-wasm` exists (§2 principle 5). The emission-time arithmetic was there already (D58). How soon to look again while frames wait was in the runner's driver: a second after a failed emission-time write, and 5 ms while frames or a relay wait for a full interface.
+- **Choice:**
+  - `Engine::look_again_within`, with `EMISSION_RETRY` (1 s) and `ROOM_RETRY` (5 ms). It is a delay, not a time: a driver takes the earlier of it and `next_wake`, and counts the delay from its own clock, as the runner did.
+  - The runner's driver calls it, and its emission-time store waits `EMISSION_RETRY` between failed writes. Its behaviour is unchanged.
+- **What was there already:** the ADR's "choice of what to send next" is `Engine::next_frame_where`, which the runner and the simulator both call, so with this the step is done.
+- **What it doesn't do:** move the rest of the driver's loop. Ticking when `next_wake` passes, storing the emission time before taking frames, and taking frames only for interfaces with room are each one engine call, which the simulator's loop makes too. Opening an interface that doesn't allow encryption, and reporting frames that ended on air, stay with the runner, as the browser's one WebSocket allows encryption and has no air.
+- **Revisit when:** `kouneli-wasm`'s driver needs more of the loop than this.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

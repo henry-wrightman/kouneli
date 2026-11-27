@@ -4,6 +4,7 @@
 //! arrived, and takes frames to send.
 
 mod announce;
+mod driver;
 mod error;
 mod forward;
 mod group_keys;
@@ -36,6 +37,7 @@ use crate::path_waits::PathWaits;
 use crate::relay_links::RelayLinks;
 use kouneli_delivery::{Holds, Receipts, SeenPackets};
 
+pub use driver::{EMISSION_RETRY, ROOM_RETRY};
 pub use error::NodeError;
 pub use forward::FORWARDED_MAX;
 pub use group_member::SLOT_PROOFS_MAX;

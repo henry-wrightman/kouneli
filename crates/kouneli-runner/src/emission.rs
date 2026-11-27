@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use kouneli_node::{EMISSION_TIME_MAX, Engine};
+use kouneli_node::{EMISSION_RETRY, EMISSION_TIME_MAX, Engine};
 
 use crate::keys::current_user;
 
@@ -28,9 +28,9 @@ const READ_MAX: usize = 32;
 /// Write permission for group and others.
 const OTHERS_WRITE: u32 = 0o022;
 
-/// How long to wait after a failed write before trying again. Frames wait
-/// meanwhile.
-pub(crate) const RETRY_AFTER: Duration = Duration::from_secs(1);
+/// How long to wait after a failed write before trying again, as the
+/// driver looks again then (D58). Frames wait meanwhile.
+pub(crate) const RETRY_AFTER: Duration = Duration::from_millis(EMISSION_RETRY.0);
 
 /// Why the emission-time file couldn't be read.
 #[derive(Debug, PartialEq, Eq)]

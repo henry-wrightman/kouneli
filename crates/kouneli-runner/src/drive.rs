@@ -18,9 +18,6 @@ use tokio::time::{Instant, sleep_until};
 use crate::node::{Backend, Shared};
 use crate::{clock, emission, radio};
 
-/// How soon to look again when frames wait for a full interface.
-const RETRY: Duration = Duration::from_millis(5);
-
 /// What one wait turned up.
 #[derive(Debug, Default)]
 struct Events {
@@ -85,17 +82,15 @@ fn prepare(
     emission::store_due(&shared.emission, &mut engine);
     flush(&mut engine, interfaces, shared, now);
     let at = Instant::from_std(clock::instant(engine.next_wake()));
-    if engine.emission_to_store().is_some() {
-        // A write failed and frames wait: try again in a second (D58).
-        let soon = Instant::now();
-        return at.min(soon.checked_add(emission::RETRY_AFTER).unwrap_or(soon));
-    }
-    // A relay held for a full interface isn't in `next_wake` (D40).
-    if engine.queued() == 0 && !engine.relays_held() {
+    // Frames waiting aren't in `next_wake` (D40, D58).
+    let Some(within) = engine.look_again_within() else {
         return at;
-    }
+    };
     let soon = Instant::now();
-    at.min(soon.checked_add(RETRY).unwrap_or(soon))
+    at.min(
+        soon.checked_add(Duration::from_millis(within.0))
+            .unwrap_or(soon),
+    )
 }
 
 /// Hands the engine's frames to interfaces with room. Frames for a full
