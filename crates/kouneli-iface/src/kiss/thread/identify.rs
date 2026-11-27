@@ -2,10 +2,9 @@
 //! identification the gate admits (spec §7, D106, D108).
 
 use std::io::{self, ErrorKind, Read, Write};
-use std::thread;
 
 use super::{Driver, KissSession};
-use crate::radio::MAX_BACKLOG;
+use crate::on_air;
 
 impl<P: Read + Write> Driver<P> {
     /// Identifies once more as the driver stops, if the interface was
@@ -17,18 +16,7 @@ impl<P: Read + Write> Driver<P> {
         if !self.transmit || !self.outgoing.is_closed() || !self.session.is_configured() {
             return;
         }
-        let wait = match self.gate.lock() {
-            Ok(gate) if gate.owes_identification() => {
-                gate.free_at().saturating_sub(self.epoch.elapsed())
-            }
-            _ => return,
-        };
-        thread::sleep(wait.min(MAX_BACKLOG));
-        let frame = match self.gate.lock() {
-            Ok(mut gate) => gate.identify(self.epoch.elapsed()).ok(),
-            Err(_) => None,
-        };
-        if let Some((_, frame)) = frame {
+        if let Some(frame) = on_air::sign_off(&self.gate, self.epoch) {
             let _ = self.identification(&frame);
         }
     }

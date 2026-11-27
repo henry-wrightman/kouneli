@@ -125,6 +125,21 @@ fn a_read_with_nothing_to_read_returns_after_the_timeout_body() {
     assert!(waited < Duration::from_secs(2), "{waited:?}");
 }
 
+/// The settings of the ADR 0005 captures.
+fn eu() -> RnodeConfig {
+    RnodeConfig {
+        region: Region::Eu868,
+        channel: Channel {
+            frequency_hz: 869_525_000,
+            bandwidth: Bandwidth::Khz125,
+        },
+        spreading_factor: SpreadingFactor::new(8).unwrap(),
+        coding_rate: CodingRate::Cr4_5,
+        tx_power_dbm: 0,
+        identification: None,
+    }
+}
+
 #[test]
 fn a_session_runs_over_the_port_to_a_configured_device() {
     within(a_session_runs_over_the_port_to_a_configured_device_body);
@@ -149,17 +164,7 @@ fn a_session_runs_over_the_port_to_a_configured_device_body() {
             }
         }
     });
-    let mut session = Session::new(RnodeConfig {
-        region: Region::Eu868,
-        channel: Channel {
-            frequency_hz: 869_525_000,
-            bandwidth: Bandwidth::Khz125,
-        },
-        spreading_factor: SpreadingFactor::new(8).unwrap(),
-        coding_rate: CodingRate::Cr4_5,
-        tx_power_dbm: 0,
-    })
-    .unwrap();
+    let mut session = Session::new(eu()).unwrap();
     let start = Instant::now();
     let mut configured = None;
     drive(

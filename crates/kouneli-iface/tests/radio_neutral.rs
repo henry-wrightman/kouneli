@@ -248,6 +248,7 @@ fn the_rnodes_gate_is_the_neutral_gate_with_its_lora_and_link() {
         spreading_factor: SpreadingFactor::new(9).unwrap(),
         coding_rate: CodingRate::Cr4_5,
         tx_power_dbm: 14,
+        identification: None,
     };
     let lora = LoraParams {
         preamble_symbols: PREAMBLE_ALLOWANCE,

@@ -15,7 +15,9 @@ use std::time::Instant;
 
 use core::time::Duration;
 
-use kouneli_iface::radio::{Bandwidth, Channel, CodingRate, LoraParams, Region, SpreadingFactor};
+use kouneli_iface::radio::{
+    Bandwidth, Callsign, Channel, CodingRate, Identification, LoraParams, Region, SpreadingFactor,
+};
 use kouneli_iface::rnode::{RnodeConfig, open_port, start};
 use kouneli_iface::{FrameDecoder, Framing, Interface, InterfaceId, InterfaceKind};
 use kouneli_types::Destination;
@@ -50,7 +52,13 @@ fn config(region: Region, frequency_hz: u64, bandwidth: Bandwidth, sf: u8) -> Rn
         spreading_factor: SpreadingFactor::new(sf).unwrap(),
         coding_rate: CodingRate::Cr4_5,
         tx_power_dbm: 10,
+        identification: (region == Region::Amateur).then(m0abc),
     }
+}
+
+/// M0ABC, at the default interval: what an amateur channel needs.
+fn m0abc() -> Identification {
+    Identification::with_default_interval(Callsign::new("M0ABC").unwrap())
 }
 
 fn us() -> RnodeConfig {
@@ -223,7 +231,8 @@ fn crypto_1_an_amateur_rnode_writes_nothing_encrypted_body() {
     interface.send(packet(DestinationType::Single, 60)).unwrap();
     let plain = packet(DestinationType::Plain, 61);
     interface.send(plain.clone()).unwrap();
-    // Only the plain one reaches the device.
+    // Only the plain one reaches the device, after the station identifies.
+    assert_eq!(&device.data().1[1..], b"M0ABC\0\0\0\0\0\0\0\0\0\0");
     assert_eq!(device.data().1[1..], plain[..]);
     assert_eq!(interface.stats().refused_radio, 1);
 }

@@ -11,8 +11,8 @@
 use core::time::Duration;
 
 use kouneli_iface::radio::{
-    Bandwidth, Channel, CodingRate, DutyCycleError, LoraParams, MAX_LORA_PAYLOAD, Region,
-    SpreadingFactor,
+    Bandwidth, Callsign, Channel, CodingRate, DutyCycleError, Identification, LoraParams,
+    MAX_LORA_PAYLOAD, Region, SpreadingFactor,
 };
 use kouneli_iface::rnode::{
     ConfigError, DEVICE_DELAY_ALLOWANCE, MAX_BACKLOG, PART_HEADER_ALLOWANCE, PREAMBLE_ALLOWANCE,
@@ -32,7 +32,13 @@ fn config(region: Region, frequency_hz: u64, bandwidth: Bandwidth) -> RnodeConfi
         spreading_factor: SpreadingFactor::new(7).unwrap(),
         coding_rate: CodingRate::Cr4_5,
         tx_power_dbm: 14,
+        identification: (region == Region::Amateur).then(m0abc),
     }
+}
+
+/// M0ABC, at the default interval: what an amateur channel needs.
+fn m0abc() -> Identification {
+    Identification::with_default_interval(Callsign::new("M0ABC").unwrap())
 }
 
 /// The LoRa settings the gate charges with.
@@ -83,8 +89,13 @@ const AMATEUR: (Region, u64, Bandwidth) = (Region::Amateur, 433_775_000, Bandwid
 const EU: (Region, u64, Bandwidth) = (Region::Eu868, 868_100_000, Bandwidth::Khz125);
 const TEN_PERCENT: (Region, u64, Bandwidth) = (Region::Eu868, 869_525_000, Bandwidth::Khz125);
 
+/// The gate for a channel, where an amateur one has identified at the start.
 fn gate((region, frequency_hz, bandwidth): (Region, u64, Bandwidth)) -> TransmitGate {
-    config(region, frequency_hz, bandwidth).gate().unwrap()
+    let mut gate = config(region, frequency_hz, bandwidth).gate().unwrap();
+    if region == Region::Amateur {
+        gate.identify(Duration::ZERO).unwrap();
+    }
+    gate
 }
 
 #[test]
@@ -123,6 +134,48 @@ fn crypto_1_an_amateur_channel_sends_only_what_isnt_encrypted() {
     for bytes in [&[0xff; 40][..], &[]] {
         assert_eq!(gate.admit(bytes, Duration::ZERO), Err(Refusal::Unreadable));
     }
+}
+
+#[test]
+fn an_amateur_channel_sends_nothing_until_the_station_identifies() {
+    let (region, frequency_hz, bandwidth) = AMATEUR;
+    let mut amateur = config(region, frequency_hz, bandwidth).gate().unwrap();
+    let plain = packet(PacketType::Data, DestinationType::Plain, 60);
+    assert_eq!(
+        amateur.admit(&plain, Duration::ZERO),
+        Err(Refusal::Unidentified)
+    );
+    let (id, frame) = amateur.identify(Duration::ZERO).unwrap();
+    assert_eq!(&frame, b"M0ABC\0\0\0\0\0\0\0\0\0\0");
+    assert_eq!(amateur.admit(&plain, Duration::ZERO).unwrap().start, id.end);
+    // A licence-free channel has no callsign to identify with.
+    let mut ism = gate(EU);
+    assert_eq!(
+        ism.identify(Duration::ZERO).err(),
+        Some(Refusal::NoCallsign)
+    );
+}
+
+#[test]
+fn an_interval_that_cant_hold_an_identification_and_a_packet_is_refused() {
+    // It would identify over and over, sending nothing else. At SF12 and
+    // 7.8 kHz, a whole packet takes minutes on air: a minute can't hold it,
+    // ten can.
+    let (region, frequency_hz, _) = AMATEUR;
+    let mut slow = config(region, frequency_hz, Bandwidth::Khz7_8);
+    slow.spreading_factor = SpreadingFactor::new(12).unwrap();
+    let callsign = Callsign::new("M0ABC").unwrap();
+    let minute = Identification::new(callsign, Duration::from_secs(60)).unwrap();
+    slow.identification = Some(minute);
+    assert_eq!(slow.gate().err(), Some(ConfigError::IntervalTooShort));
+    slow.identification = Some(m0abc());
+    assert!(slow.gate().is_ok());
+    // At SF7 and 125 kHz, a minute is plenty.
+    let fast = RnodeConfig {
+        identification: Some(minute),
+        ..config(region, frequency_hz, Bandwidth::Khz125)
+    };
+    assert!(fast.gate().is_ok());
 }
 
 #[test]

@@ -8,7 +8,9 @@
 
 use core::time::Duration;
 
-use kouneli_iface::radio::{Bandwidth, Channel, CodingRate, Region, RegionError, SpreadingFactor};
+use kouneli_iface::radio::{
+    Bandwidth, Callsign, Channel, CodingRate, Identification, Region, RegionError, SpreadingFactor,
+};
 use kouneli_iface::rnode::{
     ANSWER_TIMEOUT, Command, ConfigError, Event, OPEN_DELAY, RnodeConfig, Session, SessionError,
     encode_command,
@@ -32,6 +34,17 @@ fn config() -> RnodeConfig {
         spreading_factor: SpreadingFactor::new(8).unwrap(),
         coding_rate: CodingRate::Cr4_5,
         tx_power_dbm: 0,
+        identification: None,
+    }
+}
+
+/// The ADR 0005 settings on 70 cm, identifying as M0ABC.
+fn amateur() -> RnodeConfig {
+    let callsign = Callsign::new("M0ABC").unwrap();
+    RnodeConfig {
+        region: Region::Amateur,
+        identification: Some(Identification::with_default_interval(callsign)),
+        ..config()
     }
 }
 
@@ -247,8 +260,7 @@ fn radio_1_an_rnode_on_a_channel_outside_its_region_is_never_configured() {
             frequency_hz: 915_000_000
         }))
     );
-    let mut too_high = config();
-    too_high.region = Region::Amateur;
+    let mut too_high = amateur();
     too_high.channel.frequency_hz = 5_760_000_000;
     assert_eq!(
         Session::new(too_high).err(),
@@ -260,12 +272,30 @@ fn radio_1_an_rnode_on_a_channel_outside_its_region_is_never_configured() {
 
 #[test]
 fn the_session_reports_the_rules_its_channel_gets() {
-    let mut amateur = config();
-    amateur.region = Region::Amateur;
-    let session = Session::new(amateur).unwrap();
+    let session = Session::new(amateur()).unwrap();
     assert!(!session.rules().encryption);
     let eu = Session::new(config()).unwrap();
     assert_eq!(eu.rules(), Region::Eu868.rules(config().channel).unwrap());
+}
+
+#[test]
+fn an_amateur_rnode_needs_a_callsign_and_no_other_takes_one() {
+    // Spec §7: amateur use needs the operator's callsign to identify with.
+    let anonymous = RnodeConfig {
+        identification: None,
+        ..amateur()
+    };
+    assert_eq!(Session::new(anonymous).err(), Some(ConfigError::Amateur));
+    assert_eq!(anonymous.gate().err(), Some(ConfigError::Amateur));
+    assert!(Session::new(amateur()).is_ok());
+    // Anywhere else a callsign is refused, not ignored (D106).
+    let ism = RnodeConfig {
+        region: Region::Eu868,
+        ..amateur()
+    };
+    let refused = Some(ConfigError::CallsignOutsideAmateur);
+    assert_eq!(Session::new(ism).err(), refused);
+    assert_eq!(ism.gate().err(), refused);
 }
 
 #[test]
@@ -282,6 +312,9 @@ fn errors_say_what_went_wrong() {
             ConfigError::Frequency { frequency_hz: 7 }.to_string(),
             "7 Hz",
         ),
+        (ConfigError::Amateur.to_string(), "callsign"),
+        (ConfigError::CallsignOutsideAmateur.to_string(), "amateur"),
+        (ConfigError::IntervalTooShort.to_string(), "interval"),
     ] {
         assert!(text.contains(word), "{text}");
     }

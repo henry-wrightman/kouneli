@@ -16,6 +16,7 @@ mod driver;
 mod framing;
 mod kind;
 pub mod kiss;
+mod on_air;
 pub mod rnode;
 #[cfg(all(feature = "serial", unix))]
 pub mod serial;

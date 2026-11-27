@@ -33,14 +33,15 @@ use std::thread;
 use std::time::Instant;
 
 use kouneli_types::InterfaceId;
-use tokio::sync::mpsc::{self, error::TryRecvError};
+use tokio::sync::mpsc;
 
 use super::{
     CHANNEL_ACCESS_MAX, KissConfig, KissConfigError, KissOutput, KissSession, TncSettings,
     channel_access,
 };
 use crate::driver::Uplink;
-use crate::radio::{CALLSIGN_FRAME_LEN, HostLink, Slot, TransmitGate};
+use crate::on_air::{self, Next};
+use crate::radio::{HostLink, TransmitGate};
 use crate::rnode::READ_LEN;
 use crate::timed_read::HangupWatch;
 use crate::{Interface, InterfaceKind};
@@ -197,20 +198,6 @@ impl Kiss {
     }
 }
 
-/// What the driver hands the TNC next.
-enum Next {
-    /// Nothing yet.
-    Wait,
-    /// The interface is gone, or the gate poisoned: the driver stops.
-    Stop,
-    /// The station's identification, the callsign padded.
-    Identify([u8; CALLSIGN_FRAME_LEN]),
-    /// A packet the gate admitted: it, its frame and its slot.
-    Packet(Vec<u8>, Vec<u8>, Slot),
-    /// A packet refused, counted.
-    Refused,
-}
-
 /// The driver's state, owned by its thread.
 struct Driver<P> {
     port: P,
@@ -304,14 +291,8 @@ impl<P: Read + Write> Driver<P> {
                 Next::Packet(packet, frame, slot) => {
                     self.write(&frame)?;
                     self.session.sent(self.now());
-                    // The gate's end, or later if the write took longer than
-                    // it allowed: through the TNC's channel access and the
-                    // airtime.
-                    let planned = self.epoch.checked_add(slot.end);
-                    let written = Instant::now()
-                        .checked_add(self.link.device_delay)
-                        .and_then(|at| at.checked_add(slot.airtime));
-                    let ended = planned.max(written).unwrap_or_else(Instant::now);
+                    // Through the TNC's channel access and the airtime.
+                    let ended = on_air::ended(self.epoch, slot, self.link.device_delay);
                     self.uplink.sent(packet, ended);
                 }
             }
@@ -319,34 +300,17 @@ impl<P: Read + Write> Driver<P> {
         Ok(true)
     }
 
-    /// What goes next, decided under one lock of the gate at one time: the
-    /// station's identification if the gate wants one, else the next queued
-    /// packet, admitted or refused. Nothing while the radio is busy.
+    /// What goes next: the station's identification if the gate wants one,
+    /// else the next queued packet, as a data frame on port 0.
     fn next(&mut self) -> Next {
-        let Ok(mut gate) = self.gate.lock() else {
-            return Next::Stop;
-        };
-        let now = self.epoch.elapsed();
-        if now < gate.free_at() {
-            return Next::Wait;
-        }
-        if self.transmit && gate.wants_identification(now, !self.outgoing.is_empty()) {
-            return gate
-                .identify(now)
-                .map_or(Next::Wait, |(_, callsign)| Next::Identify(callsign));
-        }
-        let packet = match self.outgoing.try_recv() {
-            Ok(packet) => packet,
-            Err(TryRecvError::Empty) => return Next::Wait,
-            Err(TryRecvError::Disconnected) => return Next::Stop,
-        };
-        // Until transmission is on, every packet is refused, before the gate
-        // charges anything (D104).
-        let frame = KissSession::frame(&packet).ok().filter(|_| self.transmit);
-        let slot = frame.as_ref().and_then(|_| gate.admit(&packet, now).ok());
-        frame.zip(slot).map_or(Next::Refused, |(frame, slot)| {
-            Next::Packet(packet, frame, slot)
-        })
+        let frame = |packet: &[u8]| KissSession::frame(packet).ok();
+        on_air::next(
+            &self.gate,
+            self.epoch,
+            &mut self.outgoing,
+            self.transmit,
+            frame,
+        )
     }
 
     fn write(&mut self, bytes: &[u8]) -> io::Result<()> {

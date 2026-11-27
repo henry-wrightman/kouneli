@@ -7,7 +7,10 @@
 //! ```
 //!
 //! For example `/dev/cu.usbserial-0001 eu868 869525000 125000 8 5 0`; on
-//! macOS use the `/dev/cu.*` name, not `/dev/tty.*`. It
+//! macOS use the `/dev/cu.*` name, not `/dev/tty.*`. `REGION` is `eu868`,
+//! `us915`, or `amateur:CALLSIGN`, since an amateur configuration needs the
+//! operator's callsign (D110), though the probe sends nothing to identify.
+//! It
 //! detects the device, turns its radio off, writes each setting and checks
 //! the echo, listens for anything the device sends unprompted, then writes
 //! the reference's three other detect queries (`0x50`, `0x48`, `0x49`) and
@@ -22,7 +25,9 @@ use std::time::Instant;
 use core::time::Duration;
 
 use kouneli_iface::Framing;
-use kouneli_iface::radio::{Bandwidth, Channel, CodingRate, Region, SpreadingFactor};
+use kouneli_iface::radio::{
+    Bandwidth, Callsign, Channel, CodingRate, Identification, Region, SpreadingFactor,
+};
 use kouneli_iface::rnode::{
     ANSWER_TIMEOUT, OPEN_DELAY, Record, RnodeConfig, Session, drive, open_port,
 };
@@ -50,8 +55,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             "usage: PORT REGION FREQUENCY_HZ BANDWIDTH_HZ SF CR TX_POWER_DBM [LISTEN_S]".into(),
         );
     };
+    let (region, identification) = parse_region(region)?;
     let config = RnodeConfig {
-        region: parse_region(region)?,
+        region,
         channel: Channel {
             frequency_hz: frequency.parse()?,
             bandwidth: parse_bandwidth(bandwidth)?,
@@ -59,6 +65,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         spreading_factor: SpreadingFactor::new(sf.parse()?).ok_or("SF must be 7 to 12")?,
         coding_rate: parse_coding_rate(cr)?,
         tx_power_dbm: power.parse()?,
+        identification,
     };
     let listen = match rest {
         [] => Duration::from_secs(10),
@@ -103,12 +110,18 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn parse_region(text: &str) -> Result<Region, Box<dyn Error>> {
-    match text {
-        "eu868" => Ok(Region::Eu868),
-        "us915" => Ok(Region::Us915),
-        "amateur" => Ok(Region::Amateur),
-        _ => Err("REGION must be eu868, us915 or amateur".into()),
+fn parse_region(text: &str) -> Result<(Region, Option<Identification>), Box<dyn Error>> {
+    match text.split_once(':') {
+        None if text == "eu868" => Ok((Region::Eu868, None)),
+        None if text == "us915" => Ok((Region::Us915, None)),
+        Some(("amateur", callsign)) => {
+            let callsign = Callsign::new(callsign)?;
+            Ok((
+                Region::Amateur,
+                Some(Identification::with_default_interval(callsign)),
+            ))
+        }
+        _ => Err("REGION must be eu868, us915 or amateur:CALLSIGN".into()),
     }
 }
 
