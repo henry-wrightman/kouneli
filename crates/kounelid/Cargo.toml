@@ -14,6 +14,10 @@ kouneli-node.workspace = true
 # The daemon drives radios, so it opens serial ports (D57, D67).
 kouneli-runner = { workspace = true, features = ["serial"] }
 tokio = { workspace = true, features = ["rt", "time", "sync", "net", "io-util"] }
+# Takes SIGINT and SIGTERM on a thread of its own, so a stopping daemon's
+# radios can identify the station (spec §7, D111). The version
+# kouneli-runner and kouneli-iface already use.
+nix = { version = "0.30", default-features = false, features = ["signal"] }
 
 [dev-dependencies]
 bytes.workspace = true

@@ -279,3 +279,34 @@ fn an_identification_that_fails_to_write_is_still_owed_body() {
     assert!(gate.owes_identification());
     assert!(gate.wants_identification(rnode.epoch.elapsed(), true));
 }
+
+#[test]
+fn a_driver_stopping_runs_until_it_has_identified() {
+    within(a_driver_stopping_runs_until_it_has_identified_body);
+}
+
+fn a_driver_stopping_runs_until_it_has_identified_body() {
+    let (port, device) = device();
+    let mut config = amateur(Duration::from_secs(600));
+    config.spreading_factor = SpreadingFactor::new(9).unwrap();
+    let rnode = Rnode::new(config).unwrap();
+    let drivers = rnode.drivers();
+    assert_eq!(drivers.running(), 0);
+    let interface = rnode.start(ID, port).unwrap();
+    assert_eq!(drivers.running(), 1);
+    // 400 bytes at SF9 and 125 kHz are on air for nearly two seconds.
+    interface.send(plain(0x41, 400)).unwrap();
+    assert_eq!(device.data().1, FRAME);
+    let (sent, _) = device.data();
+    drop(interface);
+    // The interface is gone, but the driver waits the packet out to
+    // identify, and counts as running until it has.
+    thread::sleep(ms(800).saturating_sub(sent.elapsed()));
+    assert_eq!(drivers.running(), 1, "stopped before identifying");
+    assert_eq!(device.data().1, FRAME);
+    let deadline = Instant::now().checked_add(Duration::from_secs(4)).unwrap();
+    while drivers.running() > 0 {
+        assert!(Instant::now() < deadline, "still running");
+        thread::sleep(ms(10));
+    }
+}

@@ -2,6 +2,7 @@
 //! command line and the control socket, around a node run by `kouneli-runner`.
 
 mod args_error;
+pub mod callsign_args;
 pub mod cli;
 pub mod commands;
 pub mod control;
@@ -9,4 +10,5 @@ pub mod daemon;
 pub mod inbound_args;
 pub mod kiss_args;
 pub mod rnode_args;
+pub mod stop;
 mod usage;

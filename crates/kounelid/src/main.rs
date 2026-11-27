@@ -46,11 +46,22 @@ fn control(command: &kounelid::commands::ControlCommand) -> ExitCode {
 }
 
 fn run(config: kounelid::cli::RunConfig) -> ExitCode {
+    // Before the runtime starts any thread (D111).
+    let stop = match kounelid::stop::on_signal() {
+        Ok(stop) => stop,
+        Err(error) => {
+            eprintln!("kounelid: signals: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
     let Some(runtime) = runtime() else {
         return ExitCode::FAILURE;
     };
-    match runtime.block_on(kounelid::daemon::run(config)) {
-        Ok(never) => match never {},
+    let stopped = async {
+        let _ = stop.await;
+    };
+    match runtime.block_on(kounelid::daemon::run(config, stopped)) {
+        Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("kounelid: {error}");
             ExitCode::FAILURE

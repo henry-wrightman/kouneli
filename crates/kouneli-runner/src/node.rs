@@ -46,6 +46,8 @@ pub(crate) struct Shared {
     listening: Mutex<Vec<std::net::SocketAddr>>,
     /// The emission-time file, if the node keeps one (D58).
     pub(crate) emission: Mutex<Option<EmissionStore>>,
+    /// The drivers of each radio opened: one per call to open one (D111).
+    pub(crate) radios: Mutex<Vec<kouneli_iface::Drivers>>,
 }
 
 impl Shared {

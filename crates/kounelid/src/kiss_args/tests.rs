@@ -158,7 +158,10 @@ fn each_setting_once_and_one_kind_of_port() {
 #[test]
 fn radio_1_crypto_1_settings_the_region_refuses_stop_kounelid_before_it_starts() {
     let amateur = SERIAL.replace("--kiss-region eu868", "--kiss-region amateur");
-    assert_eq!(run(&amateur), Err(ArgsError::Amateur));
+    assert_eq!(
+        run(&amateur),
+        Err(ArgsError::KissRefused(KissConfigError::Amateur))
+    );
     let loud = SERIAL.replace("--kiss-tx-power 14", "--kiss-tx-power 27");
     assert_eq!(
         run(&loud),

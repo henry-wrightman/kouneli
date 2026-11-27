@@ -15,12 +15,13 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use kouneli_iface::kiss::{Kiss, KissConfig, TncSettings};
-use kouneli_iface::radio::{ChannelSpan, Region};
+use kouneli_iface::radio::{ChannelSpan, Identification, Region};
 use kouneli_iface::serial::BAUD_RATES;
 use kouneli_runner::KissPort;
 
+use crate::callsign_args::for_region;
 use crate::cli::ArgsError;
-use crate::rnode_args::{AMATEUR, once, region};
+use crate::rnode_args::{once, region};
 
 /// A TNC's serial port.
 pub const KISS: &str = "--kiss";
@@ -28,7 +29,7 @@ pub const KISS: &str = "--kiss";
 pub const KISS_TCP: &str = "--kiss-tcp";
 /// The serial port's baud rate, such as 9600.
 pub const BAUD: &str = "--kiss-baud";
-/// `eu868` or `us915`; `amateur` is refused until a TNC can identify.
+/// `eu868`, `us915` or `amateur`, which needs the operator's callsign.
 pub const REGION: &str = "--kiss-region";
 /// The channel's centre frequency in hertz.
 pub const FREQUENCY: &str = "--kiss-frequency";
@@ -110,7 +111,6 @@ impl KissArgs {
             KISS => once(&mut self.serial, flag, PathBuf::from(value)),
             KISS_TCP => once(&mut self.tcp, flag, loopback(value).ok_or_else(invalid)?),
             BAUD => once(&mut self.baud, flag, baud(value).ok_or_else(invalid)?),
-            REGION if value == AMATEUR => Err(ArgsError::Amateur),
             REGION => once(&mut self.region, flag, region(value).ok_or_else(invalid)?),
             FREQUENCY => once(&mut self.frequency_hz, flag, number(value, flag)?),
             WIDTH => once(&mut self.width_hz, flag, number(value, flag)?),
@@ -132,9 +132,13 @@ impl KissArgs {
 
     /// The TNC the flags describe, if `--kiss` or `--kiss-tcp` was given:
     /// every setting that decides what is legal must then be given too, and
-    /// the region must allow them. Settings without a TNC are refused, so a
+    /// the region must allow them. In the amateur region it identifies as
+    /// `identification` says. Settings without a TNC are refused, so a
     /// mistake shows.
-    pub(crate) fn finish(self) -> Result<Option<(KissPort, KissConfig)>, ArgsError> {
+    pub(crate) fn finish(
+        self,
+        identification: Option<Identification>,
+    ) -> Result<Option<(KissPort, KissConfig)>, ArgsError> {
         let port = match (self.serial.clone(), self.tcp, self.baud) {
             (None, None, _) => {
                 return match self.first_setting() {
@@ -151,8 +155,9 @@ impl KissArgs {
             },
         };
         let need = ArgsError::KissNeeds;
+        let region = self.region.ok_or(need(REGION))?;
         let config = KissConfig {
-            region: self.region.ok_or(need(REGION))?,
+            region,
             channel: ChannelSpan {
                 frequency_hz: self.frequency_hz.ok_or(need(FREQUENCY))?,
                 width_hz: self.width_hz.ok_or(need(WIDTH))?,
@@ -167,7 +172,7 @@ impl KissArgs {
             },
             flow_control: self.flow_control,
             max_frame: self.max_frame.ok_or(need(MAX_FRAME))?,
-            identification: None,
+            identification: for_region(identification, region),
         };
         Kiss::new(config, port.link()).map_err(ArgsError::KissRefused)?;
         Ok(Some((port, config)))

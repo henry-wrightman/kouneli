@@ -40,7 +40,7 @@ use super::{
     channel_access,
 };
 use crate::driver::Uplink;
-use crate::on_air::{self, Next};
+use crate::on_air::{self, Drivers, Next, Running};
 use crate::radio::{HostLink, TransmitGate};
 use crate::rnode::READ_LEN;
 use crate::timed_read::HangupWatch;
@@ -118,6 +118,8 @@ pub struct Kiss {
     link: HostLink,
     gate: Arc<Mutex<TransmitGate>>,
     epoch: Instant,
+    /// Its drivers still running.
+    drivers: Drivers,
     /// Whether packets may reach the TNC, and packets from it the node: off
     /// until item 8 settles the regulations (D104).
     transmit: bool,
@@ -140,6 +142,7 @@ impl Kiss {
             link,
             gate: Arc::new(Mutex::new(gate)),
             epoch: Instant::now(),
+            drivers: Drivers::default(),
             transmit: false,
         })
     }
@@ -158,6 +161,13 @@ impl Kiss {
     #[must_use]
     pub const fn config(&self) -> &KissConfig {
         &self.config
+    }
+
+    /// Its drivers still running: one stopping may still be waiting to
+    /// identify the station (spec §7, D111).
+    #[must_use]
+    pub fn drivers(&self) -> Drivers {
+        self.drivers.clone()
     }
 
     /// Starts it on `port`, whose reads must time out, sharing this TNC's
@@ -190,6 +200,7 @@ impl Kiss {
             transmit: self.transmit,
             malformed: 0,
             started: Instant::now(),
+            _running: self.drivers.enter(),
         };
         thread::Builder::new()
             .name("kouneli-kiss".into())
@@ -217,6 +228,8 @@ struct Driver<P> {
     malformed: u64,
     /// When this port opened: the session's clock.
     started: Instant,
+    /// Counts the driver as running until its thread ends.
+    _running: Running,
 }
 
 impl<P: Read + Write> Driver<P> {

@@ -1,4 +1,5 @@
-//! Why `kounelid`'s command line was refused (decision register D34, D68).
+//! Why `kounelid`'s command line was refused (decision register D34, D68,
+//! D111).
 
 use std::fmt;
 
@@ -33,9 +34,11 @@ pub enum ArgsError {
     NoRnode(&'static str),
     /// Radio settings the region refuses (spec §7).
     Refused(ConfigError),
-    /// `--region amateur`, refused until a radio can identify its station
-    /// with a callsign (spec §7, ADR 0015).
-    Amateur,
+    /// A flag given without the one it needs.
+    Needs(&'static str, &'static str),
+    /// A callsign given without a radio in the amateur region to take it
+    /// (spec §7, D106).
+    NotAmateur(&'static str),
     /// A setting a KISS TNC needs, not given.
     KissNeeds(&'static str),
     /// A KISS setting given without `--kiss` or `--kiss-tcp`.
@@ -64,9 +67,10 @@ impl fmt::Display for ArgsError {
             Self::NoKiss(flag) => write!(f, "{flag} needs --kiss or --kiss-tcp"),
             Self::KissRefused(error) => write!(f, "the KISS settings: {error}"),
             Self::Conflict(a, b) => write!(f, "{a} and {b} can't both be given"),
-            Self::Amateur => f.write_str(
-                "the amateur region is refused: amateur use needs a radio that identifies \
-                 with the operator's callsign, which none does yet",
+            Self::Needs(flag, needed) => write!(f, "{flag} needs {needed}"),
+            Self::NotAmateur(flag) => write!(
+                f,
+                "{flag} identifies a radio in the amateur region, and none is"
             ),
         }
     }

@@ -1,15 +1,14 @@
-//! `kounelid run` (decision register D34): the node, its keys file, and the
-//! interfaces the flags name, until the process is stopped.
+//! `kounelid run` (decision register D34, D111): the node, its keys file, and
+//! the interfaces the flags name, until the process is stopped.
 
-use std::convert::Infallible;
 use std::fmt;
-use std::io;
+use std::io::{self, Write};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use kouneli_core::Network;
 use kouneli_iface::kiss::{Kiss, KissConfig};
-use kouneli_iface::radio::Region;
+use kouneli_iface::radio::Identification;
 use kouneli_iface::rnode::{ConfigError, Rnode};
 use kouneli_iface::{TcpConfig, open_udp};
 use kouneli_node::NodeError;
@@ -39,9 +38,6 @@ pub enum RunError {
     Control(io::Error),
     /// The RNode's settings were refused (spec §7).
     Radio(ConfigError),
-    /// A radio's region is amateur, refused until a radio can identify its
-    /// station with a callsign (spec §7, ADR 0015).
-    Amateur,
     /// The KISS TNC's settings or port were refused (spec §7, D104).
     Kiss(KissOpenError),
 }
@@ -57,24 +53,33 @@ impl fmt::Display for RunError {
             Self::Control(error) => write!(f, "control socket: {error}"),
             Self::Radio(error) => write!(f, "RNode: {error}"),
             Self::Kiss(error) => write!(f, "KISS: {error}"),
-            Self::Amateur => f.write_str(
-                "the amateur region is refused: amateur use needs a radio that identifies \
-                 with the operator's callsign, which none does yet",
-            ),
         }
     }
 }
 
-/// Runs the node `config` describes on the current Tokio runtime. It runs
-/// until the process is stopped, so it returns only an error.
+/// Runs the node `config` describes on the current Tokio runtime until
+/// `stop` completes, then shuts it down and waits for its radios to stop,
+/// each identifying the station first if it has transmitted since it last
+/// did (spec §7, D111).
 ///
 /// # Errors
 ///
 /// A [`RunError`] if the keys, the node or an interface can't be set up.
-pub async fn run(config: RunConfig) -> Result<Infallible, RunError> {
+pub async fn run(config: RunConfig, stop: impl Future<Output = ()>) -> Result<(), RunError> {
     let node = start(&config).await?;
     log(&format!("running as {:?}", node.network().local_identity()));
-    std::future::pending().await
+    stop.await;
+    log("stopping");
+    node.shutdown();
+    if node.radios_running() > 0 {
+        log(
+            "waiting for the radios to stop, identifying the station if they owe it; \
+             stop again to quit at once",
+        );
+    }
+    node.radios_stopped().await;
+    log("stopped");
+    Ok(())
 }
 
 /// Starts the node and opens every interface `config` names.
@@ -117,17 +122,6 @@ pub async fn start(config: &RunConfig) -> Result<Node, RunError> {
 /// Checks the radios' settings before anything opens, so refused settings
 /// start nothing, and returns the RNode to open, if any.
 fn check_radios(config: &RunConfig) -> Result<Option<(PathBuf, Rnode)>, RunError> {
-    let amateur = config
-        .rnode
-        .as_ref()
-        .is_some_and(|(_, settings)| settings.region == Region::Amateur)
-        || config
-            .kiss
-            .as_deref()
-            .is_some_and(|(_, settings)| settings.region == Region::Amateur);
-    if amateur {
-        return Err(RunError::Amateur);
-    }
     if let Some((port, settings)) = config.kiss.as_deref() {
         port.check().map_err(RunError::Kiss)?;
         Kiss::new(*settings, port.link())
@@ -180,6 +174,18 @@ async fn open_interfaces(
     Ok(())
 }
 
+/// The callsign a radio identifies with, if any (spec §7, D111).
+fn log_identification(identification: Option<Identification>) {
+    if let Some(identification) = identification {
+        log(&format!(
+            "identifying as {} before transmitting, every {} min while transmitting, \
+             and when stopping after transmitting",
+            identification.callsign(),
+            identification.interval().as_secs() / 60,
+        ));
+    }
+}
+
 /// The KISS TNC's settings as the region took them (D104).
 fn log_kiss(port: &KissPort, config: &KissConfig) {
     let at = match port {
@@ -196,6 +202,7 @@ fn log_kiss(port: &KissPort, config: &KissConfig) {
         config.tx_power_dbm,
         if config.flow_control { "on" } else { "off" },
     ));
+    log_identification(config.identification);
     if let KissPort::Serial { path, .. } = port
         && !path.exists()
     {
@@ -239,6 +246,7 @@ fn log_rnode(port: &std::path::Path, rnode: &Rnode) {
             ", nothing encrypted"
         },
     ));
+    log_identification(config.identification);
     if !port.exists() {
         log(&format!(
             "{} doesn't exist yet; trying again until it does",
@@ -248,8 +256,10 @@ fn log_rnode(port: &std::path::Path, rnode: &Rnode) {
 }
 
 /// One line to standard error, until `tracing` is approved (D34).
+/// Writes `line` to stderr, ignoring a closed one, as a pipe to a reader the
+/// same Ctrl-C stopped is, so stopping goes on (D111).
 fn log(line: &str) {
-    eprintln!("kounelid: {line}");
+    let _ = writeln!(io::stderr(), "kounelid: {line}");
 }
 
 #[cfg(test)]

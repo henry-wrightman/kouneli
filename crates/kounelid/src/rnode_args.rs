@@ -6,15 +6,18 @@
 
 use std::path::PathBuf;
 
-use kouneli_iface::radio::{Bandwidth, Channel, CodingRate, Region, SpreadingFactor};
+use kouneli_iface::radio::{
+    Bandwidth, Channel, CodingRate, Identification, Region, SpreadingFactor,
+};
 use kouneli_iface::rnode::{Rnode, RnodeConfig};
 
+use crate::callsign_args::for_region;
 use crate::cli::ArgsError;
 
 /// The RNode's serial port.
 pub const RNODE: &str = "--rnode";
-/// `eu868` or `us915`. `amateur` is refused until a radio can identify its
-/// station (spec §7, ADR 0015).
+/// `eu868`, `us915` or `amateur`, which needs the operator's callsign
+/// (spec §7, D111).
 pub const REGION: &str = "--region";
 /// The centre frequency in hertz.
 pub const FREQUENCY: &str = "--frequency";
@@ -71,7 +74,6 @@ impl RnodeArgs {
         let invalid = || ArgsError::Invalid(flag, value.to_owned());
         match flag {
             RNODE => once(&mut self.port, flag, PathBuf::from(value)),
-            REGION if value == AMATEUR => Err(ArgsError::Amateur),
             REGION => once(&mut self.region, flag, region(value).ok_or_else(invalid)?),
             FREQUENCY => once(
                 &mut self.frequency_hz,
@@ -102,9 +104,13 @@ impl RnodeArgs {
     }
 
     /// The RNode the flags describe, if `--rnode` was given: every setting
-    /// must then be given too, and the region must allow them. Settings
+    /// must then be given too, and the region must allow them. In the
+    /// amateur region it identifies as `identification` says. Settings
     /// without `--rnode` are refused, so a mistake shows.
-    pub(crate) fn finish(self) -> Result<Option<(PathBuf, RnodeConfig)>, ArgsError> {
+    pub(crate) fn finish(
+        self,
+        identification: Option<Identification>,
+    ) -> Result<Option<(PathBuf, RnodeConfig)>, ArgsError> {
         let Some(port) = self.port else {
             return match self.first_setting() {
                 Some(flag) => Err(ArgsError::NoRnode(flag)),
@@ -112,8 +118,9 @@ impl RnodeArgs {
             };
         };
         let need = ArgsError::RnodeNeeds;
+        let region = self.region.ok_or(need(REGION))?;
         let config = RnodeConfig {
-            region: self.region.ok_or(need(REGION))?,
+            region,
             channel: Channel {
                 frequency_hz: self.frequency_hz.ok_or(need(FREQUENCY))?,
                 bandwidth: self.bandwidth.ok_or(need(BANDWIDTH))?,
@@ -121,8 +128,7 @@ impl RnodeArgs {
             spreading_factor: self.spreading_factor.ok_or(need(SPREADING_FACTOR))?,
             coding_rate: self.coding_rate.ok_or(need(CODING_RATE))?,
             tx_power_dbm: self.tx_power_dbm.ok_or(need(TX_POWER))?,
-            // `--region amateur` is refused above, so no callsign yet.
-            identification: None,
+            identification: for_region(identification, region),
         };
         Rnode::new(config).map_err(ArgsError::Refused)?;
         Ok(Some((port, config)))
@@ -150,14 +156,11 @@ pub(crate) fn once<T>(slot: &mut Option<T>, flag: &'static str, value: T) -> Res
     Ok(())
 }
 
-/// The region spec §7 has for amateur use, which `kounelid` refuses until a
-/// radio can identify (ADR 0015).
-pub(crate) const AMATEUR: &str = "amateur";
-
 pub(crate) fn region(value: &str) -> Option<Region> {
     match value {
         "eu868" => Some(Region::Eu868),
         "us915" => Some(Region::Us915),
+        "amateur" => Some(Region::Amateur),
         _ => None,
     }
 }
@@ -307,15 +310,21 @@ mod tests {
     }
 
     #[test]
-    fn amateur_use_is_refused_until_a_radio_can_identify() {
-        // Spec §7: an amateur interface must identify with a callsign, which
-        // no radio does yet (ADR 0015).
+    fn crypto_1_an_amateur_rnode_needs_a_callsign_and_takes_one() {
+        // Spec §7: an amateur interface must identify with the operator's
+        // callsign (D110, D111).
         let amateur = RADIO.replace("--region eu868", "--region amateur");
-        assert_eq!(run(&amateur), Err(ArgsError::Amateur));
-        assert_eq!(run("--region amateur"), Err(ArgsError::Amateur));
+        assert_eq!(run(&amateur), Err(ArgsError::Refused(ConfigError::Amateur)));
+        assert_eq!(run("--region amateur"), Err(ArgsError::NoRnode(REGION)));
         let twice = format!("{RADIO} --region amateur");
-        assert_eq!(run(&twice), Err(ArgsError::Amateur));
-        assert!(ArgsError::Amateur.to_string().contains("callsign"));
+        assert_eq!(run(&twice), Err(ArgsError::Repeated(REGION)));
+        let (_, config) = run(&format!("{amateur} --callsign M0ABC"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(config.region, Region::Amateur);
+        let callsign = config.identification.unwrap().callsign();
+        assert_eq!(callsign.as_str(), "M0ABC");
+        assert!(!config.rules().unwrap().encryption);
     }
 
     #[test]

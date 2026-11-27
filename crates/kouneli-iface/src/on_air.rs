@@ -1,9 +1,11 @@
-//! What the radio drivers share (D108, D110): the next frame to hand the
-//! device, chosen under one lock of the transmit gate, the station's
-//! identification as a driver stops, and when a written frame ends on air.
+//! What the radio drivers share (D108, D110, D111): the next frame to hand
+//! the device, chosen under one lock of the transmit gate, the station's
+//! identification as a driver stops, when a written frame ends on air, and
+//! how many drivers are still running.
 
 use core::time::Duration;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Instant;
 
@@ -102,6 +104,37 @@ pub(crate) fn ended(epoch: Instant, slot: Slot, delay: Duration) -> Instant {
         .checked_add(delay)
         .and_then(|at| at.checked_add(slot.airtime));
     planned.max(written).unwrap_or_else(Instant::now)
+}
+
+/// How many drivers started from one radio are still running, counting one
+/// still identifying its station as it stops (spec §7, D111). Clones count
+/// the same drivers.
+#[derive(Clone, Debug, Default)]
+pub struct Drivers(Arc<AtomicUsize>);
+
+impl Drivers {
+    /// The drivers still running.
+    #[must_use]
+    pub fn running(&self) -> usize {
+        self.0.load(Ordering::Acquire)
+    }
+
+    /// Counts a driver as running until the guard is dropped, with the
+    /// driver, as its thread ends.
+    pub(crate) fn enter(&self) -> Running {
+        self.0.fetch_add(1, Ordering::AcqRel);
+        Running(Arc::clone(&self.0))
+    }
+}
+
+/// One driver counted in [`Drivers`], until dropped.
+#[derive(Debug)]
+pub(crate) struct Running(Arc<AtomicUsize>);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 #[cfg(test)]
