@@ -1973,6 +1973,35 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 - **What it doesn't do:** change any rule or behaviour, or have `kouneli-sim` depend on `kouneli-radio` directly. It still reaches it through `kouneli-iface`.
 - **Revisit when:** `kouneli-sim` should depend on `kouneli-radio` directly. It can't drop `kouneli-iface` for it alone, as it also uses the RNode's device delay (`kouneli_iface::rnode::DEVICE_DELAY_ALLOWANCE`).
 
+### D110. The RNode driver identifies its station (ADR 0015 decision 4, D106)
+
+- **Why:** item 12's step 4, for the RNode, after the KISS driver's (D108). Until now an RNode took the amateur region with no callsign, and its gate never asked it to identify.
+- **Choice:** as D108 for KISS, wherever an RNode doesn't differ.
+  - **`RnodeConfig::identification`:**
+    - needed in the amateur region (`ConfigError::Amateur`);
+    - refused anywhere else (`CallsignOutsideAmateur`).
+
+    `Session::new` refuses both, so an amateur RNode without a callsign, or any other with one, is never configured.
+  - **An interval too short to hold an identification, the driver's turn (100 ms) and the longest packet after it is refused** (`IntervalTooShort`). An RNode has no flow control to wait for. At a minute this refuses slow settings, such as SF12 at 7.8 kHz, where a whole packet takes minutes on air; ten minutes holds that one.
+  - **The driver identifies whenever the gate wants it:**
+    - before a queued packet;
+    - on the interval while it sends;
+    - once more as it stops, if it has sent since.
+
+    The identification is a packet of the callsign padded to 15 bytes, as the reference's RNode interface sends it.
+  - **As it stops,** it identifies only if the interface was dropped with the device set up and the session not failed, once the last frame is over.
+    - **It waits out the last frame, however long.** A wait capped at the backlog (30 s), as D108's was, left the identification refused behind a frame with more than a minute still on air, which slow LoRa settings or a slow TNC allow. The gate books nothing to start more than the backlog ahead, and takes no interval shorter than its longest frame, so the wait is at most the backlog and ten minutes. The KISS driver shares this.
+    - **A failed port isn't watched for.** After the port fails or hangs up the interface stays open, so nothing is tried; but an interface dropped at that moment tries one write to the failed port, and its error is ignored. KISS does the same.
+  - **A write that fails leaves the identification owed,** as with KISS.
+  - **The radio stays off (D69).** The driver writes the identification to the device as it writes packets, and the device sends neither.
+  - **The two radio drivers share what they decide alike** (`on_air`, crate-private): the next frame under one lock of the gate, the identification as they stop, and when a written frame ends on air. The KISS driver moved to it unchanged in behaviour.
+  - **The hardware probe takes `amateur:CALLSIGN`** for its region, since an amateur configuration needs one, though the probe sends nothing to identify.
+- **What it doesn't do:**
+  - let `kounelid` take a callsign. It still refuses amateur use, and gives every RNode no callsign;
+  - make sure the identification at the end is written before `kounelid` exits, as D108 notes for KISS;
+  - identify early, or avoid one before a queued packet that is then refused, as D108 notes.
+- **Revisit when:** item 8 settles the amateur rules, or a real RNode shows that identification needs a pause before or after it.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

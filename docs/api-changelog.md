@@ -4,12 +4,18 @@ What changed in the public API (spec §12), in the vectors (`spec/vectors/`), an
 
 ## Since the rename
 
-Station identification on amateur channels (D106, D108), and the radio rules moved to a crate of their own (D109). The commit to move to is named once this change merges. Nothing on the wire changed, and §12 and the vectors are unchanged; `kounelid` still refuses amateur use.
+Station identification on amateur channels (D106, D108, D110), and the radio rules moved to a crate of their own (D109). The commit to move to is named once this change merges. Nothing on the wire changed, and §12 and the vectors are unchanged; `kounelid` still refuses amateur use.
 
 ### What breaks the build
 
 - **`KissConfig` has a new field, `identification`:** the operator's callsign and how often to identify. Give `None` off amateur channels; a callsign elsewhere is refused (`KissConfigError::CallsignOutsideAmateur`).
 - **An RNode's transmit gate is `config.gate()`,** where it was `TransmitGate::new(&config)`.
+- **`RnodeConfig` has a new field, `identification`,** as `KissConfig` does. Give `None` off amateur channels.
+- **`ConfigError` has three new variants:** `Amateur`, `CallsignOutsideAmateur` and `IntervalTooShort`. A `match` on it needs arms for them.
+
+### What changes at run time
+
+- **An amateur RNode with no callsign is refused** (`ConfigError::Amateur`), where it was taken. With one, it identifies before its first packet, on the interval while it sends, and as it stops.
 
 ### What doesn't change
 

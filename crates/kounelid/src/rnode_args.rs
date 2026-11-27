@@ -121,6 +121,8 @@ impl RnodeArgs {
             spreading_factor: self.spreading_factor.ok_or(need(SPREADING_FACTOR))?,
             coding_rate: self.coding_rate.ok_or(need(CODING_RATE))?,
             tx_power_dbm: self.tx_power_dbm.ok_or(need(TX_POWER))?,
+            // `--region amateur` is refused above, so no callsign yet.
+            identification: None,
         };
         Rnode::new(config).map_err(ArgsError::Refused)?;
         Ok(Some((port, config)))
@@ -221,6 +223,7 @@ mod tests {
                 spreading_factor: SpreadingFactor::new(8).unwrap(),
                 coding_rate: CodingRate::Cr4_5,
                 tx_power_dbm: 14,
+                identification: None,
             }
         );
         assert_eq!(run("").unwrap(), None, "no RNode without --rnode");

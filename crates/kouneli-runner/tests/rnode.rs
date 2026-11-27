@@ -18,7 +18,9 @@ use std::thread;
 use std::time::Duration;
 
 use kouneli_core::InboundConfig;
-use kouneli_iface::radio::{Bandwidth, Channel, CodingRate, LoraParams, Region, SpreadingFactor};
+use kouneli_iface::radio::{
+    Bandwidth, Callsign, Channel, CodingRate, Identification, LoraParams, Region, SpreadingFactor,
+};
 use kouneli_iface::rnode::{Rnode, RnodeConfig, packet_airtime, start_delay};
 use kouneli_iface::{FrameDecoder, Framing, InterfaceId};
 use kouneli_node::GROUP_PROOF_LEN;
@@ -101,8 +103,14 @@ fn rnode_at(region: Region, frequency_hz: u64, sf: u8) -> Rnode {
         spreading_factor: SpreadingFactor::new(sf).unwrap(),
         coding_rate: CodingRate::Cr4_5,
         tx_power_dbm: 10,
+        identification: (region == Region::Amateur).then(m0abc),
     })
     .unwrap()
+}
+
+/// M0ABC, at the default interval: what an amateur channel needs.
+fn m0abc() -> Identification {
+    Identification::with_default_interval(Callsign::new("M0ABC").unwrap())
 }
 
 fn node() -> support::TestNode {

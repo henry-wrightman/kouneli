@@ -7,6 +7,7 @@ use core::num::NonZeroU32;
 use core::time::Duration;
 
 use super::session::{ConfigError, RnodeConfig};
+use crate::on_air::DRIVER_TURN;
 use crate::radio::{AirtimeModel, HostLink, LoraParams, TransmitGate};
 
 /// Preamble symbols allowed for each LoRa packet. The device's own is
@@ -41,12 +42,13 @@ const RNODE_LINK: HostLink = HostLink {
 
 impl RnodeConfig {
     /// The transmit gate for an RNode set up as this says, with no frames
-    /// sent yet.
+    /// sent yet, identifying with its callsign if it has one.
     ///
     /// # Errors
     ///
-    /// [`ConfigError`] if the region refuses the channel or the transmit
-    /// power, or its airtime limit can't be set up.
+    /// [`ConfigError`] if the region refuses the channel, the transmit
+    /// power or the callsign, its airtime limit can't be set up, or the
+    /// identification interval is too short for its settings.
     pub fn gate(&self) -> Result<TransmitGate, ConfigError> {
         let config = self;
         let rules = config.rules()?;
@@ -59,7 +61,15 @@ impl RnodeConfig {
             preamble_symbols: PREAMBLE_ALLOWANCE,
             ..lora
         });
-        TransmitGate::with(rules, airtime, RNODE_LINK).map_err(ConfigError::Airtime)
+        let gate = TransmitGate::with(rules, airtime, RNODE_LINK).map_err(ConfigError::Airtime)?;
+        let gate = match config.identification {
+            Some(identification) => gate.identifying(identification),
+            None => gate,
+        };
+        if !gate.identification_fits(DRIVER_TURN) {
+            return Err(ConfigError::IntervalTooShort);
+        }
+        Ok(gate)
     }
 }
 

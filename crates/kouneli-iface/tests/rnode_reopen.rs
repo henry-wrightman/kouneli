@@ -97,6 +97,7 @@ fn config() -> RnodeConfig {
         spreading_factor: SpreadingFactor::new(7).unwrap(),
         coding_rate: CodingRate::Cr4_5,
         tx_power_dbm: 10,
+        identification: None,
     }
 }
 

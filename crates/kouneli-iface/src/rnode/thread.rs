@@ -13,6 +13,11 @@
 //! An [`Rnode`] keeps one airtime history and one clock for every time its
 //! port is opened (D67), so reopening the port doesn't start a fresh
 //! budget.
+//!
+//! On an amateur channel the gate sends no packet until the station has
+//! identified (D106, D110). The driver identifies, as a packet of the
+//! callsign, whenever the gate wants it: before a packet, on the interval
+//! while it sends, and once more as it stops if it has sent since.
 
 use core::time::Duration;
 use std::io::{self, ErrorKind, Read, Write};
@@ -21,7 +26,7 @@ use std::thread;
 use std::time::Instant;
 
 use kouneli_types::InterfaceId;
-use tokio::sync::mpsc::{self, error::TryRecvError};
+use tokio::sync::mpsc;
 
 use super::drive::READ_LEN;
 use super::{
@@ -29,6 +34,7 @@ use super::{
     encode_packet,
 };
 use crate::driver::Uplink;
+use crate::on_air::{self, Next};
 use crate::radio::LoraParams;
 use crate::timed_read::HangupWatch;
 use crate::{Interface, InterfaceKind};
@@ -161,6 +167,7 @@ impl<P: Read + Write> Driver<P> {
     fn run(&mut self) {
         let mut buf = [0_u8; READ_LEN];
         while self.turn(&mut buf).unwrap_or(false) {}
+        self.sign_off();
     }
 
     fn now(&self) -> Duration {
@@ -217,43 +224,26 @@ impl<P: Read + Write> Driver<P> {
         Ok(true)
     }
 
-    /// Writes queued packets while the radio is free: each is admitted by
-    /// the gate at the time it is written, so its charge starts then. A
-    /// packet that can't be encoded, such as an empty one, is refused before
-    /// the gate charges anything. Returns false once the interface is gone,
-    /// or if the shared gate was poisoned by a panic elsewhere.
+    /// Writes the station's identification when the gate wants one, and
+    /// queued packets while the radio is free: each is admitted by the gate
+    /// at the time it is written, so its charge starts then. A packet that
+    /// can't be encoded, such as an empty one, is refused before the gate
+    /// charges anything. Returns false once the interface is gone, or if the
+    /// shared gate was poisoned by a panic elsewhere.
     fn send(&mut self) -> io::Result<bool> {
         loop {
-            let next = {
-                let Ok(mut gate) = self.gate.lock() else {
-                    return Ok(false);
-                };
-                let now = self.epoch.elapsed();
-                if now < gate.free_at() {
-                    return Ok(true);
-                }
-                let packet = match self.outgoing.try_recv() {
-                    Ok(packet) => packet,
-                    Err(TryRecvError::Empty) => return Ok(true),
-                    Err(TryRecvError::Disconnected) => return Ok(false),
-                };
-                let frame = encode_packet(&packet).ok();
-                let slot = frame.as_ref().and_then(|_| gate.admit(&packet, now).ok());
-                frame.zip(slot).map(|(frame, slot)| (packet, frame, slot))
-            };
-            match next {
-                Some((packet, frame, slot)) => {
+            let encode = |packet: &[u8]| encode_packet(packet).ok();
+            match on_air::next(&self.gate, self.epoch, &mut self.outgoing, true, encode) {
+                Next::Wait => return Ok(true),
+                Next::Stop => return Ok(false),
+                Next::Identify(callsign) => self.identification(&callsign)?,
+                Next::Refused => self.uplink.refused_radio(),
+                Next::Packet(packet, frame, slot) => {
                     self.write(&frame)?;
-                    // The gate's end, or later if the write took longer than
-                    // it allowed: through the device's delay and the airtime.
-                    let planned = self.epoch.checked_add(slot.end);
-                    let written = Instant::now()
-                        .checked_add(DEVICE_DELAY_ALLOWANCE)
-                        .and_then(|at| at.checked_add(slot.airtime));
-                    let ended = planned.max(written).unwrap_or_else(Instant::now);
+                    // Through the device's delay and the airtime.
+                    let ended = on_air::ended(self.epoch, slot, DEVICE_DELAY_ALLOWANCE);
                     self.uplink.sent(packet, ended);
                 }
-                None => self.uplink.refused_radio(),
             }
         }
     }
@@ -266,3 +256,7 @@ impl<P: Read + Write> Driver<P> {
         self.port.flush()
     }
 }
+
+mod identify;
+#[cfg(test)]
+mod tests_identify;

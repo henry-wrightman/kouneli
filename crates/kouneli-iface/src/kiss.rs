@@ -16,6 +16,7 @@ use core::time::Duration;
 
 use kouneli_types::limits::MTU;
 
+use crate::on_air::DRIVER_TURN;
 use crate::radio::{
     AirtimeModel, BitRateAirtime, ChannelSpan, HostLink, Identification, LimitError, RadioRules,
     Region, RegionError, TransmitGate,
@@ -41,10 +42,6 @@ const FULL_DUPLEX: u8 = 0x05;
 /// The TNC's own delay before it sends, beyond its channel access: the
 /// RNode's allowance (D64). *Provisional.*
 pub const CHANNEL_ACCESS_BASE: Duration = crate::rnode::DEVICE_DELAY_ALLOWANCE;
-
-/// The longest the driver may take to come back to its queue: one timed
-/// read.
-const DRIVER_TURN: Duration = Duration::from_millis(100);
 
 /// The most a frame is allowed to wait for the channel (*provisional*).
 pub const CHANNEL_ACCESS_MAX: Duration = Duration::from_secs(10);

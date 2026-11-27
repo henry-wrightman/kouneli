@@ -14,7 +14,8 @@ use core::time::Duration;
 use super::{Command, DeviceFrame, RnodeError, encode_command, parse};
 use crate::framing::{FrameDecoder, Framing};
 use crate::radio::{
-    Channel, CodingRate, LimitError, RadioRules, Region, RegionError, SpreadingFactor,
+    Channel, CodingRate, Identification, LimitError, RadioRules, Region, RegionError,
+    SpreadingFactor,
 };
 
 /// How long after the port opens the session first writes: the reference
@@ -41,6 +42,9 @@ pub struct RnodeConfig {
     pub coding_rate: CodingRate,
     /// Transmit power in dBm.
     pub tx_power_dbm: u8,
+    /// How the station identifies: needed on an amateur channel, refused on
+    /// any other (spec §7, D106, D110).
+    pub identification: Option<Identification>,
 }
 
 /// Why a configuration was refused before anything was written.
@@ -60,6 +64,13 @@ pub enum ConfigError {
         /// The most the region allows.
         max_dbm: u8,
     },
+    /// The amateur region without a callsign to identify with (spec §7).
+    Amateur,
+    /// A callsign outside the amateur region (D106).
+    CallsignOutsideAmateur,
+    /// An identification interval too short to hold an identification and
+    /// the longest packet after it.
+    IntervalTooShort,
     /// The region's airtime limit couldn't be set up.
     Airtime(LimitError),
 }
@@ -74,6 +85,13 @@ impl fmt::Display for ConfigError {
             Self::TxPower { dbm, max_dbm } => {
                 write!(f, "{dbm} dBm is above the {max_dbm} dBm the region allows")
             }
+            Self::Amateur => f.write_str("amateur use needs the operator's callsign"),
+            Self::CallsignOutsideAmateur => {
+                f.write_str("a callsign identifies a station on an amateur channel only")
+            }
+            Self::IntervalTooShort => {
+                f.write_str("the identification interval can't hold an identification and a packet")
+            }
             Self::Airtime(error) => error.fmt(f),
         }
     }
@@ -87,9 +105,19 @@ impl RnodeConfig {
     ///
     /// # Errors
     ///
+    /// [`ConfigError::Amateur`] for the amateur region without a callsign,
+    /// [`ConfigError::CallsignOutsideAmateur`] for a callsign elsewhere,
     /// [`ConfigError::Region`] if the region doesn't allow the channel, or
     /// [`ConfigError::TxPower`] if the power is above its limit.
     pub fn rules(&self) -> Result<RadioRules, ConfigError> {
+        match (
+            self.region == Region::Amateur,
+            self.identification.is_some(),
+        ) {
+            (true, false) => return Err(ConfigError::Amateur),
+            (false, true) => return Err(ConfigError::CallsignOutsideAmateur),
+            _ => {}
+        }
         let rules = self
             .region
             .rules(self.channel)

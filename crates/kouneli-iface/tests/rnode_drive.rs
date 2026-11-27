@@ -30,6 +30,7 @@ fn session() -> Session {
         spreading_factor: SpreadingFactor::new(8).unwrap(),
         coding_rate: CodingRate::Cr4_5,
         tx_power_dbm: 0,
+        identification: None,
     })
     .unwrap()
 }
