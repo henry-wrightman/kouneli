@@ -11,6 +11,9 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use kouneli_core::{Aspect, Network, Priority, SendError};
+use kouneli_iface::kiss::KissConfigError;
+use kouneli_iface::rnode::ConfigError;
+use kouneli_runner::KissOpenError;
 use kouneli_runner::keys::KeysError;
 use kounelid::cli::{Command, parse};
 use kounelid::daemon::{RunError, start};
@@ -213,14 +216,45 @@ fn radio_1_refused_rnode_settings_stop_the_daemon_before_it_starts() {
 }
 
 #[test]
-fn amateur_rnode_settings_stop_the_daemon_before_it_starts() {
-    // Spec §7: amateur use needs a radio that identifies, which none does
-    // yet (ADR 0015).
+fn an_amateur_rnode_without_a_callsign_stops_the_daemon_before_it_starts() {
+    // Spec §7: amateur use needs the operator's callsign (D110).
     let refused = refused_rnode("rnode-amateur", |settings| {
         settings.region = kouneli_iface::radio::Region::Amateur;
     });
-    assert!(matches!(refused, RunError::Amateur), "{refused}");
+    assert!(
+        matches!(refused, RunError::Radio(ConfigError::Amateur)),
+        "{refused}"
+    );
     assert!(refused.to_string().contains("callsign"));
+}
+
+#[test]
+fn a_daemon_with_amateur_radios_runs_until_stopped() {
+    // With the callsign, amateur radios are taken (D111). Neither port
+    // opens, so nothing is owed and the daemon stops at once.
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let data = Data::new("amateur");
+        let run = config(&format!(
+            "run --data {0} --rnode {0}/rnode --region amateur --frequency 433500000 \
+             --bandwidth 125000 --spreading-factor 7 --coding-rate 5 --tx-power 10 \
+             --kiss-tcp 127.0.0.1:1 --kiss-region amateur --kiss-frequency 144800000 \
+             --kiss-width 12500 --kiss-bit-rate 1200 --kiss-tx-power 10 \
+             --kiss-max-frame 500 --callsign M0ABC --identify-every 5",
+            data.arg()
+        ));
+        let stopping = sleep(Duration::from_millis(300));
+        timeout(
+            Duration::from_secs(10),
+            kounelid::daemon::run(run, stopping),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    });
 }
 
 /// Starts the daemon with KISS settings `edit` changes, built by hand
@@ -254,7 +288,13 @@ fn kiss_settings_the_region_refuses_stop_the_daemon_before_it_starts() {
     let amateur = refused_kiss("kiss-amateur", |settings| {
         settings.region = kouneli_iface::radio::Region::Amateur;
     });
-    assert!(matches!(amateur, RunError::Amateur), "{amateur}");
+    assert!(
+        matches!(
+            amateur,
+            RunError::Kiss(KissOpenError::Refused(KissConfigError::Amateur))
+        ),
+        "{amateur}"
+    );
     let slow = refused_kiss("kiss-slow", |settings| {
         settings.tnc.persistence = 0;
         settings.tnc.slot_time = Duration::from_millis(40);

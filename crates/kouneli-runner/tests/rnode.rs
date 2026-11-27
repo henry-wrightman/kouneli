@@ -12,12 +12,12 @@ mod support;
 use std::collections::VecDeque;
 use std::future::Future;
 use std::io::{self, Read, Write};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use kouneli_core::InboundConfig;
+use kouneli_core::{Aspect, InboundConfig};
 use kouneli_iface::radio::{
     Bandwidth, Callsign, Channel, CodingRate, Identification, LoraParams, Region, SpreadingFactor,
 };
@@ -42,7 +42,11 @@ struct Device {
     to_host: VecDeque<u8>,
     decoder: FrameDecoder,
     hung_up: bool,
+    /// Where the data frames written to it go, without their command byte.
+    sent: Option<Sent>,
 }
+
+type Sent = Arc<Mutex<Vec<Vec<u8>>>>;
 
 impl Device {
     fn new(hung_up: bool) -> Self {
@@ -50,6 +54,15 @@ impl Device {
             to_host: VecDeque::new(),
             decoder: FrameDecoder::with_framing(Framing::Kiss, usize::MAX),
             hung_up,
+            sent: None,
+        }
+    }
+
+    /// A device that keeps every data frame written to it in `sent`.
+    fn recording(sent: &Sent) -> Self {
+        Self {
+            sent: Some(Arc::clone(sent)),
+            ..Self::new(false)
         }
     }
 }
@@ -75,7 +88,12 @@ impl Write for Device {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         for frame in self.decoder.push(bytes) {
             let answer = match frame[0] {
-                0x00 => continue,
+                0x00 => {
+                    if let Some(sent) = &self.sent {
+                        sent.lock().unwrap().push(frame[1..].to_vec());
+                    }
+                    continue;
+                }
                 0x08 => vec![0x08, 0x46],
                 _ => frame,
             };
@@ -261,5 +279,34 @@ fn opening_stops_with_the_node() {
         // Still running, it would try again after 1 s and 3 s.
         sleep(Duration::from_millis(4_500)).await;
         assert_eq!(tries.load(Ordering::Relaxed), after);
+    });
+}
+
+#[test]
+fn a_node_stopping_waits_for_its_radio_to_identify_its_station() {
+    // Spec §7: an amateur station identifies when it stops after
+    // transmitting. Its driver does that after the node has shut down.
+    run(async {
+        let node = node();
+        let sent = Sent::default();
+        let recording = Arc::clone(&sent);
+        node.open_rnode(rnode(Region::Amateur, 433_500_000), move || {
+            Ok(Device::recording(&recording))
+        });
+        soon(Duration::from_secs(5), || node.interfaces() == 1).await;
+        assert_eq!(node.radios_running(), 1);
+        // The announce, after the identification the channel needs first.
+        node.register(&Aspect::new("kouneli.test").unwrap());
+        soon(Duration::from_secs(10), || sent.lock().unwrap().len() >= 2).await;
+        node.shutdown();
+        tokio::time::timeout(Duration::from_secs(10), node.radios_stopped())
+            .await
+            .unwrap();
+        assert_eq!(node.radios_running(), 0);
+        let callsign = m0abc().callsign().frame().to_vec();
+        let sent = sent.lock().unwrap();
+        assert_eq!(sent.first(), Some(&callsign));
+        assert_eq!(sent.last(), Some(&callsign), "{} frames", sent.len());
+        assert!(sent.len() >= 3);
     });
 }

@@ -230,3 +230,66 @@ fn a_daemon_a_test_drops_is_stopped() {
         .unwrap();
     assert!(!alive.success(), "kounelid {pid} still running");
 }
+
+#[test]
+fn sigterm_or_sigint_stops_a_daemon_cleanly() {
+    // D111: the first signal stops the node and waits for its radios, so a
+    // radio that owes its station's identification can send it.
+    for signal in ["-TERM", "-INT"] {
+        let data = Data::new(&format!("signal{signal}"), 0o700);
+        let mut child = Running(
+            Command::new(KOUNELID)
+                .args(["run", "--data"])
+                .arg(&data.0)
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let stderr = child.0.stderr.take().unwrap();
+        let (lines, received) = sync_channel(16);
+        std::thread::spawn(move || {
+            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                if lines.send(line).is_err() {
+                    return;
+                }
+            }
+        });
+        while let Ok(line) = received.recv_timeout(STARTUP) {
+            if line.starts_with("kounelid: running as") {
+                break;
+            }
+        }
+        let pid = child.0.id().to_string();
+        let sent = Command::new("kill").args([signal, &pid]).status().unwrap();
+        assert!(sent.success());
+        // Until the daemon closes its stderr by exiting.
+        let mut said = Vec::new();
+        while let Ok(line) = received.recv_timeout(Duration::from_secs(30)) {
+            said.push(line);
+        }
+        let status = exited(&mut child.0, signal);
+        assert!(status.success(), "{signal}: {status}, said {said:?}");
+        assert_eq!(
+            said,
+            ["kounelid: stopping", "kounelid: stopped"],
+            "{signal}"
+        );
+    }
+}
+
+/// How `child` exited, failing if it hasn't within 30 s.
+fn exited(child: &mut Child, signal: &str) -> std::process::ExitStatus {
+    let deadline = std::time::Instant::now()
+        .checked_add(Duration::from_secs(30))
+        .unwrap();
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            return status;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{signal}: still running"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}

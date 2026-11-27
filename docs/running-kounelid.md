@@ -54,7 +54,7 @@ A value of 0, or above its maximum, is refused rather than lowered, so a mistake
 
 | Flag | Value |
 | --- | --- |
-| `--region` | `eu868` or `us915` |
+| `--region` | `eu868`, `us915` or `amateur` (see [Amateur use](#amateur-use)) |
 | `--frequency` | The centre frequency in hertz, such as `869525000` |
 | `--bandwidth` | The bandwidth in hertz: one of `7813`, `10417`, `15625`, `20834`, `31250`, `41667`, `62500`, `125000`, `250000` or `500000`, or within 1% of one, such as `7800` or `20800` |
 | `--spreading-factor` | 7 to 12 |
@@ -63,7 +63,7 @@ A value of 0, or above its maximum, is refused rather than lowered, so a mistake
 
 - **The region's rules (spec §7) are checked before anything starts.** A channel outside the region's band, one no rule covers (such as a US channel narrower than 500 kHz), or a transmit power above the limit stops `kounelid` with an error. The only power limit is 26 dBm, the most whole dBm under spec §7's 500 mW, for any channel that reaches into EU 869.4–869.65 MHz. Check the regulations where you transmit too: the values are marked for checking against current rules.
 - **Airtime.** In `eu868`, every frame is charged to the duty-cycle limit (0.1% an hour in most of the band, 10% in 869.4–869.65 MHz), and a frame over it is dropped (D64). The limit is kept while the port is reopened, but starts afresh when `kounelid` restarts. `us915` at 500 kHz has no airtime limit in spec §7, and none is applied.
-- **Amateur use is refused for now.** Spec §7 requires an amateur interface to identify its station with the operator's callsign, and no radio does yet, so `--region amateur` stops `kounelid` with an error (ADR 0015). Once radios identify, an amateur channel will carry nothing encrypted (CRYPTO-1): only announces and plain packets, and the node's own sends to destinations through it fail as not permitted (D65).
+- **Amateur use needs the operator's callsign:** see [Amateur use](#amateur-use).
 - **Transmit power** is otherwise unchecked: `us915` takes any whole dBm the flag allows.
 - **Unplugged.** If the port can't be opened, or the device is unplugged, `kounelid` keeps trying, from a second apart up to a minute, and runs meanwhile. It says so once at start if the port doesn't exist; after that, a port that won't open is silent, so check the path if the interface doesn't appear.
 - **The radio stays off for now.** `kounelid` finds and configures the device but never turns its radio on, until a real RNode has confirmed what the device does (ADR 0005). Nothing is transmitted.
@@ -77,7 +77,7 @@ These must be given with either, since they decide what is legal to transmit:
 | Flag | Value |
 | --- | --- |
 | `--kiss-baud` | The serial port's baud rate: 1200, 2400, 4800, 9600, 19200, 38400, 57600 or 115200 (serial only) |
-| `--kiss-region` | `eu868` or `us915` |
+| `--kiss-region` | `eu868`, `us915` or `amateur` (see [Amateur use](#amateur-use)) |
 | `--kiss-frequency` | The channel's centre frequency in hertz |
 | `--kiss-width` | The channel's width in hertz, such as `12500` or `25000` |
 | `--kiss-bit-rate` | The radio's bit rate on air, such as `1200` or `9600` |
@@ -86,10 +86,25 @@ These must be given with either, since they decide what is legal to transmit:
 
 The TNC's own settings default to common packet radio values: `--kiss-tx-delay` 300 ms, `--kiss-persistence` 63, `--kiss-slot-time` 100 ms and `--kiss-tx-tail` 30 ms. `--kiss-flow-control` turns on READY flow control, which few TNCs besides the reference's know (D101).
 
-- **The region's rules are checked before anything starts,** as for an RNode. `amateur` is refused until a TNC can identify its station (spec §7). So is a channel no row of spec §7 covers: many narrowband radios fit none yet.
+- **The region's rules are checked before anything starts,** as for an RNode. A channel no row of spec §7 covers is refused: many narrowband radios fit none yet.
 - **Airtime,** once transmission is on, is charged for each frame at the bit rate, with room for the TNC's framing, TX delay and tail, and its channel access (D102, D103). Already now, a persistence and slot time that could hold a frame over 10 s on a clear channel are refused.
 - **Nothing is transmitted or received for now.** `kounelid` opens the TNC and sets it up, but until the regulations are settled (Phase 3 item 8, D104) every packet to send is refused and every packet received is dropped, as the RNode's radio stays off. So no path is learned over a TNC the node can't send on. `kounelid status` doesn't show these counts yet.
 - **Unplugged or disconnected,** the TNC is opened again, from a second apart up to a minute, as an RNode is, and `kounelid` says once at start if a serial port doesn't exist yet. An RNode and a KISS TNC can't be given the same port.
+
+## Amateur use
+
+A radio in the `amateur` region must identify the station with the operator's callsign (spec §7, ADR 0015, D111):
+
+| Flag | Value |
+| --- | --- |
+| `--callsign` | The operator's callsign: 3 to 15 ASCII letters, digits, slashes or dashes, with a letter and a digit, such as `M0ABC` or `M0ABC/P` |
+| `--identify-every` | Minutes between identifications while transmitting: 1 to 10, and 10 unless given |
+
+- **One callsign for the station.** It goes to every radio in the `amateur` region, the RNode and the KISS TNC alike. A radio in another region takes none, and a callsign with no amateur radio to take it is refused, as is `--identify-every` without a callsign. An amateur radio without a callsign stops `kounelid` with an error.
+- **When it identifies:** before the radio's first transmission, every interval while it keeps transmitting, and when `kounelid` stops after the radio transmitted. A station that has gone quiet stops identifying until it transmits again. The identification is the callsign, padded with zeros to 15 bytes, which other Reticulum stations drop.
+- **Slow settings** need a longer interval: one too short to hold an identification and the longest packet after it is refused. At SF12 and 7.8 kHz, a whole packet takes minutes on air, so a minute is refused and ten minutes is taken.
+- **Nothing encrypted** goes over an amateur channel (CRYPTO-1): only announces and plain packets, and the node's own sends to destinations through it fail as not permitted (D65).
+- **Nothing is transmitted yet,** in amateur use as in any other: the RNode's radio stays off, and the KISS TNC is held both ways. The identifications go to the device like any packet. Check the regulations where you transmit: spec §7's amateur rule is marked for checking against them.
 
 ## Relaying for others
 
@@ -138,4 +153,9 @@ Some of Kouneli's crypto libraries leave copies of secret material in freed memo
 
 ## Stopping
 
-`kounelid` keeps nothing that a stop would lose, so killing the process is safe.
+`kounelid` keeps nothing that a stop would lose, so stopping it is safe. Stop it with SIGINT (Ctrl-C) or SIGTERM, as `kill` and systemd send (D111):
+
+- **The first** stops the node, then waits for its radios to stop. A radio that transmitted since it last identified the station first identifies it, once its last frame is off the air. On the slowest LoRa settings that can take minutes; `kounelid` says when it is waiting.
+- **A second** ends the process at once, with exit code 128 plus the signal's number, without waiting for the identification.
+
+SIGKILL, or any other signal, ends it at once too, with no identification.

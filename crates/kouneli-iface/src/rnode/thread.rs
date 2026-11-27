@@ -34,7 +34,7 @@ use super::{
     encode_packet,
 };
 use crate::driver::Uplink;
-use crate::on_air::{self, Next};
+use crate::on_air::{self, Drivers, Next, Running};
 use crate::radio::LoraParams;
 use crate::timed_read::HangupWatch;
 use crate::{Interface, InterfaceKind};
@@ -67,6 +67,8 @@ pub struct Rnode {
     config: RnodeConfig,
     gate: Arc<Mutex<TransmitGate>>,
     epoch: Instant,
+    /// Its drivers still running.
+    drivers: Drivers,
 }
 
 impl Rnode {
@@ -83,6 +85,7 @@ impl Rnode {
             config,
             gate: Arc::new(Mutex::new(gate)),
             epoch: Instant::now(),
+            drivers: Drivers::default(),
         })
     }
 
@@ -90,6 +93,13 @@ impl Rnode {
     #[must_use]
     pub const fn config(&self) -> RnodeConfig {
         self.config
+    }
+
+    /// Its drivers still running: one stopping may still be waiting to
+    /// identify the station (spec §7, D111).
+    #[must_use]
+    pub fn drivers(&self) -> Drivers {
+        self.drivers.clone()
     }
 
     /// The raw bit rate of its LoRa settings, for the announce budget.
@@ -137,6 +147,7 @@ impl Rnode {
             hangup: HangupWatch::default(),
             bad_frames: 0,
             started: Instant::now(),
+            _running: self.drivers.enter(),
         };
         thread::Builder::new()
             .name("kouneli-rnode".into())
@@ -161,6 +172,8 @@ struct Driver<P> {
     bad_frames: u64,
     /// When this port opened: the session's clock.
     started: Instant,
+    /// Counts the driver as running until its thread ends.
+    _running: Running,
 }
 
 impl<P: Read + Write> Driver<P> {

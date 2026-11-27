@@ -180,7 +180,7 @@ allow = [
     # feature (decision register D57). Approved by the human on 2026-11-17 by
     # applying this list, in place of serialport. kouneli-runner's lock on the
     # keys file (D10) approved by the human on 2026-11-20: `fs` only.
-    { crate = "nix@0.30", reason = "kouneli-iface serial feature: termios raw mode and timed reads for RNode ports; kouneli-runner: flock for the keys file, which std doesn't offer on Android" },
+    { crate = "nix@0.30", reason = "kouneli-iface serial feature: termios raw mode and timed reads for RNode ports; kouneli-runner: flock for the keys file, which std doesn't offer on Android; kounelid: SIGINT and SIGTERM taken on a thread of their own, so its radios identify the station as it stops (D111)" },
     { crate = "bitflags@2", reason = "required by nix: flag types" },
     { crate = "cfg_aliases@0.2", reason = "build time only: nix's build script" },
     # UniFFI for kouneli-ffi's Kotlin and Swift bindings (ADR 0006, Phase 2 item 4),

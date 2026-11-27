@@ -92,12 +92,15 @@ impl Node {
     pub fn open_kiss(&self, config: KissConfig, port: KissPort) -> Result<(), KissOpenError> {
         port.check()?;
         let kiss = Kiss::new(config, port.link()).map_err(KissOpenError::Refused)?;
+        let drivers = kiss.drivers();
         match port {
             KissPort::Serial { path, baud } => self.open_radio(
+                drivers,
                 move |id, port| kiss.start(id, port),
                 move || open_serial(&path, baud),
             ),
             KissPort::Tcp(addr) => self.open_radio(
+                drivers,
                 move |id, port| kiss.start(id, port),
                 move || connect_tnc(addr),
             ),

@@ -2002,6 +2002,29 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - identify early, or avoid one before a queued packet that is then refused, as D108 notes.
 - **Revisit when:** item 8 settles the amateur rules, or a real RNode shows that identification needs a pause before or after it.
 
+### D111. `kounelid` takes amateur radios, and stops cleanly (ADR 0015 decision 4, D106, D110)
+
+- **Why:** item 12's last step. Both radio drivers identify (D108, D110), so `kounelid` can take the amateur region again, as ADR 0015 planned. But spec §7 also wants an identification when the station stops after transmitting, and `kounelid` had no stop of its own: SIGINT or SIGTERM ended the process before any driver could send it.
+- **Choice:**
+  - **`--callsign` and `--identify-every`:**
+    - one callsign for the station, given to every radio in the amateur region, the RNode and the KISS TNC alike, and to no other;
+    - the interval is whole minutes, 1 to 10, and 10 unless given (D106);
+    - a callsign no radio takes, or an interval without a callsign, is refused, so a mistake shows;
+    - an amateur radio without a callsign is refused by its driver's own rules (`ConfigError::Amateur`, `KissConfigError::Amateur`).
+
+    `--region amateur` and `--kiss-region amateur` parse again, and `ArgsError::Amateur` and `RunError::Amateur` are gone.
+  - **A clean stop on SIGINT or SIGTERM.** `daemon::run` runs until a future completes, then shuts the node down, waits for its radios to stop, and returns. The first signal completes it. A second ends the process at once, with 128 plus the signal's number, since the wait can be minutes on slow settings.
+  - **The signals are taken by nix's `signal` feature, on a thread of their own** (the human's choice). `main` blocks them before the runtime starts any thread, so every thread inherits the block, and one thread waits for them with `sigwait`. No handler runs inside other code, nothing is `unsafe`, and nix is already in the graph for the serial ports and the keys file's lock, so no crate is added. Tokio's `signal` feature would have added `signal-hook-registry`.
+  - **`kounelid`'s budget rises to 7,000 lines** (spec §3, the human's choice): the flags, the stop and their tests took it from 5,739 to about 6,200, past 6,000.
+  - **The runner waits for the drivers.** Each radio counts its drivers still running, a driver identifying as it stops among them (`kouneli_iface::Drivers`, from `Rnode::drivers` and `Kiss::drivers`). The runner keeps the count of each radio it opens: `Node::radios_running`, and `Node::radios_stopped`, which looks every 50 ms. Waiting on the count, not on the threads, keeps the drivers' threads detached, as they were.
+- **What it doesn't do:**
+  - transmit: the RNode's radio stays off (D69) and the KISS TNC is held both ways (D104), so the identifications reach the device and go no further;
+  - bound the wait at the end: a driver blocked writing to a port that has stopped taking bytes keeps `kounelid` waiting until a second signal;
+  - wait for a driver started after the wait began. On `kounelid`'s single-threaded runtime none can be, as opening and stopping take turns; an application running the node on several threads could start one as the node stops, and it still identifies if it owes it;
+  - wait for the device to send the identification: a driver is done once it has written it to the port. Closing a serial port can reset some RNodes, which might lose a frame still on the device. While the radio is off (D69) nothing is sent anyway; hardware testing should check it;
+  - identify on SIGKILL, or on a signal other than SIGINT and SIGTERM.
+- **Revisit when:** item 8 settles the amateur rules, or `kounelid` runs somewhere signals don't reach it, such as a service manager that stops it another way.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

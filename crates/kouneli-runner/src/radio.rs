@@ -6,11 +6,12 @@
 //! fresh budget.
 
 use std::io::{self, Read, Write};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use kouneli_iface::radio::{AirtimeLimit, LoraParams};
 use kouneli_iface::rnode::{LISTEN_BACKOFF_MAX, Rnode, packet_airtime, start_delay};
-use kouneli_iface::{Interface, InterfaceId};
+use kouneli_iface::{Drivers, Interface, InterfaceId};
 use kouneli_node::{AirTiming, Engine, GROUP_PROOF_LEN};
 
 use std::time::Instant as StdInstant;
@@ -34,19 +35,41 @@ impl Node {
         P: Read + Write + Send + 'static,
         F: Fn() -> io::Result<P> + Send + Sync + 'static,
     {
-        self.open_radio(move |id, port| rnode.start(id, port), open);
+        self.open_radio(rnode.drivers(), move |id, port| rnode.start(id, port), open);
     }
 
     /// Opens a radio on the port `open` gives, as [`Node::open_rnode`]
-    /// does, starting each opening's interface with `start`.
-    pub(crate) fn open_radio<P, S, F>(&self, start: S, open: F)
+    /// does, starting each opening's interface with `start`. `drivers`
+    /// counts the radio's drivers, for [`Node::radios_stopped`].
+    pub(crate) fn open_radio<P, S, F>(&self, drivers: Drivers, start: S, open: F)
     where
         P: Read + Write + Send + 'static,
         S: Fn(InterfaceId, P) -> io::Result<Interface> + Send + Sync + 'static,
         F: Fn() -> io::Result<P> + Send + Sync + 'static,
     {
         let (shared, adding) = self.parts();
+        lock(&shared.radios).push(drivers);
         tokio::spawn(reopen(start, Arc::new(open), Tasks { shared, adding }));
+    }
+
+    /// The radio drivers still running, counting one still identifying its
+    /// station as it stops (spec §7, D111).
+    #[must_use]
+    pub fn radios_running(&self) -> usize {
+        let (shared, _) = self.parts();
+        let radios = lock(&shared.radios);
+        radios.iter().map(Drivers::running).sum()
+    }
+
+    /// Waits until no radio driver is running. After [`Node::shutdown`],
+    /// each driver that has sent since its station last identified
+    /// identifies before it ends (spec §7, D111), which waits out the last
+    /// frame it sent, minutes on the slowest settings. While the node runs,
+    /// this waits until its radios close.
+    pub async fn radios_stopped(&self) {
+        while self.radios_running() > 0 {
+            sleep(RADIO_CHECK).await;
+        }
     }
 
     /// Opens `rnode` on the serial port at `path`, as
@@ -55,6 +78,13 @@ impl Node {
     pub fn open_rnode_at(&self, rnode: Rnode, path: std::path::PathBuf) {
         self.open_rnode(rnode, move || kouneli_iface::rnode::open_port(&path));
     }
+}
+
+/// How often [`Node::radios_stopped`] looks.
+const RADIO_CHECK: Duration = Duration::from_millis(50);
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 async fn reopen<P, S, F>(start: S, open: Arc<F>, tasks: Tasks)

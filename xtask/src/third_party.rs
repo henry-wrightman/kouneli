@@ -56,8 +56,9 @@ const RULES: [Rule; 17] = [
     Rule {
         krate: "nix",
         any: &["kouneli-iface"],
-        limited: &[("kouneli-runner", &["fs"])],
-        why: "serial ports in the RNode driver (D57); the keys file's lock in kouneli-runner (D10)",
+        limited: &[("kouneli-runner", &["fs"]), ("kounelid", &["signal"])],
+        why: "serial ports in the RNode driver (D57); the keys file's lock in kouneli-runner (D10); \
+              kounelid's stop signals (D111)",
     },
     crypto("aes"),
     crypto("cbc"),

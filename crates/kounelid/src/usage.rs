@@ -1,4 +1,4 @@
-//! `kounelid`'s usage text (decision register D34, D68, D104).
+//! `kounelid`'s usage text (decision register D34, D68, D104, D111).
 
 /// The usage text.
 pub const USAGE: &str = "usage: kounelid run --data DIR [--listen ADDR]... [--connect ADDR]...
@@ -14,6 +14,7 @@ pub const USAGE: &str = "usage: kounelid run --data DIR [--listen ADDR]... [--co
                  [--kiss-flow-control] [--kiss-tx-delay MS]
                  [--kiss-persistence 0-255] [--kiss-slot-time MS]
                  [--kiss-tx-tail MS]]
+                [--callsign CALLSIGN [--identify-every MINUTES]]
        kounelid status --data DIR
        kounelid send --data DIR --to DESTINATION [--class CLASS] TEXT
        kounelid subscribe --data DIR --aspect NAME

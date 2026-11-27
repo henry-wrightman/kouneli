@@ -4,7 +4,7 @@ What changed in the public API (spec §12), in the vectors (`spec/vectors/`), an
 
 ## Since the rename
 
-Station identification on amateur channels (D106, D108, D110), and the radio rules moved to a crate of their own (D109). The commit to move to is named once this change merges. Nothing on the wire changed, and §12 and the vectors are unchanged; `kounelid` still refuses amateur use.
+Station identification on amateur channels (D106, D108, D110), the radio rules moved to a crate of their own (D109), and `kounelid` taking a callsign and stopping cleanly (D111). The commit to move to is named once this change merges. Nothing on the wire changed, and §12 and the vectors are unchanged.
 
 ### What breaks the build
 
@@ -16,6 +16,10 @@ Station identification on amateur channels (D106, D108, D110), and the radio rul
 ### What changes at run time
 
 - **An amateur RNode with no callsign is refused** (`ConfigError::Amateur`), where it was taken. With one, it identifies before its first packet, on the interval while it sends, and as it stops.
+- **A radio's driver identifying as it stops outlives its interface,** for as long as the last frame it sent is on air. An application that wants that identification sent waits for it before the process exits (D111):
+  - `Node::radios_stopped()`, after `Node::shutdown()`, waits until no radio driver the node opened is running, and `Node::radios_running()` counts them;
+  - for an `Rnode` or `Kiss` used without the runner, `drivers()` gives a `kouneli_iface::Drivers`, whose `running()` counts its drivers still running.
+- **`kounelid run` takes amateur radios with `--callsign`** (and `--identify-every`), where it refused them, and stops cleanly on SIGINT or SIGTERM, waiting for its radios. `daemon::run` takes the future that stops it, and returns `Ok(())` once stopped; `RunError::Amateur` and `ArgsError::Amateur` are gone.
 
 ### What doesn't change
 
