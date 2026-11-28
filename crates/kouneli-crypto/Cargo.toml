@@ -16,6 +16,8 @@ getrandom.workspace = true
 hkdf.workspace = true
 hmac.workspace = true
 sha2.workspace = true
+# Only for the WebSocket handshake's accept hash (D81), never protocol crypto.
+sha1.workspace = true
 subtle.workspace = true
 x25519-dalek.workspace = true
 zeroize.workspace = true

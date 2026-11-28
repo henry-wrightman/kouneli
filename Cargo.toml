@@ -27,6 +27,7 @@ kouneli-mode = { path = "crates/kouneli-mode" }
 kouneli-core = { path = "crates/kouneli-core" }
 kouneli-node = { path = "crates/kouneli-node" }
 kouneli-runner = { path = "crates/kouneli-runner" }
+kouneli-ws = { path = "crates/kouneli-ws" }
 
 # The section 12 API carries payloads as Bytes (decision register D4).
 bytes = "1"
