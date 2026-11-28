@@ -38,7 +38,7 @@ If the spec and the code disagree, the spec wins. If the spec is wrong or unclea
 | --- | --- |
 | Docs, tests that only add coverage, `kouneli-sim` | Agent, after CI passes |
 | `kouneli-iface`, `kouneli-ffi`, `kouneli-runner`, `kounelid` | Human, after CI and agent review |
-| `kouneli-types`, `kouneli-crypto`, `kouneli-wire`, `kouneli-radio`, `kouneli-route`, `kouneli-link`, `kouneli-delivery`, `kouneli-mode`, `kouneli-core` | Human, after an adversarial review |
+| `kouneli-types`, `kouneli-crypto`, `kouneli-wire`, `kouneli-radio`, `kouneli-route`, `kouneli-link`, `kouneli-delivery`, `kouneli-mode`, `kouneli-core`, `kouneli-ws` | Human, after an adversarial review |
 | Protected paths | Human only |
 
 ## Harness lock

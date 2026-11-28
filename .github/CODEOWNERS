@@ -32,6 +32,7 @@
 /crates/kouneli-route/      @henry-wrightman
 /crates/kouneli-link/       @henry-wrightman
 /crates/kouneli-iface/      @henry-wrightman
+/crates/kouneli-ws/         @henry-wrightman
 /crates/kouneli-core/       @henry-wrightman
 /crates/kouneli-ffi/        @henry-wrightman
 /crates/kouneli-runner/     @henry-wrightman
