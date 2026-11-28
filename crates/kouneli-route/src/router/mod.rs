@@ -1,5 +1,6 @@
 //! Turning verified announces into routing state (spec §8).
 
+mod budgets;
 mod counts;
 
 use core::fmt;
@@ -239,39 +240,6 @@ impl Router {
     #[must_use]
     pub fn identity(&self, destination: &Destination) -> Option<IdentityPublic> {
         self.identities.get(destination).copied()
-    }
-
-    /// Takes one signature check from `interface`'s budget and the node's
-    /// (spec §8). Call before verifying an announce; refuse the announce when
-    /// this returns `false`.
-    pub fn admit_for_verification(&mut self, interface: InterfaceId, now: Millis) -> bool {
-        self.admission.admit_for_verification(interface, now)
-    }
-
-    /// Takes a signature check for a link or delivery proof that arrived on
-    /// `interface`, from the proofs' own budgets (D62), so proofs passed back
-    /// can't starve announce verification.
-    pub fn admit_proof_verification(&mut self, interface: InterfaceId, now: Millis) -> bool {
-        self.admission.admit_proof_verification(interface, now)
-    }
-
-    /// Takes a signature check for a proof or acknowledgement on one of the
-    /// node's own links, from the interface's proofs budget and a node
-    /// budget of its own (D63), so proofs passed back can't starve them.
-    pub fn admit_own_link_verification(&mut self, interface: InterfaceId, now: Millis) -> bool {
-        self.admission.admit_own_link_verification(interface, now)
-    }
-
-    /// Records an announce from `interface` that failed to parse or verify,
-    /// lowering the interface's score (spec §8).
-    pub fn report_bad_announce(&mut self, interface: InterfaceId, now: Millis) {
-        self.admission.report_bad(interface, now);
-    }
-
-    /// `interface`'s score: how many more failed announces it has room for
-    /// before it reaches the bottom. `None` for an untracked interface.
-    pub fn interface_score(&mut self, interface: InterfaceId, now: Millis) -> Option<u32> {
-        self.admission.score(interface, now)
     }
 
     /// Forgets `interface`'s admission state, freeing its slot. Call when the

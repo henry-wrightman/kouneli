@@ -57,7 +57,7 @@ Status: draft for Phase 0. Values marked *provisional* must be confirmed by meas
 | `kouneli-types` | Identity hashes, destinations, priority classes, limits, errors | none | 1,500 |
 | `kouneli-crypto` | Wrappers over reviewed crypto libraries | types | 1,400 |
 | `kouneli-wire` | Packet encoding, strict parsing, packet hashes, and announce signing and verification for each mode | types, crypto | 2,500 |
-| `kouneli-route` | Announces, path tables, bandwidth budgets | types, wire | 4,500 |
+| `kouneli-route` | Announces, path tables, bandwidth budgets | types, wire | 5,500 |
 | `kouneli-link` | Encrypted sessions, delivery | types, crypto, wire | 6,500 |
 | `kouneli-radio` | Radio rules with no I/O: each region's limits, airtime, the transmit gate and station identification (§7) | types, wire | 2,500 |
 | `kouneli-iface` | Interface drivers: TCP, UDP, RNode serial or Bluetooth, KISS TNCs | types, wire, radio | 9,000 |

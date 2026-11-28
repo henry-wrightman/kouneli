@@ -2137,6 +2137,27 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **the shared budget** for signature checks and new paths, and **the announce rule** for radio interfaces, which come next, both before a gateway faces the internet.
 - **Revisit when:** something switches a running `kounelid`'s relaying, or an operator needs more than one gateway on a node.
 
+### D117. The gateway's shared budgets (ADR 0014)
+
+- **Why:** each browser's connection is an interface with its own budgets (§8, §13), and the node's budgets cap them all. At 20 announce checks a second each, five browsers could take the node's 100 between them, leaving its peers and radios nothing. ADR 0014 gives all gateway connections one shared budget for signature checks and new paths, besides each one's own.
+- **Choice:**
+  - **Four shared budgets in `AdmissionConfig`, two peers' worth each.** Spec §7's "one shared budget for signature checks" is one of each kind the node already keeps apart (D62, D63):
+    - `verify_gateway`: 40 announce signature checks a second, bursts of 80;
+    - `verify_proofs_gateway`: 200 checks a second of link and delivery proofs passed back, bursts of 200;
+    - `verify_own_links_gateway`: 200 checks a second of proofs and acknowledgements on the node's own links, bursts of 200. Apart from the proofs', so hostile browsers flooding proofs can't stall other browsers' links with the node, as D63 keeps them apart for the node;
+    - `new_paths_gateway`: 60 new destinations a minute, bursts of 120.
+
+    All are *provisional*, and a zero refuses the configuration.
+  - **Taken with the others or not at all.** A gateway interface's check needs its own budget, the node's and the shared one; a new destination needs its own, the shared one and its identity's. A refusal by any of them spends none of the others, and tests check each order.
+  - **Which interfaces are the gateway's:**
+    - `Router::mark_gateway` marks one, within the interface limit, and `remove_interface` forgets it;
+    - `Engine::mark_gateway` marks an open interface;
+    - the runner marks every `InterfaceKind::WebSocket` interface as it opens, before the interface takes any frame, and closes one it can't mark.
+  - **`router/mod.rs` was at its 400 lines,** so the router's budget methods moved to `router/budgets.rs`.
+  - **`kouneli-route`'s §3 budget** rises from 4,500 to 5,500 lines (the human's patch), for these and the announce rule that comes next.
+- **What it doesn't do:** keep browsers' announces off radio interfaces. That is a relaying rule rather than a budget, and comes next.
+- **Revisit when:** a field test shows two peers' worth is too much for a radio node, or too little for a zone box serving many pages.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

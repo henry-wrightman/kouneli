@@ -7,6 +7,7 @@ mod announce;
 mod driver;
 mod error;
 mod forward;
+mod gateway;
 mod group_keys;
 mod group_member;
 mod group_sender;

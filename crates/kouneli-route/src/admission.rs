@@ -5,12 +5,15 @@
 //! by interface, never by anything inside an announce (§8). Link and delivery
 //! proofs have budgets of their own, alike in shape, so a relay passing many
 //! proofs back can't spend what its announces need (decision register D62).
+//! The browser gateway's interfaces also share a budget of each kind, so a
+//! crowd of browsers can't take what the node's peers need (ADR 0014, D117).
 //! Announces that fail lower the interface's score. The score is recorded,
 //! not used to mute the interface: on a shared medium that would let anyone
 //! silence it cheaply.
 //!
 //! After verification: each identity may change routing state only so often
-//! (§13), and each interface may introduce only so many new destinations.
+//! (§13), and each interface may introduce only so many new destinations,
+//! the gateway's interfaces only so many between them.
 //! That slows a flood's displacement of honest paths from a full table, but
 //! doesn't prevent it (decision register D20). This state changes only for
 //! verified announces (ROUTE-1).
@@ -51,6 +54,16 @@ pub struct AdmissionConfig {
     pub announces_per_identity: Rate,
     /// New destinations per interface.
     pub new_paths_per_interface: Rate,
+    /// Signature checks shared by the browser gateway's interfaces, besides
+    /// each one's own (ADR 0014, D117).
+    pub verify_gateway: Rate,
+    /// Proof signature checks shared by the gateway's interfaces (D117).
+    pub verify_proofs_gateway: Rate,
+    /// Signature checks on the node's own links shared by the gateway's
+    /// interfaces, apart from the proofs' as for the node (D63, D117).
+    pub verify_own_links_gateway: Rate,
+    /// New destinations shared by the gateway's interfaces (D117).
+    pub new_paths_gateway: Rate,
     /// Identities with rate-limit state, at most [`RATE_LIMIT_ENTRIES_MAX`].
     pub rate_limit_entries_max: usize,
 }
@@ -75,6 +88,11 @@ impl Default for AdmissionConfig {
             bad_announces_per_interface: rate(10, MINUTE, 20),
             announces_per_identity: rate(1, MINUTE, 5),
             new_paths_per_interface: rate(30, MINUTE, 60),
+            // Two peers' worth for every browser together (D117).
+            verify_gateway: rate(40, SECOND, 80),
+            verify_proofs_gateway: rate(200, SECOND, 200),
+            verify_own_links_gateway: rate(200, SECOND, 200),
+            new_paths_gateway: rate(60, MINUTE, 120),
             rate_limit_entries_max: RATE_LIMIT_ENTRIES_MAX,
         }
     }
@@ -94,7 +112,11 @@ impl AdmissionConfig {
             && self.verify_own_links_node.is_valid()
             && self.bad_announces_per_interface.is_valid()
             && self.announces_per_identity.is_valid()
-            && self.new_paths_per_interface.is_valid();
+            && self.new_paths_per_interface.is_valid()
+            && self.verify_gateway.is_valid()
+            && self.verify_proofs_gateway.is_valid()
+            && self.verify_own_links_gateway.is_valid()
+            && self.new_paths_gateway.is_valid();
         if !rates_valid || self.max_interfaces == 0 || self.rate_limit_entries_max == 0 {
             return Err(ConfigError::Zero);
         }
@@ -123,6 +145,17 @@ struct InterfaceState {
     verify_proofs: TokenBucket,
     score: TokenBucket,
     new_paths: TokenBucket,
+    /// Whether it is one of the browser gateway's (D117).
+    gateway: bool,
+}
+
+/// What the browser gateway's interfaces share (D117).
+#[derive(Debug)]
+struct Gateway {
+    verify: TokenBucket,
+    verify_proofs: TokenBucket,
+    own_links: TokenBucket,
+    new_paths: TokenBucket,
 }
 
 #[derive(Debug)]
@@ -131,6 +164,7 @@ pub(crate) struct Admission {
     node: TokenBucket,
     proofs_node: TokenBucket,
     own_links_node: TokenBucket,
+    gateway: Gateway,
     interfaces: BTreeMap<InterfaceId, InterfaceState>,
     identities: LruMap<IdentityHash, TokenBucket>,
 }
@@ -141,6 +175,12 @@ impl Admission {
             node: TokenBucket::full(&config.verify_node, Millis(0)),
             proofs_node: TokenBucket::full(&config.verify_proofs_node, Millis(0)),
             own_links_node: TokenBucket::full(&config.verify_own_links_node, Millis(0)),
+            gateway: Gateway {
+                verify: TokenBucket::full(&config.verify_gateway, Millis(0)),
+                verify_proofs: TokenBucket::full(&config.verify_proofs_gateway, Millis(0)),
+                own_links: TokenBucket::full(&config.verify_own_links_gateway, Millis(0)),
+                new_paths: TokenBucket::full(&config.new_paths_gateway, Millis(0)),
+            },
             interfaces: BTreeMap::new(),
             identities: LruMap::new(config.rate_limit_entries_max),
             config,
@@ -159,9 +199,23 @@ impl Admission {
         self.interfaces.remove(&id);
     }
 
+    /// Makes `id` one of the browser gateway's, sharing its budgets until
+    /// removed (D117). False, changing nothing, past the interface limit.
+    pub(crate) fn mark_gateway(&mut self, id: InterfaceId, now: Millis) -> bool {
+        let config = self.config;
+        interface(&mut self.interfaces, &config, id, now)
+            .map(|state| state.gateway = true)
+            .is_some()
+    }
+
+    /// Whether `id` is one of the browser gateway's.
+    pub(crate) fn is_gateway(&self, id: InterfaceId) -> bool {
+        self.interfaces.get(&id).is_some_and(|state| state.gateway)
+    }
+
     /// Takes an announce's signature check from the interface's budget and
-    /// the node's, or from neither. Refused for an untracked interface past
-    /// the limit.
+    /// the node's, and the gateway's for one of its interfaces, or from
+    /// none. Refused for an untracked interface past the limit.
     pub(crate) fn admit_for_verification(&mut self, id: InterfaceId, now: Millis) -> bool {
         self.admit(id, now, Check::Announce)
     }
@@ -198,18 +252,30 @@ impl Admission {
                 &mut self.own_links_node,
             ),
         };
+        let (shared, gateway) = match check {
+            Check::Announce => (config.verify_gateway, &mut self.gateway.verify),
+            Check::Proof => (
+                config.verify_proofs_gateway,
+                &mut self.gateway.verify_proofs,
+            ),
+            Check::OwnLink => (config.verify_own_links_gateway, &mut self.gateway.own_links),
+        };
         let node_has = node.has(&per_node, now);
         let Some(state) = interface(&mut self.interfaces, &config, id, now) else {
             return false;
         };
+        let pooled = state.gateway;
         let bucket = match check {
             Check::Announce => &mut state.verify,
             Check::Proof | Check::OwnLink => &mut state.verify_proofs,
         };
-        if !node_has || !bucket.has(&per_interface, now) {
+        let gateway_has = !pooled || gateway.has(&shared, now);
+        if !node_has || !gateway_has || !bucket.has(&per_interface, now) {
             return false;
         }
-        bucket.take(&per_interface, now) && node.take(&per_node, now)
+        bucket.take(&per_interface, now)
+            && node.take(&per_node, now)
+            && (!pooled || gateway.take(&shared, now))
     }
 
     /// Lowers `id`'s score for an announce that failed to parse or verify.
@@ -229,8 +295,9 @@ impl Admission {
     }
 
     /// Whether a verified announce may change routing state, taking from the
-    /// identity's budget and, for a new destination, the interface's. Takes
-    /// from both or neither.
+    /// identity's budget and, for a new destination, the interface's and,
+    /// for one of the gateway's interfaces, the gateway's. Takes from all or
+    /// none.
     pub(crate) fn allow_change(
         &mut self,
         identity: IdentityHash,
@@ -245,6 +312,11 @@ impl Admission {
         if new_path && !state.new_paths.has(&config.new_paths_per_interface, now) {
             return false;
         }
+        let pooled = new_path && state.gateway;
+        let shared = config.new_paths_gateway;
+        if pooled && !self.gateway.new_paths.has(&shared, now) {
+            return false;
+        }
         let rate = config.announces_per_identity;
         if self.identities.get(&identity).is_none() {
             self.identities
@@ -256,7 +328,8 @@ impl Admission {
         if !bucket.take(&rate, now) {
             return false;
         }
-        !new_path || state.new_paths.take(&config.new_paths_per_interface, now)
+        let own = !new_path || state.new_paths.take(&config.new_paths_per_interface, now);
+        own && (!pooled || self.gateway.new_paths.take(&shared, now))
     }
 }
 
@@ -275,5 +348,6 @@ fn interface<'a>(
         verify_proofs: TokenBucket::full(&config.verify_proofs_per_interface, now),
         score: TokenBucket::full(&config.bad_announces_per_interface, now),
         new_paths: TokenBucket::full(&config.new_paths_per_interface, now),
+        gateway: false,
     }))
 }

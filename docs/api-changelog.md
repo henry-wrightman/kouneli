@@ -8,6 +8,7 @@ Station identification on amateur channels (D106, D108, D110), the radio rules m
 
 ### What breaks the build
 
+- **`AdmissionConfig` has four new fields,** `verify_gateway`, `verify_proofs_gateway`, `verify_own_links_gateway` and `new_paths_gateway`: the browser gateway's shared budgets (D117). A literal that lists every field needs them; one ending in `..AdmissionConfig::default()` doesn't.
 - **`KissConfig` has a new field, `identification`:** the operator's callsign and how often to identify. Give `None` off amateur channels; a callsign elsewhere is refused (`KissConfigError::CallsignOutsideAmateur`).
 - **An RNode's transmit gate is `config.gate()`,** where it was `TransmitGate::new(&config)`.
 - **`RnodeConfig` has a new field, `identification`,** as `KissConfig` does. Give `None` off amateur channels.
@@ -25,7 +26,8 @@ Station identification on amateur channels (D106, D108, D110), the radio rules m
 
 - **`kouneli-ws`,** the browser gateway's WebSocket listener (ADR 0014, D113 to D115): `listen_ws`, `WsAcceptor`, `WsConfig` and `Origins`.
 - **`kouneli-iface`:** `InterfaceKind::WebSocket`, and `Interface::driven` with a public `Uplink` for a driver outside the crate (D115). `InterfaceKind` is `#[non_exhaustive]`, so a `match` on it already has a wildcard arm.
-- **`kouneli-runner`:** `Node::accept_from`, which hands the node each interface another listener accepts, as `Node::listen` does with TCP (D116).
+- **`kouneli-runner`:** `Node::accept_from`, which hands the node each interface another listener accepts, as `Node::listen` does with TCP (D116). The runner marks `InterfaceKind::WebSocket` interfaces as the gateway's (D117).
+- **`kouneli-route` and `kouneli-node`:** `Router::mark_gateway` and `is_gateway`, and `Engine::mark_gateway` and `is_gateway` (D117).
 - **`kounelid run --gateway`,** with `--gateway-origin` and `--gateway-connections` (D116), and `ArgsError::Origins`.
 
 ### What doesn't change

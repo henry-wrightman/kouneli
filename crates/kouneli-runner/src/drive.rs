@@ -10,7 +10,7 @@ use std::task::Poll;
 use std::time::Duration;
 
 use kouneli_core::Kouneli;
-use kouneli_iface::{Interface, InterfaceId};
+use kouneli_iface::{Interface, InterfaceId, InterfaceKind};
 use kouneli_node::{Engine, Millis};
 use tokio::sync::{Notify, mpsc};
 use tokio::time::{Instant, sleep_until};
@@ -186,32 +186,46 @@ fn apply(
     }
     interfaces.retain(|i| !events.closed.contains(&i.id()));
     for interface in events.added {
-        let (id, kind) = (interface.id(), interface.kind());
-        let fresh = !interfaces.iter().any(|i| i.id() == id);
-        if !fresh {
-            // The ID belongs to the open interface, which stays live.
-            shared.interfaces_refused.fetch_add(1, Ordering::Relaxed);
-        } else if engine.open_interface(id, interface.bitrate_bps(), kind.is_shared(), now) {
-            // Marked before the driver takes any frame: only the node's own
-            // announces are queued by then (D65).
-            if interface.encryption_allowed() || engine.set_encryption_allowed(id, false) {
-                let air = interface.air();
-                if let Some(timing) = air.and_then(|(lora, limit)| radio::air_timing(&lora, limit))
-                {
-                    let _ = engine.set_air_timing(id, timing);
-                }
-                interfaces.push(interface);
-            } else {
-                engine.close_interface(id);
-                shared.forget(id);
-                shared.interfaces_refused.fetch_add(1, Ordering::Relaxed);
-            }
-        } else {
-            shared.forget(id);
-            shared.interfaces_refused.fetch_add(1, Ordering::Relaxed);
-        }
+        open(&mut engine, shared, interfaces, interface, now);
     }
     shared.interfaces.store(interfaces.len(), Ordering::Release);
+}
+
+/// Opens an added interface in the engine, marked before the driver takes
+/// any frame: only the node's own announces are queued by then (D65). A
+/// browser's connection shares the gateway's budgets (D117). Refused and
+/// counted if its ID is in use, routing has no room, or it can't be marked.
+fn open(
+    engine: &mut Engine,
+    shared: &Shared,
+    interfaces: &mut Vec<Interface>,
+    interface: Interface,
+    now: Millis,
+) {
+    let (id, kind) = (interface.id(), interface.kind());
+    if interfaces.iter().any(|i| i.id() == id) {
+        // The ID belongs to the open interface, which stays live.
+        shared.interfaces_refused.fetch_add(1, Ordering::Relaxed);
+        return;
+    }
+    if !engine.open_interface(id, interface.bitrate_bps(), kind.is_shared(), now) {
+        shared.forget(id);
+        shared.interfaces_refused.fetch_add(1, Ordering::Relaxed);
+        return;
+    }
+    let gateway = kind != InterfaceKind::WebSocket || engine.mark_gateway(id, now);
+    let plain = interface.encryption_allowed() || engine.set_encryption_allowed(id, false);
+    if !gateway || !plain {
+        engine.close_interface(id);
+        shared.forget(id);
+        shared.interfaces_refused.fetch_add(1, Ordering::Relaxed);
+        return;
+    }
+    let air = interface.air();
+    if let Some(timing) = air.and_then(|(lora, limit)| radio::air_timing(&lora, limit)) {
+        let _ = engine.set_air_timing(id, timing);
+    }
+    interfaces.push(interface);
 }
 
 #[cfg(test)]
