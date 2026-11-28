@@ -4,7 +4,7 @@ What changed in the public API (spec §12), in the vectors (`spec/vectors/`), an
 
 ## Since the rename
 
-Station identification on amateur channels (D106, D108, D110), the radio rules moved to a crate of their own (D109), and `kounelid` taking a callsign and stopping cleanly (D111). The commit to move to is named once this change merges. Nothing on the wire changed, and §12 and the vectors are unchanged.
+Station identification on amateur channels (D106, D108, D110), the radio rules moved to a crate of their own (D109), `kounelid` taking a callsign and stopping cleanly (D111), and the browser gateway's first parts (D113 to D116). The commit to move to is named once this change merges. No packet on the wire changed, and §12 and the vectors are unchanged; the gateway's WebSocket carries the same packets, one a binary message.
 
 ### What breaks the build
 
@@ -20,6 +20,13 @@ Station identification on amateur channels (D106, D108, D110), the radio rules m
   - `Node::radios_stopped()`, after `Node::shutdown()`, waits until no radio driver the node opened is running, and `Node::radios_running()` counts them;
   - for an `Rnode` or `Kiss` used without the runner, `drivers()` gives a `kouneli_iface::Drivers`, whose `running()` counts its drivers still running.
 - **`kounelid run` takes amateur radios with `--callsign`** (and `--identify-every`), where it refused them, and stops cleanly on SIGINT or SIGTERM, waiting for its radios. `daemon::run` takes the future that stops it, and returns `Ok(())` once stopped; `RunError::Amateur` and `ArgsError::Amateur` are gone.
+
+### What's new
+
+- **`kouneli-ws`,** the browser gateway's WebSocket listener (ADR 0014, D113 to D115): `listen_ws`, `WsAcceptor`, `WsConfig` and `Origins`.
+- **`kouneli-iface`:** `InterfaceKind::WebSocket`, and `Interface::driven` with a public `Uplink` for a driver outside the crate (D115). `InterfaceKind` is `#[non_exhaustive]`, so a `match` on it already has a wildcard arm.
+- **`kouneli-runner`:** `Node::accept_from`, which hands the node each interface another listener accepts, as `Node::listen` does with TCP (D116).
+- **`kounelid run --gateway`,** with `--gateway-origin` and `--gateway-connections` (D116), and `ArgsError::Origins`.
 
 ### What doesn't change
 

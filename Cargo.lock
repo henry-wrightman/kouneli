@@ -557,6 +557,7 @@ dependencies = [
  "kouneli-iface",
  "kouneli-node",
  "kouneli-runner",
+ "kouneli-ws",
  "nix",
  "tokio",
 ]

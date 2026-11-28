@@ -5,6 +5,7 @@ use std::fmt;
 
 use kouneli_iface::kiss::KissConfigError;
 use kouneli_iface::rnode::ConfigError;
+use kouneli_ws::OriginsError;
 
 use crate::cli::REPEAT_MAX;
 
@@ -47,6 +48,8 @@ pub enum ArgsError {
     KissRefused(KissConfigError),
     /// Two flags that can't be given together.
     Conflict(&'static str, &'static str),
+    /// A gateway origin that isn't one, or too many (ADR 0014, D116).
+    Origins(OriginsError),
 }
 
 impl fmt::Display for ArgsError {
@@ -68,6 +71,7 @@ impl fmt::Display for ArgsError {
             Self::KissRefused(error) => write!(f, "the KISS settings: {error}"),
             Self::Conflict(a, b) => write!(f, "{a} and {b} can't both be given"),
             Self::Needs(flag, needed) => write!(f, "{flag} needs {needed}"),
+            Self::Origins(error) => write!(f, "--gateway-origin: {error}"),
             Self::NotAmateur(flag) => write!(
                 f,
                 "{flag} identifies a radio in the amateur region, and none is"
