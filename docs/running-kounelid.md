@@ -131,10 +131,11 @@ A radio in the `amateur` region must identify the station with the operator's ca
 - **TLS is in front of it.** A page served over HTTPS must use `wss://`, which your web server or reverse proxy terminates and passes on to `ADDR`. Keep `ADDR` on `127.0.0.1` behind it.
 - **Whose pages may connect:** each `--gateway-origin`, such as `https://zone.example`, at most 16. With none, only pages on this machine (`localhost`, `127.0.0.1`, `[::1]`). This protects visitors: another site can't use their browser to reach the gateway. It authenticates no one, since a program that isn't a browser can claim any origin.
 - **Connections:** at most `--gateway-connections`, 16 unless given and at most 32. One more is closed at once. Behind a proxy every connection comes from the proxy, so limit clients there if you need to.
+- **Shared budgets:** besides each connection's own, all of them together get two peers' worth of announce checks, proof checks, checks on their links with the node, and new destinations, so a crowd of browsers can't take what the node's peers need (D117).
 - **Keeping connections open:** the gateway pings every 30 seconds, and closes a connection that sends no valid packet and answers no ping for 10 minutes, or doesn't read for 30 seconds while there is traffic for it. A request must upgrade within 10 seconds.
 - **Not yet:**
   - **a node for pages to run.** The browser's node, `kouneli-wasm`, is still to come, so nothing in a page uses the gateway today;
-  - **the limits for the internet.** Browsers' announces are relayed onto radios as well as IP interfaces, and every connection has its own signature-check budget rather than one shared by all. Both come before a gateway faces the internet.
+  - **keeping browsers' announces off radios.** They're relayed onto radio interfaces as well as IP ones. That comes before a gateway faces the internet.
 
 ## Talking to a running daemon
 
