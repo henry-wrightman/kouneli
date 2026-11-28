@@ -9,7 +9,9 @@ publish.workspace = true
 
 [dependencies]
 kouneli-crypto.workspace = true
+kouneli-iface.workspace = true
 kouneli-types.workspace = true
+tokio = { workspace = true, features = ["rt", "net", "time", "io-util", "sync"] }
 
 [lints]
 workspace = true

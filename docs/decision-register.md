@@ -2090,6 +2090,34 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 - **What it doesn't do:** the connection that uses it: answering pings, echoing a close, the gateway's own pings every 30 s, and closing after 600 s of silence. Those come with the listener.
 - **Revisit when:** a browser or proxy sends something this refuses that RFC 6455 allows, such as a message split into frames.
 
+### D115. `kouneli-ws`'s listener and connections (ADR 0014)
+
+- **Why:** with the handshake (D113) and frames (D114), the gateway can take browsers' connections. Each becomes an interface, as an accepted TCP connection does.
+- **Choice:**
+  - **`kouneli-iface` lets a driver outside it build an interface:**
+    - `Interface::driven(id, kind)` gives the interface, the driver's `Uplink`, and the queue of packets to send;
+    - `Uplink::deliver` and `Uplink::bad_frames`, and `Interface::hold` for the driver's tasks, are now public;
+    - `InterfaceKind::WebSocket`: point to point, at IP speeds.
+  - **`listen_ws(addr, origins, config)`** binds only the address given (D12). `WsAcceptor::accept` hands each connection over as an interface as soon as it's accepted, so a slow handshake can't hold up the next accept.
+  - **The cap.** 16 connections by default, at most 32 (`CONNECTIONS_MAX`); a larger setting is held to 32. A connection past the cap is closed at once. There's no per-address limit, since behind the proxy every connection comes from it.
+  - **Each connection:**
+    - **the handshake** within 10 s from the accept, however the bytes trickle in, or it closes. A refused request gets its status, then the close, and counts as a bad frame; nothing queued is sent. Frames sent along with the request are kept, and packets queued before it follow the 101;
+    - **packets** both ways, one a binary message. A packet shorter than a header counts as a bad frame and isn't handed up;
+    - **faults** close with their code (D114) and count as bad frames;
+    - **pings** answered with the same data, and a close echoed with its code. Nothing follows a close: the reader stops the writer, under the write lock, before sending it (RFC 6455 §5.5.1);
+    - **the gateway pings every 30 s** on a fixed schedule. A ping that's due goes before queued packets, so a backlog can't put it off and a browser that only receives still answers;
+    - **closed when no valid packet and no pong comes for 600 s** (ADR 0014). A browser's own pings, and packets shorter than a header, don't count;
+    - **closed when one write waits 30 s** for the browser to read, which takes enough traffic to fill the socket's buffers. A browser that doesn't read on a quiet link is closed by the idle rule instead, since it can't answer pings.
+  - **Two tasks,** a reader and a writer, as the TCP driver has; either ending stops the other. The reader answers pings and closes through the writer's half, behind a lock, so frames never interleave. Tokio's `select!` isn't used, since its macros would add a dependency.
+  - **Settings** are `WsConfig`, all *provisional*: the cap, the 30 s ping and the 600 s idle are ADR 0014's; the 10 s handshake and 30 s write timeout are the TCP driver's. Nothing here checks their lower bounds (a zero ping interval pings without pause); `kounelid`'s flags will.
+- **What it doesn't do yet:**
+  - the gateway in `kounelid`: its flags, binding, origins, and closing the listener when transport goes off;
+  - the shared budget for signature checks and new paths across all gateway connections;
+  - relaying browsers' announces onto IP interfaces but not radio ones (`kouneli-route`);
+  - a close frame when the node drops the interface. The connection is just closed, which a browser sees as 1006;
+  - reading out what a browser sent before dropping a closed connection. With unread bytes, the operating system may answer with a reset, losing the close or refusal before the browser reads it. The browser then sees 1006, which closes it all the same.
+- **Revisit when:** a proxy in front closes connections that 30 s pings should keep open, or the gateway's connections need limits per browser.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
