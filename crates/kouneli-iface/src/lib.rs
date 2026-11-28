@@ -4,6 +4,10 @@
 //! Bluetooth LE moves TCP's framing in chunks that Kotlin carries over GATT
 //! (ADR 0007).
 //!
+//! A driver outside this crate builds its interface with
+//! [`Interface::driven`], as `kouneli-ws`'s WebSocket connections do
+//! (ADR 0014).
+//!
 //! TCP stream framing, what each interface carries and UDP datagram checks
 //! do no I/O (D27). The TCP and UDP drivers run on the caller's Tokio runtime
 //! (D1, D28), and only `kounelid` uses them: no Tokio type reaches `kouneli-core`
@@ -27,7 +31,7 @@ mod udp;
 pub use bluetooth::{
     BluetoothConfig, BluetoothLink, BluetoothLinks, CHUNK_MAX, CHUNK_MIN, Chunker,
 };
-pub use driver::{Interface, InterfaceStats, QUEUE_LEN};
+pub use driver::{Interface, InterfaceStats, QUEUE_LEN, Uplink};
 pub use framing::{FrameDecoder, Framing, encode_frame};
 pub use kind::{IfaceError, InterfaceKind, datagram};
 pub use kouneli_radio as radio;
