@@ -2070,6 +2070,26 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - HTTP/2 or RFC 8441's extended `CONNECT`. A proxy in front speaks HTTP/1.1 to the gateway.
 - **Revisit when:** a proxy that zone boxes use sends a request this refuses, such as a header split over two `Connection` lines, or one longer than the limit.
 
+### D114. `kouneli-ws`'s frames (ADR 0014, D81)
+
+- **Why:** after the handshake, a browser and the gateway exchange frames (RFC 6455 §5). D81 has `kouneli-ws` write them itself, so their limits are its own rather than a library's settings.
+- **Choice:**
+  - **`read_frame` reads a frame as it arrives,** waiting while it hasn't all come, and takes only:
+    - a binary message in one frame, at most the MTU: one packet (spec §7);
+    - a ping, pong or close, whole and at most 125 bytes;
+    - each masked, with no extension bits, its length in its shortest form.
+  - **Text, fragments and size are refused from the header,** before the data is waited for, so a connection holds at most `FRAME_MAX` (508) bytes. A close's code and reason are checked once its data, at most 125 bytes, has come. Each refusal is a `Fault` whose code the gateway closes with:
+    - 1002 for what RFC 6455 forbids: no mask, extension bits, a reserved opcode, a long or fragmented control frame, a continuation (its message's first frame was already refused), a length not in its shortest form, or a close with a code it may not carry: one never sent (1004 to 1006, 1015) or unassigned below 3000 or over 4999;
+    - 1003 for text, or the first frame of a fragmented message, which spec §7 refuses;
+    - 1007 for a close whose reason isn't UTF-8;
+    - 1009 for a message over the MTU.
+  - **A close's code is kept,** so the gateway can echo it; its reason is checked, then dropped.
+  - **`Frame::encode`** writes the gateway's frames: whole, unmasked, within the same limits. A close code it may not carry gives nothing.
+  - **A fuzz target** (`frame`) checks that it waits only while fewer than `FRAME_MAX` bytes have arrived, and bytes past them change nothing. A frame taken ended within them, was waited for until then, and reads the same from just its own bytes, and a browser reads back what the gateway sends for it. A refusal holds as bytes arrive, and text, fragments and size are refused from the header alone.
+  - **The budget.** Frames take `kouneli-ws` past ADR 0014's 1,500 lines, which assumed a library would frame. The human's §3 patch raises it to 3,000, for the listener and connections still to come.
+- **What it doesn't do:** the connection that uses it: answering pings, echoing a close, the gateway's own pings every 30 s, and closing after 600 s of silence. Those come with the listener.
+- **Revisit when:** a browser or proxy sends something this refuses that RFC 6455 allows, such as a message split into frames.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

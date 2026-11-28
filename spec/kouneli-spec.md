@@ -69,7 +69,7 @@ Status: draft for Phase 0. Values marked *provisional* must be confirmed by meas
 | `kouneli-sim` | Deterministic link simulator and simulator backend, dev-only | all | 8,000 |
 | `kouneli-ffi` | UniFFI bindings (Kotlin, Swift); the browser's come with their own crate (ADR 0014) | core, iface, runner | 1,500 |
 | `kouneli-runner` | Runs a node on Tokio over real interfaces: the driver, connections, the keys and emission-time files, the handle applications link in-process, and a node on a thread of its own for the bindings | core, iface, node | 6,000 |
-| `kouneli-ws` | The browser gateway's WebSocket listener and connections, on Tokio (ADR 0014) | types, crypto, wire, iface | 1,500 |
+| `kouneli-ws` | The browser gateway's WebSocket listener and connections, on Tokio (ADR 0014) | types, crypto, wire, iface | 3,000 |
 | `kounelid` | Daemon and command-line interface: flags, the control socket and the browser gateway | core, iface, node, runner, ws | 7,000 |
 
 ## 4. Compatibility and backends

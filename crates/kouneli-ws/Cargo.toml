@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 kouneli-crypto.workspace = true
+kouneli-types.workspace = true
 
 [lints]
 workspace = true

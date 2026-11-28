@@ -543,6 +543,7 @@ name = "kouneli-ws"
 version = "0.0.0"
 dependencies = [
  "kouneli-crypto",
+ "kouneli-types",
 ]
 
 [[package]]
