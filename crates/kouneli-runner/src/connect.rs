@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use kouneli_iface::{Interface, TcpAcceptor, TcpConfig, connect_tcp, listen_tcp};
+use kouneli_iface::{Interface, InterfaceId, TcpConfig, connect_tcp, listen_tcp};
 use tokio::sync::mpsc::WeakSender;
 use tokio::time::{Instant, sleep};
 
@@ -72,15 +72,36 @@ impl Node {
         if shared.is_stopped() {
             return Err(io::ErrorKind::NotConnected.into());
         }
-        let acceptor = listen_tcp(addr, config).await?;
+        let acceptor = Arc::new(listen_tcp(addr, config).await?);
         let bound = acceptor.local_addr()?;
         shared.listening_on(bound);
+        let accept = move |id| {
+            let acceptor = Arc::clone(&acceptor);
+            async move { acceptor.accept(id).await }
+        };
         tokio::spawn(async move {
             let tasks = Tasks { shared, adding };
-            accept(acceptor, &tasks).await;
+            accept_each(accept, &tasks).await;
             tasks.shared.not_listening_on(bound);
         });
         Ok(bound)
+    }
+
+    /// Hands the node each interface `accept` gives, given each one's ID,
+    /// until the node stops: the loop [`Node::listen`] runs, for a listener
+    /// outside this crate, such as `kounelid`'s browser gateway (ADR 0014).
+    /// After an accept error it waits as `listen` does, then accepts again.
+    ///
+    /// # Panics
+    ///
+    /// Outside a Tokio runtime, as Tokio does.
+    pub fn accept_from<A, F>(&self, accept: A)
+    where
+        A: FnMut(InterfaceId) -> F + Send + 'static,
+        F: Future<Output = io::Result<Interface>> + Send,
+    {
+        let (shared, adding) = self.parts();
+        tokio::spawn(async move { accept_each(accept, &Tasks { shared, adding }).await });
     }
 
     /// Dials `addr`, and dials again whenever the connection closes or
@@ -91,10 +112,15 @@ impl Node {
     }
 }
 
-async fn accept(acceptor: TcpAcceptor, tasks: &Tasks) {
+/// Hands the node what `accept` gives until the node stops (D28).
+async fn accept_each<A, F>(mut accept: A, tasks: &Tasks)
+where
+    A: FnMut(InterfaceId) -> F,
+    F: Future<Output = io::Result<Interface>>,
+{
     loop {
         let id = tasks.shared.next_id();
-        match tasks.unless_stopped(acceptor.accept(id)).await {
+        match tasks.unless_stopped(accept(id)).await {
             None => return,
             Some(Ok(interface)) => {
                 if !tasks.add(interface) {
@@ -137,7 +163,7 @@ async fn redial(addr: SocketAddr, config: TcpConfig, tasks: Tasks) {
 }
 
 /// Waits while interface `id` is live. False if the node stopped meanwhile.
-pub(crate) async fn held(tasks: &Tasks, id: kouneli_iface::InterfaceId) -> bool {
+pub(crate) async fn held(tasks: &Tasks, id: InterfaceId) -> bool {
     while tasks.shared.is_live(id) {
         if tasks.unless_stopped(sleep(CHECK)).await.is_none() {
             return false;
