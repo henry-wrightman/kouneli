@@ -23,6 +23,9 @@ pub enum InterfaceKind {
     /// TNC's TCP port (ADR 0015, D103). Every node in range hears each
     /// packet.
     Kiss,
+    /// A WebSocket connection from one browser to the gateway, one packet a
+    /// binary message (ADR 0014). `kouneli-ws` drives it.
+    WebSocket,
 }
 
 /// Default bitrate for the announce budget, in bits a second (*provisional*).
@@ -56,7 +59,7 @@ impl InterfaceKind {
     #[must_use]
     pub const fn default_bitrate_bps(self) -> u64 {
         match self {
-            Self::Tcp | Self::Udp => DEFAULT_BITRATE_BPS,
+            Self::Tcp | Self::Udp | Self::WebSocket => DEFAULT_BITRATE_BPS,
             Self::Rnode => RNODE_DEFAULT_BITRATE_BPS,
             Self::Bluetooth => BLUETOOTH_DEFAULT_BITRATE_BPS,
             Self::Kiss => KISS_DEFAULT_BITRATE_BPS,

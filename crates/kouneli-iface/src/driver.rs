@@ -19,8 +19,8 @@ use crate::{IfaceError, InterfaceKind};
 /// Packets each queue holds (*provisional*).
 pub const QUEUE_LEN: usize = 64;
 
-/// One interface: a TCP connection, a UDP socket, an RNode or a Bluetooth
-/// connection.
+/// One interface: a TCP connection, a UDP socket, an RNode, a KISS TNC, a
+/// Bluetooth connection, or a browser's WebSocket connection.
 #[derive(Debug)]
 pub struct Interface {
     id: InterfaceId,
@@ -69,7 +69,7 @@ struct Counters {
 /// The reader's end of an interface: where received packets go, and the
 /// counters.
 #[derive(Debug)]
-pub(crate) struct Uplink {
+pub struct Uplink {
     incoming: mpsc::Sender<Vec<u8>>,
     counters: Arc<Counters>,
     /// Packets that went on the air, and when each ended.
@@ -78,7 +78,7 @@ pub(crate) struct Uplink {
 
 impl Uplink {
     /// Counts frames or datagrams dropped as malformed.
-    pub(crate) fn bad_frames(&self, count: u64) {
+    pub fn bad_frames(&self, count: u64) {
         self.counters.bad_frames.fetch_add(count, Ordering::Relaxed);
     }
 
@@ -101,8 +101,9 @@ impl Uplink {
         let _ = self.sent.try_send((packet, ended));
     }
 
-    /// Hands a received packet up. Returns false once the interface is gone.
-    pub(crate) fn deliver(&self, packet: Vec<u8>) -> bool {
+    /// Hands a received packet up, or drops it, counted, while the inbound
+    /// queue is full. Returns false once the interface is gone.
+    pub fn deliver(&self, packet: Vec<u8>) -> bool {
         match self.incoming.try_send(packet) {
             Ok(()) => true,
             Err(mpsc::error::TrySendError::Full(_)) => {
@@ -148,8 +149,21 @@ impl Interface {
         (interface, uplink, outgoing_rx)
     }
 
+    /// An interface whose driver is outside this crate, as `kouneli-ws`'s
+    /// WebSocket connections are (ADR 0014): the interface, the driver's end
+    /// for what it receives, and the queue of packets to send, which the
+    /// driver drains. The driver hands its tasks to [`Interface::hold`].
+    ///
+    /// Not for radios: an interface built this way may carry encryption and
+    /// has no airtime settings, which only this crate's radio drivers set
+    /// (CRYPTO-1, D90).
+    #[must_use]
+    pub fn driven(id: InterfaceId, kind: InterfaceKind) -> (Self, Uplink, mpsc::Receiver<Vec<u8>>) {
+        Self::new(id, kind, None)
+    }
+
     /// Keeps the driver's tasks, so dropping the interface stops them.
-    pub(crate) fn hold(&mut self, tasks: impl IntoIterator<Item = AbortHandle>) {
+    pub fn hold(&mut self, tasks: impl IntoIterator<Item = AbortHandle>) {
         self.tasks.extend(tasks);
     }
 
