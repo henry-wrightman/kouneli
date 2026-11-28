@@ -2035,6 +2035,41 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 - **What it doesn't do:** move the rest of the driver's loop. Ticking when `next_wake` passes, storing the emission time before taking frames, and taking frames only for interfaces with room are each one engine call, which the simulator's loop makes too. Opening an interface that doesn't allow encryption, and reporting frames that ended on air, stay with the runner, as the browser's one WebSocket allows encryption and has no air.
 - **Revisit when:** `kouneli-wasm`'s driver needs more of the loop than this.
 
+### D113. `kouneli-ws` and its handshake (ADR 0014, D81)
+
+- **Why:** item 13's second step starts. The gateway's WebSocket server is written here, since no WebSocket library fits the deny policy (D81), and its first part is the upgrade handshake: the bytes a browser sends before it can send packets.
+- **Choice:**
+  - **The crate** (the human's protected edits):
+    - its §3 row: types, crypto, wire and iface, 1,500 lines. ADR 0014's row left out crypto, which the handshake's SHA-1 goes through;
+    - placed above `kounelid`, which may now depend on it for the gateway, and below `kouneli-core`, whose "all of the above" would otherwise take it in;
+    - merged after an adversarial review (the human's choice), since it parses bytes from the internet.
+  - **SHA-1 is only `kouneli_crypto::websocket_accept`:** the key and RFC 6455's GUID, hashed for the accept value. SHA-1 isn't exported on its own, so nothing else can use it.
+  - **`read_upgrade` reads a request as it arrives,** waiting while it hasn't ended, and refuses one that doesn't end within 4,096 bytes or has more than 32 headers. It takes only what a browser sends:
+    - `GET`, a path and `HTTP/1.1`, one space apart. An absolute-form target, which RFC 9112 has servers take, is refused: browsers and proxies don't send one;
+    - no body: a `Transfer-Encoding`, or a `Content-Length` other than 0, is refused, so what follows the request can only be read as frames;
+    - lines of printable ASCII, tabs only in values, no bare CR or LF, and no folded lines;
+    - `Host`, `Upgrade: websocket`, `Connection` with `upgrade`, version 13, a key of 16 bytes in base64, and an `Origin`, each given once.
+
+    Names and tokens are read regardless of case. Other headers are skipped. A subprotocol or extension a browser offers is ignored, so none is agreed. A browser fails a connection whose page offered subprotocols and got none, so `kouneli-wasm` offers none.
+  - **Each refusal has its status,** sent before closing:
+    - 431 for too large;
+    - 405 for another method;
+    - 426 with `Upgrade: websocket` and `Sec-WebSocket-Version: 13` for another version;
+    - 403 for no origin, or one not allowed;
+    - 400 for the rest.
+  - **`Origins`:**
+    - the operator's list, at most 16, each checked to be `http` or `https`, a host, and an optional port;
+    - compared whole, regardless of case. A listed origin's default port, 80 for `http` or 443 for `https`, is dropped, as browsers leave it out of theirs;
+    - with none listed, only pages on localhost, 127.0.0.1 or [::1].
+
+    A request with no `Origin` is refused, so a program that isn't a browser has to send one.
+  - **A fuzz target** (`handshake`) checks that it waits only while no request has ended and one still can, and refuses only once one has or none can. A request taken ended within the limit, was waited for until then, and reads the same from just its own bytes.
+- **What it doesn't do:**
+  - frames, the listener, connections, pings or limits, which come next;
+  - check the path or `Host`. A gateway has one listener, and the proxy in front routes by them;
+  - HTTP/2 or RFC 8441's extended `CONNECT`. A proxy in front speaks HTTP/1.1 to the gateway.
+- **Revisit when:** a proxy that zone boxes use sends a request this refuses, such as a header split over two `Connection` lines, or one longer than the limit.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
