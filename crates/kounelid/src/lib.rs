@@ -7,6 +7,7 @@ pub mod cli;
 pub mod commands;
 pub mod control;
 pub mod daemon;
+pub mod gateway_args;
 pub mod inbound_args;
 pub mod kiss_args;
 pub mod rnode_args;

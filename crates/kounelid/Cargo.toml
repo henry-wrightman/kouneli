@@ -13,6 +13,8 @@ kouneli-iface.workspace = true
 kouneli-node.workspace = true
 # The daemon drives radios, so it opens serial ports (D57, D67).
 kouneli-runner = { workspace = true, features = ["serial"] }
+# The browser gateway's listener (ADR 0014, D116).
+kouneli-ws.workspace = true
 tokio = { workspace = true, features = ["rt", "time", "sync", "net", "io-util"] }
 # Takes SIGINT and SIGTERM on a thread of its own, so a stopping daemon's
 # radios can identify the station (spec §7, D111). The version

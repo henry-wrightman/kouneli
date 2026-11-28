@@ -1,10 +1,12 @@
-//! `kounelid run` (decision register D34, D111): the node, its keys file, and
-//! the interfaces the flags name, until the process is stopped.
+//! `kounelid run` (decision register D34, D111, D116): the node, its keys file,
+//! and the interfaces the flags name, the browser gateway among them, until
+//! the process is stopped.
 
 use std::fmt;
 use std::io::{self, Write};
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use kouneli_core::Network;
 use kouneli_iface::kiss::{Kiss, KissConfig};
@@ -16,8 +18,10 @@ use kouneli_runner::emission::{EmissionError, EmissionStore};
 use kouneli_runner::keys::{KeysError, load_or_create};
 use kouneli_runner::{KissOpenError, KissPort};
 use kouneli_runner::{Node, NodeOptions};
+use kouneli_ws::listen_ws;
 
 use crate::cli::RunConfig;
+use crate::gateway_args::Gateway;
 
 /// Why the daemon stopped.
 #[derive(Debug)]
@@ -161,6 +165,9 @@ async fn open_interfaces(
             .map_err(|()| RunError::Stopped(*bind))?;
         log(&format!("UDP on {bind} to {broadcast}"));
     }
+    if let Some(gateway) = config.gateway.as_deref() {
+        open_gateway(node, gateway).await?;
+    }
     if let Some((port, rnode)) = rnode {
         log_rnode(&port, &rnode);
         // ADR 0005: the radio stays off until hardware confirms the device.
@@ -171,6 +178,28 @@ async fn open_interfaces(
         node.open_kiss(*settings, port.clone())
             .map_err(RunError::Kiss)?;
     }
+    Ok(())
+}
+
+/// Listens for browsers at the gateway's address, and only there (D12),
+/// handing the node each connection (ADR 0014, D116).
+async fn open_gateway(node: &Node, gateway: &Gateway) -> Result<(), RunError> {
+    let refused = |error| RunError::Interface(gateway.addr, error);
+    let origins = gateway.origins.clone();
+    let acceptor = listen_ws(gateway.addr, origins, gateway.config)
+        .await
+        .map_err(refused)?;
+    let bound = acceptor.local_addr().map_err(refused)?;
+    let acceptor = Arc::new(acceptor);
+    node.accept_from(move |id| {
+        let acceptor = Arc::clone(&acceptor);
+        async move { acceptor.accept(id).await }
+    });
+    log(&format!(
+        "browser gateway on {bound}, at most {} connections; \
+         TLS is the web server's in front of it",
+        gateway.config.max_connections
+    ));
     Ok(())
 }
 

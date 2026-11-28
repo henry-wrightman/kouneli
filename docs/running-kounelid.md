@@ -8,6 +8,7 @@ kounelid run --data DIR [--listen ADDR]... [--connect ADDR]... [--udp BIND,BROAD
          [--inbound-messages N] [--inbound-bytes N] [--aspect-messages NAME=N]...
          [--rnode PORT --region REGION --frequency HZ --bandwidth HZ
           --spreading-factor SF --coding-rate 5-8 --tx-power DBM]
+         [--gateway ADDR [--gateway-origin ORIGIN]... [--gateway-connections N]]
 ```
 
 ## The data directory
@@ -122,6 +123,19 @@ A radio in the `amateur` region must identify the station with the operator's ca
   - `forwarded_remembered`: the forwarded packets it remembers, at most 16,384. This is not a running total;
   - `relays_waiting`: the relayed announces queued.
 
+## A browser gateway
+
+`--gateway ADDR` lets browsers reach the node: each page runs a node of its own and connects to this one over a WebSocket, one packet a binary message (spec §7, ADR 0014, D116).
+
+- **It relays,** so it needs `--transport`. Browsers reach the zone through it, and the zone reaches them.
+- **TLS is in front of it.** A page served over HTTPS must use `wss://`, which your web server or reverse proxy terminates and passes on to `ADDR`. Keep `ADDR` on `127.0.0.1` behind it.
+- **Whose pages may connect:** each `--gateway-origin`, such as `https://zone.example`, at most 16. With none, only pages on this machine (`localhost`, `127.0.0.1`, `[::1]`). This protects visitors: another site can't use their browser to reach the gateway. It authenticates no one, since a program that isn't a browser can claim any origin.
+- **Connections:** at most `--gateway-connections`, 16 unless given and at most 32. One more is closed at once. Behind a proxy every connection comes from the proxy, so limit clients there if you need to.
+- **Keeping connections open:** the gateway pings every 30 seconds, and closes a connection that sends no valid packet and answers no ping for 10 minutes, or doesn't read for 30 seconds while there is traffic for it. A request must upgrade within 10 seconds.
+- **Not yet:**
+  - **a node for pages to run.** The browser's node, `kouneli-wasm`, is still to come, so nothing in a page uses the gateway today;
+  - **the limits for the internet.** Browsers' announces are relayed onto radios as well as IP interfaces, and every connection has its own signature-check budget rather than one shared by all. Both come before a gateway faces the internet.
+
 ## Talking to a running daemon
 
 A running daemon listens on `DIR/control/socket`. Only its own user can reach it: the `control` directory has mode 0700, the socket 0600, and the daemon checks each client's user (D36).
@@ -141,7 +155,7 @@ A second daemon on the same directory refuses to start while the first is runnin
 
 ## Exposure
 
-- Nothing listens unless `--listen` is given, and only on the addresses given (D12). Anyone who can reach a listener can join. There are no access codes yet, so firewall listeners to the networks you mean.
+- Nothing listens unless `--listen` or `--gateway` is given, and only on the addresses given (D12). Anyone who can reach a listener can join. There are no access codes yet, so firewall listeners to the networks you mean. Access codes don't suit a browser gateway, whose pages are public (ADR 0014).
 - A UDP interface binds every network interface on its port, so it can hear broadcasts (D28). Firewall that port too.
 
 ## Keep secrets out of dumps and swap

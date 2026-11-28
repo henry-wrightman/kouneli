@@ -2118,6 +2118,25 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - reading out what a browser sent before dropping a closed connection. With unread bytes, the operating system may answer with a reset, losing the close or refusal before the browser reads it. The browser then sees 1006, which closes it all the same.
 - **Revisit when:** a proxy in front closes connections that 30 s pings should keep open, or the gateway's connections need limits per browser.
 
+### D116. The gateway in `kounelid` (ADR 0014)
+
+- **Why:** item 13's third step. `kouneli-ws` can listen for browsers (D115); a node must run it.
+- **Choice:**
+  - **Flags:**
+    - `--gateway ADDR`, once: one gateway a node, off unless given, bound only there (D12);
+    - `--gateway-origin ORIGIN`, at most 16, each checked as it's read. With none, only pages on this machine;
+    - `--gateway-connections N`, 1 to 32, 16 unless given.
+
+    A gateway setting without `--gateway` is refused, as is a gateway without `--transport`: a node with a gateway relays (ADR 0014), and saying so beats switching relaying on behind the operator's back.
+  - **The accept loop is the runner's.** `kouneli-runner` may not depend on `kouneli-ws` (§3), so `Node::accept_from(accept)` takes any acceptor as a closure and runs the loop `Node::listen` runs: a fresh interface ID each time, the same wait after an accept error, interfaces the node can't take yet closed and counted, and an end when the node stops. `Node::listen` now runs on it too, so there is one loop.
+  - **An address in use stops `kounelid`** before it runs, as `--listen`'s does.
+  - **The log** says where the gateway listens, its cap, and that TLS is the web server's in front of it.
+- **What it doesn't do:**
+  - **close the gateway when transport goes off.** ADR 0014 asks for it, but `kounelid` can't switch relaying off while it runs: `--transport` holds for the daemon's life. It comes with whatever switches it, such as a control command;
+  - **show the gateway in `status`,** which lists TCP listeners only;
+  - **the shared budget** for signature checks and new paths, and **the announce rule** for radio interfaces, which come next, both before a gateway faces the internet.
+- **Revisit when:** something switches a running `kounelid`'s relaying, or an operator needs more than one gateway on a node.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

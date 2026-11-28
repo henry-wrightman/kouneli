@@ -9,6 +9,7 @@ use kouneli_iface::rnode::RnodeConfig;
 
 pub use crate::args_error::ArgsError;
 use crate::callsign_args::{self, CallsignArgs};
+use crate::gateway_args::{self, Gateway, GatewayArgs};
 use crate::inbound_args::{self, InboundArgs};
 use crate::kiss_args::{self, KissArgs};
 use crate::rnode_args::{self, RnodeArgs};
@@ -57,6 +58,8 @@ pub struct RunConfig {
     /// A KISS TNC's port and settings (D104), boxed so a command stays
     /// small.
     pub kiss: Option<Box<(kouneli_runner::KissPort, kouneli_iface::kiss::KissConfig)>>,
+    /// The browser gateway (ADR 0014, D116), boxed so a command stays small.
+    pub gateway: Option<Box<Gateway>>,
 }
 
 pub use crate::usage::USAGE;
@@ -99,6 +102,7 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunConfig, ArgsEr
     let mut rnode = RnodeArgs::default();
     let mut kiss = KissArgs::default();
     let mut callsign = CallsignArgs::default();
+    let mut gateway = GatewayArgs::default();
     while let Some(flag) = args.next() {
         if switch(&mut config, &flag) {
             continue;
@@ -122,6 +126,7 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunConfig, ArgsEr
             _ if rnode_args::FLAGS.contains(&name) => rnode.take(name, &value)?,
             _ if kiss_args::FLAGS.contains(&name) => kiss.take(name, &value)?,
             _ if callsign_args::FLAGS.contains(&name) => callsign.take(name, &value)?,
+            _ if gateway_args::FLAGS.contains(&name) => gateway.take(name, &value)?,
             _ => inbound.take(name, &value)?,
         }
     }
@@ -130,6 +135,7 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunConfig, ArgsEr
     let identification = callsign.finish()?;
     config.rnode = rnode.finish(identification)?;
     config.kiss = kiss.finish(identification)?.map(Box::new);
+    config.gateway = gateway.finish(config.transport)?.map(Box::new);
     callsign_args::check_taken(&config, identification)?;
     if let (Some((rnode, _)), Some(kiss)) = (&config.rnode, config.kiss.as_deref())
         && matches!(&kiss.0, kouneli_runner::KissPort::Serial { path, .. } if kiss_args::same_device(path, rnode))
@@ -169,6 +175,7 @@ fn flag_name(flag: &str) -> Result<&'static str, ArgsError> {
     .chain(rnode_args::FLAGS)
     .chain(kiss_args::FLAGS)
     .chain(callsign_args::FLAGS)
+    .chain(gateway_args::FLAGS)
     .find(|name| *name == flag)
     .ok_or_else(|| ArgsError::Unknown(flag.to_owned()))
 }
