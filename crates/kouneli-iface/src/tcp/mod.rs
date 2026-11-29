@@ -2,11 +2,11 @@
 //! connection per interface.
 //!
 //! Accepted connections are untrusted: the acceptor holds a bounded number,
-//! a bounded number from any one address, and closes one that sends no valid
-//! frame for a while. Dialled connections are the node's own choice, so they
-//! have no idle timeout and use TCP keepalive instead. Either way a peer that
-//! stops reading is closed after the write timeout. Listeners bind only the
-//! addresses given (D12).
+//! a bounded number from any one address or IPv6 site (ADR 0017), and closes
+//! one that sends no valid frame for a while. Dialled connections are the
+//! node's own choice, so they have no idle timeout and use TCP keepalive
+//! instead. Either way a peer that stops reading is closed after the write
+//! timeout. Listeners bind only the addresses given (D12).
 //!
 //! Every function here spawns tasks on the caller's Tokio runtime, and
 //! panics outside one, as Tokio does.
@@ -47,8 +47,13 @@ pub struct TcpConfig {
     pub connect_timeout: Duration,
     /// Connections an acceptor holds at once.
     pub max_connections: usize,
-    /// Connections an acceptor holds from any one address.
+    /// Connections an acceptor holds from any one address. An IPv6 address
+    /// counts by its /64 block, which one host usually holds whole.
     pub max_per_address: usize,
+    /// Connections an acceptor holds from any one IPv6 /48, a site's usual
+    /// allocation. IPv4 addresses have no site. As with the other limits, 0
+    /// refuses every connection it covers: here, every IPv6 peer.
+    pub max_per_site: usize,
 }
 
 impl Default for TcpConfig {
@@ -59,6 +64,7 @@ impl Default for TcpConfig {
             connect_timeout: Duration::from_secs(10),
             max_connections: 16,
             max_per_address: 4,
+            max_per_site: 8,
         }
     }
 }
@@ -96,12 +102,16 @@ pub async fn listen_tcp(addr: SocketAddr, config: TcpConfig) -> io::Result<TcpAc
     Ok(TcpAcceptor {
         listener: TcpListener::bind(addr).await?,
         config,
-        slots: Slots::new(config.max_connections, config.max_per_address),
+        slots: Slots::new(
+            config.max_connections,
+            config.max_per_address,
+            config.max_per_site,
+        ),
     })
 }
 
-/// Accepts connections within [`TcpConfig::max_connections`] and
-/// [`TcpConfig::max_per_address`].
+/// Accepts connections within [`TcpConfig::max_connections`],
+/// [`TcpConfig::max_per_address`] and [`TcpConfig::max_per_site`].
 #[derive(Debug)]
 pub struct TcpAcceptor {
     listener: TcpListener,

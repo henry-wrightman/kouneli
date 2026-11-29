@@ -394,7 +394,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **Bounded queues that drop, not block.** Each direction holds at most 64 packets (*provisional*). A full inbound queue drops the newest packet, and a full outbound queue refuses it; both are counted. A slow consumer never makes a reader buffer without limit, and a slow peer never blocks the node.
   - **Two tasks per interface.** A reader and a writer, on the caller's Tokio runtime (D1); the drivers panic outside one, as Tokio does. Either ending stops the other and closes the connection, and the interface reports itself closed.
   - **TCP.** Frames as D27. Reads are at most 4 KiB, which bounds the frames one read yields. Listeners bind only the addresses configured and are off unless configured (D12). All values below are *provisional*.
-    - **Accepted connections are untrusted.** An acceptor holds at most 16 connections, and at most 4 from any one address; one past either is closed at once. Slots are reserved in one step, so concurrent accepts can't pass a limit, and freed when the connection ends. An accepted connection that delivers no valid frame for 600 seconds is closed, since noise isn't counted as a drop.
+    - **Accepted connections are untrusted.** An acceptor holds at most 16 connections, and at most 4 from any one address; one past either is closed at once. Since D119 an IPv6 address counts by its /64, and a /48 holds at most 8. Slots are reserved in one step, so concurrent accepts can't pass a limit, and freed when the connection ends. An accepted connection that delivers no valid frame for 600 seconds is closed, since noise isn't counted as a drop.
     - **Dialled connections** are the node's own choice: no idle timeout, TCP keepalive on, and dialling gives up after 10 seconds.
     - **Every connection** is closed if one write waits 30 seconds for the peer to read.
     - **Accept errors,** whether a connection failed while being accepted or the node ran out of file descriptors, go to the caller, who waits a moment before accepting again.
@@ -684,7 +684,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **Packets cross between those two interfaces only.** A packet for a recorded link that arrives on one side goes out the other, one hop more, with its addressing otherwise untouched. There is no path lookup, so a link can't loop, and a packet arriving on any other interface is dropped.
   - **The proof opens the link at each relay (spec §8).** Until then only the proof crosses, and only from the destination's side. The relay checks the destination's signature over the link ID and the responder's key with `kouneli-link`'s `proves_link`, using the keys from the destination's announce, before it marks the link proven. Before that signature check, the proof spends the arrival interface's packet budget and the node-wide signature budget that announces use (D20), so forged proofs can't cost more CPU than forged announces. *Changed by D62: proofs have budgets of their own, and that property no longer holds.* Forged proofs, proofs from the initiator's side and data before the proof are dropped.
   - **Bounds (*provisional*):**
-    - at most 1,024 relayed links, and at most 64 whose requests arrived on one interface. A TCP acceptor takes four connections from one address (D28), each its own interface, so one host can hold at most a quarter of the table;
+    - at most 1,024 relayed links, and at most 64 whose requests arrived on one interface. A TCP acceptor takes four connections from one IPv4 address or IPv6 /64, and eight from one /48 (D28, D119), each its own interface, so one host can hold at most a quarter of the table, or half with a whole /48;
     - a full table refuses new requests and never evicts, so a flood can't push out honest links;
     - an unproven link is forgotten after the handshake timeout (60 s);
     - a proven one is forgotten once it has carried nothing for as long as its ends allow before calling it stale (720 s);
@@ -2157,6 +2157,33 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **`kouneli-route`'s §3 budget** rises from 4,500 to 5,500 lines (the human's patch), for these and the announce rule that comes next.
 - **What it doesn't do:** keep browsers' announces off radio interfaces. That is a relaying rule rather than a budget, and comes next.
 - **Revisit when:** a field test shows two peers' worth is too much for a radio node, or too little for a zone box serving many pages.
+
+### D118. Listeners open to the internet (ADR 0017)
+
+- **Why:** Kizuna (now Ithrane) is a public ledger whose validators reach each other over Kouneli, so its listeners face strangers. Today one host with an IPv6 block can fill a listener, junk holds a slot for 10 minutes, and accepted connections can take the interface table a validator's redial needs (ADR 0017's context).
+- **Choice (the human's, 2026-11-29):** ADR 0017's decisions 1 to 6, built in the order it gives, each in its own change:
+  1. connections counted per IPv4 address or IPv6 /64, and per IPv6 /48;
+  2. a full listener evicting from its most crowded network group;
+  3. room kept for listed peers;
+  4. room in the interface table for the node's own interfaces;
+  5. interface access codes compatible with the reference's, after observing them, with the human's spec patch;
+  6. `kounelid` flags for the limits.
+
+  No cooldown after a close. It revisits D28's "no eviction of a poor peer", and supersedes D12's "not in the MVP" for access codes.
+- **Revisit when:** a field test or a deployment shows an attack these don't bound, or limits that shut out honest peers.
+
+### D119. Listeners count IPv6 peers by block (ADR 0017 decision 1)
+
+- **Why:** an acceptor counted each address apart, so one host with an IPv6 /64, which it usually holds whole, could take all 16 of a listener's connections, and a home /56 holds 256 /64s.
+- **Choice:**
+  - **`max_per_address` counts an IPv6 address by its /64 block,** and an IPv4 address by itself, as before. Each block holds at most 4 connections by default.
+  - **`TcpConfig::max_per_site`:** at most 8 connections from one IPv6 /48 by default. IPv4 addresses have no site, since a /24 would lump strangers together and one address is already a NAT's worth.
+  - **An IPv4-mapped address** (`::ffff:a.b.c.d`), as a dual-stack listener reports an IPv4 peer, counts as its IPv4 address. Counted as IPv6, every IPv4 peer would share one /64.
+  - **Bounded:** each count's map holds at most one entry per connection held, within the total, and a count is forgotten at zero.
+  - All values *provisional*. `kounelid` takes the defaults until decision 6's flags.
+- **What it doesn't do:** stop an attacker with addresses in four /48s, or four IPv4 addresses, from filling a 16-slot listener. ADR 0017's decision 2, evicting from the most crowded network group, comes for that.
+- **Shared blocks:** peers reaching a listener over link-local addresses (`fe80::/64`) share one block, and IPv4 clients behind NAT64 (`64:ff9b::/96`) share one too. Neither is a setup Kouneli's TCP targets; if one appears, it gets its own rule.
+- **Revisit when:** honest peers share a /64 or /48 often enough to be refused, or decision 2 lands.
 
 ## Deferred past the MVP
 

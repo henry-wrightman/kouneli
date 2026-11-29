@@ -1,6 +1,6 @@
 # ADR 0017: Listeners open to the internet
 
-Status: proposed (2026-11-29), Phase 3 item 21. Decisions 1 to 4 and 6 change `kouneli-iface`, the runner and `kounelid`, with no spec change. Decision 5, access codes, needs the human's spec §6, §7 and §13 patch, and an observation of the reference first (ADR 0004). It revisits D28's "no eviction of a poor peer" and supersedes D12's "not in the MVP" for access codes.
+Status: accepted (2026-11-29, the human), Phase 3 item 21 (D118). Decisions 1 to 4 and 6 change `kouneli-iface`, the runner and `kounelid`, with no spec change. Decision 5, access codes, needs the human's spec §6, §7 and §13 patch, and an observation of the reference first (ADR 0004). It revisits D28's "no eviction of a poor peer" and supersedes D12's "not in the MVP" for access codes.
 
 ## Context
 

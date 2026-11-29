@@ -4,11 +4,12 @@ What changed in the public API (spec §12), in the vectors (`spec/vectors/`), an
 
 ## Since the rename
 
-Station identification on amateur channels (D106, D108, D110), the radio rules moved to a crate of their own (D109), `kounelid` taking a callsign and stopping cleanly (D111), and the browser gateway's first parts (D113 to D116). The commit to move to is named once this change merges. No packet on the wire changed, and §12 and the vectors are unchanged; the gateway's WebSocket carries the same packets, one a binary message.
+Station identification on amateur channels (D106, D108, D110), the radio rules moved to a crate of their own (D109), `kounelid` taking a callsign and stopping cleanly (D111), the browser gateway's first parts (D113 to D117), and TCP listeners counting IPv6 peers by block (D119). The commit to move to is named once this change merges. No packet on the wire changed, and §12 and the vectors are unchanged; the gateway's WebSocket carries the same packets, one a binary message.
 
 ### What breaks the build
 
 - **`AdmissionConfig` has four new fields,** `verify_gateway`, `verify_proofs_gateway`, `verify_own_links_gateway` and `new_paths_gateway`: the browser gateway's shared budgets (D117). A literal that lists every field needs them; one ending in `..AdmissionConfig::default()` doesn't.
+- **`TcpConfig` has a new field, `max_per_site`:** connections an acceptor holds from one IPv6 /48, 8 by default (D119). A literal that lists every field needs it; one ending in `..TcpConfig::default()` doesn't.
 - **`KissConfig` has a new field, `identification`:** the operator's callsign and how often to identify. Give `None` off amateur channels; a callsign elsewhere is refused (`KissConfigError::CallsignOutsideAmateur`).
 - **An RNode's transmit gate is `config.gate()`,** where it was `TransmitGate::new(&config)`.
 - **`RnodeConfig` has a new field, `identification`,** as `KissConfig` does. Give `None` off amateur channels.
@@ -17,6 +18,7 @@ Station identification on amateur channels (D106, D108, D110), the radio rules m
 ### What changes at run time
 
 - **An amateur RNode with no callsign is refused** (`ConfigError::Amateur`), where it was taken. With one, it identifies before its first packet, on the interval while it sends, and as it stops.
+- **A TCP listener counts an IPv6 peer by its /64 block,** for `max_per_address`, where it counted each address, and holds at most `max_per_site` from one /48 (D119). An IPv4-mapped address counts as its IPv4 address. IPv4 peers are counted as before.
 - **A radio's driver identifying as it stops outlives its interface,** for as long as the last frame it sent is on air. An application that wants that identification sent waits for it before the process exits (D111):
   - `Node::radios_stopped()`, after `Node::shutdown()`, waits until no radio driver the node opened is running, and `Node::radios_running()` counts them;
   - for an `Rnode` or `Kiss` used without the runner, `drivers()` gives a `kouneli_iface::Drivers`, whose `running()` counts its drivers still running.
