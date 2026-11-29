@@ -67,7 +67,7 @@ Goal (spec §16): group delivery, store-and-forward, a browser gateway, serial a
 ## Added since the draft
 
 21. [ ] **Listeners open to the internet** (D12, D28, §13), a decision with an agent's proposal. Kizuna's public network (Kizuna is now Ithrane) needs listeners that strangers can't fill and known validators can still reach. *Decided (D118, ADR 0017):* count connections per IPv6 /64 and /48; a full listener evicts from its most crowded network group; room kept for listed peers; room in the interface table for the node's own interfaces; Reticulum-compatible interface access codes (a spec patch, after observing the reference); and `kounelid` flags for the limits.
-   *So far: decision 1 (D119): listeners count an IPv6 peer by its /64 and hold at most 8 from one /48. Decision 4 (D120): `kounelid` refuses a configuration whose accepted connections could fill the interface table, and `--interfaces` raises it.*
+   *So far: decision 1 (D119): listeners count an IPv6 peer by its /64 and hold at most 8 from one /48. Decision 4 (D120): `kounelid` refuses a configuration whose accepted connections could fill the interface table, and `--interfaces` sets its size. Decision 6's limits (D121): `--listen-connections`, `--listen-per-address` and `--listen-per-site`; its kept-slot flags come with decision 3.*
 
 ## Carried, not gating Phase 3
 

@@ -13,6 +13,7 @@ use crate::gateway_args::{self, Gateway, GatewayArgs};
 use crate::inbound_args::{self, InboundArgs};
 use crate::interface_args;
 use crate::kiss_args::{self, KissArgs};
+use crate::listen_args::{self, ListenArgs};
 use crate::rnode_args::{self, RnodeArgs};
 
 /// Each repeatable flag may be given at most this many times: as many
@@ -55,7 +56,7 @@ pub struct RunConfig {
     /// How much the node's inbound streams hold (spec §12, D8).
     pub inbound: InboundConfig,
     /// An RNode's serial port and radio settings (D68).
-    pub rnode: Option<(PathBuf, RnodeConfig)>,
+    pub rnode: Option<Box<(PathBuf, RnodeConfig)>>,
     /// A KISS TNC's port and settings (D104), boxed so a command stays
     /// small.
     pub kiss: Option<Box<(kouneli_runner::KissPort, kouneli_iface::kiss::KissConfig)>>,
@@ -64,6 +65,9 @@ pub struct RunConfig {
     /// How many interfaces the node tracks: 64 unless given (ADR 0017,
     /// D120). Accepted connections must leave room for the daemon's own.
     pub interfaces: Option<u16>,
+    /// Each `--listen`'s settings: `TcpConfig`'s defaults unless the
+    /// listener flags say otherwise (ADR 0017, D121).
+    pub listen_config: kouneli_iface::TcpConfig,
 }
 
 pub use crate::usage::USAGE;
@@ -107,6 +111,7 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunConfig, ArgsEr
     let mut kiss = KissArgs::default();
     let mut callsign = CallsignArgs::default();
     let mut gateway = GatewayArgs::default();
+    let mut listening = ListenArgs::default();
     while let Some(flag) = args.next() {
         if switch(&mut config, &flag) {
             continue;
@@ -131,6 +136,7 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunConfig, ArgsEr
             _ if kiss_args::FLAGS.contains(&name) => kiss.take(name, &value)?,
             _ if callsign_args::FLAGS.contains(&name) => callsign.take(name, &value)?,
             _ if gateway_args::FLAGS.contains(&name) => gateway.take(name, &value)?,
+            _ if listen_args::FLAGS.contains(&name) => listening.take(name, &value)?,
             interface_args::INTERFACES => interface_args::take(&mut config.interfaces, &value)?,
             _ => inbound.take(name, &value)?,
         }
@@ -138,7 +144,8 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunConfig, ArgsEr
     config.data = data.ok_or(ArgsError::Data)?;
     config.inbound = inbound.config();
     let identification = callsign.finish()?;
-    config.rnode = rnode.finish(identification)?;
+    config.rnode = rnode.finish(identification)?.map(Box::new);
+    config.listen_config = listening.finish(!config.listen.is_empty())?;
     config.kiss = kiss.finish(identification)?.map(Box::new);
     config.gateway = gateway.finish(config.transport)?.map(Box::new);
     callsign_args::check_taken(&config, identification)?;
@@ -150,7 +157,7 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunConfig, ArgsEr
 /// KISS TNC on one serial device, and accepted connections that could fill
 /// the interface table (D120).
 fn check_together(config: &RunConfig) -> Result<(), ArgsError> {
-    if let (Some((rnode, _)), Some(kiss)) = (&config.rnode, config.kiss.as_deref())
+    if let (Some((rnode, _)), Some(kiss)) = (config.rnode.as_deref(), config.kiss.as_deref())
         && matches!(&kiss.0, kouneli_runner::KissPort::Serial { path, .. } if kiss_args::same_device(path, rnode))
     {
         return Err(ArgsError::Conflict(rnode_args::RNODE, kiss_args::KISS));
@@ -190,6 +197,7 @@ fn flag_name(flag: &str) -> Result<&'static str, ArgsError> {
     .chain(callsign_args::FLAGS)
     .chain(gateway_args::FLAGS)
     .chain(interface_args::FLAGS)
+    .chain(listen_args::FLAGS)
     .find(|name| *name == flag)
     .ok_or_else(|| ArgsError::Unknown(flag.to_owned()))
 }

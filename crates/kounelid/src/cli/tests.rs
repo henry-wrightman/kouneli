@@ -248,6 +248,7 @@ fn interfaces_takes_1_to_256_once() {
     };
     assert_eq!(config.interfaces, None, "the node's default unless given");
     assert!(parse(args("run --data d --interfaces 256")).is_ok());
+    assert!(parse(args("run --data d --interfaces 1")).is_ok());
     for bad in ["0", "257", "many"] {
         assert_eq!(
             parse(args(&format!("run --data d --interfaces {bad}"))),
@@ -265,6 +266,58 @@ fn interfaces_takes_1_to_256_once() {
         }
         .to_string(),
         "listeners and interfaces could need 65 interfaces, and the node tracks 64: \
-         give fewer --listen or --gateway-connections, or a larger --interfaces"
+         give fewer --listen, a smaller --listen-connections or --gateway-connections, \
+         or a larger --interfaces"
     );
+}
+
+#[test]
+fn listener_limits_apply_to_every_listener() {
+    let Ok(Command::Run(config)) = parse(args("run --data d --listen 0.0.0.0:4242")) else {
+        panic!("should parse");
+    };
+    assert_eq!(config.listen_config, kouneli_iface::TcpConfig::default());
+    let line = "run --data d --listen 0.0.0.0:4242 --listen 0.0.0.0:4243 \
+                --listen-connections 8 --listen-per-address 2 --listen-per-site 3";
+    let Ok(Command::Run(config)) = parse(args(line)) else {
+        panic!("should parse");
+    };
+    let limits = &config.listen_config;
+    assert_eq!((limits.max_connections, limits.max_per_address), (8, 2));
+    assert_eq!(limits.max_per_site, 3);
+    // Eight listeners of 8 fill the 64; one more interface is refused.
+    let full = format!("run --data d{} --listen-connections 8", listeners(8));
+    assert!(parse(args(&full)).is_ok());
+    let refused = ArgsError::Interfaces {
+        needed: 65,
+        room: 64,
+    };
+    let line = format!("{full} --udp 0.0.0.0:4243,10.0.0.255:4243");
+    assert_eq!(parse(args(&line)), Err(refused));
+}
+
+#[test]
+fn listener_limits_need_a_listener_and_take_1_to_256_once() {
+    let flags = [
+        "--listen-connections",
+        "--listen-per-address",
+        "--listen-per-site",
+    ];
+    for flag in flags {
+        assert_eq!(
+            parse(args(&format!("run --data d {flag} 2"))),
+            Err(ArgsError::Needs(flag, "--listen"))
+        );
+        let listen = "run --data d --listen 0.0.0.0:4242 --interfaces 256";
+        for good in ["1", "256"] {
+            let line = format!("{listen} {flag} {good}");
+            assert!(parse(args(&line)).is_ok(), "{line}");
+        }
+        for bad in ["0", "257", "many"] {
+            let refused = ArgsError::Invalid(flag, bad.to_owned());
+            assert_eq!(parse(args(&format!("{listen} {flag} {bad}"))), Err(refused));
+        }
+        let twice = format!("{listen} {flag} 2 {flag} 3");
+        assert_eq!(parse(args(&twice)), Err(ArgsError::Repeated(flag)));
+    }
 }

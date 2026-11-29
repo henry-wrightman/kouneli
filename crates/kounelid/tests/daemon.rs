@@ -168,6 +168,31 @@ fn interfaces_sets_how_many_the_node_tracks() {
     });
 }
 
+#[test]
+fn listener_limits_reach_the_listener() {
+    use tokio::io::AsyncReadExt;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let data = Data::new("limits");
+        let line = format!(
+            "run --data {} --listen 127.0.0.1:0 --listen-connections 1",
+            data.arg()
+        );
+        let node = start(&config(&line)).await.unwrap();
+        let addr = node.listening()[0];
+        let _first = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let mut second = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let read = timeout(Duration::from_secs(5), second.read(&mut [0; 1])).await;
+        assert!(
+            matches!(read, Ok(Ok(0))),
+            "the one past the limit is closed"
+        );
+    });
+}
+
 /// Waits until the stopped daemon's tasks have removed `socket`.
 async fn gone(socket: &std::path::Path) {
     for _ in 0..500 {
@@ -226,7 +251,7 @@ fn refused_rnode(
         .unwrap()
         .1;
         edit(&mut settings);
-        run.rnode = Some((data.0.join("port"), settings));
+        run.rnode = Some(Box::new((data.0.join("port"), settings)));
         let refused = start(&run).await.err().unwrap();
         assert_eq!(fs::read_dir(&data.0).unwrap().count(), 0, "{refused}");
         refused

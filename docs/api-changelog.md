@@ -4,12 +4,13 @@ What changed in the public API (spec §12), in the vectors (`spec/vectors/`), an
 
 ## Since the rename
 
-Station identification on amateur channels (D106, D108, D110), the radio rules moved to a crate of their own (D109), `kounelid` taking a callsign and stopping cleanly (D111), the browser gateway's first parts (D113 to D117), TCP listeners counting IPv6 peers by block (D119), and `kounelid` keeping room for its own interfaces (D120). The commit to move to is named once this change merges. No packet on the wire changed, and §12 and the vectors are unchanged; the gateway's WebSocket carries the same packets, one a binary message.
+Station identification on amateur channels (D106, D108, D110), the radio rules moved to a crate of their own (D109), `kounelid` taking a callsign and stopping cleanly (D111), the browser gateway's first parts (D113 to D117), TCP listeners counting IPv6 peers by block (D119), `kounelid` keeping room for its own interfaces (D120), and flags for the listeners' limits (D121). The commit to move to is named once this change merges. No packet on the wire changed, and §12 and the vectors are unchanged; the gateway's WebSocket carries the same packets, one a binary message.
 
 ### What breaks the build
 
 - **`AdmissionConfig` has four new fields,** `verify_gateway`, `verify_proofs_gateway`, `verify_own_links_gateway` and `new_paths_gateway`: the browser gateway's shared budgets (D117). A literal that lists every field needs them; one ending in `..AdmissionConfig::default()` doesn't.
-- **`RunConfig` has a new field, `interfaces`** (D120). A literal that lists every field needs it; one ending in `..RunConfig::default()` doesn't.
+- **`RunConfig` has new fields, `interfaces` (D120) and `listen_config` (D121).** A literal that lists every field needs them; one ending in `..RunConfig::default()` doesn't.
+- **`RunConfig::rnode` is boxed,** `Option<Box<(PathBuf, RnodeConfig)>>`, as `kiss` and `gateway` are, so a command stays small (D121). Read it with `as_deref()`.
 - **`ArgsError` has a new variant, `Interfaces`** (D120). It is `#[non_exhaustive]`, so a `match` on it already has a wildcard arm.
 - **`TcpConfig` has a new field, `max_per_site`:** connections an acceptor holds from one IPv6 /48, 8 by default (D119). A literal that lists every field needs it; one ending in `..TcpConfig::default()` doesn't.
 - **`KissConfig` has a new field, `identification`:** the operator's callsign and how often to identify. Give `None` off amateur channels; a callsign elsewhere is refused (`KissConfigError::CallsignOutsideAmateur`).
@@ -35,6 +36,7 @@ Station identification on amateur channels (D106, D108, D110), the radio rules m
 - **`kouneli-route` and `kouneli-node`:** `Router::mark_gateway` and `is_gateway`, and `Engine::mark_gateway` and `is_gateway` (D117).
 - **`kouneli-runner`:** `NodeOptions::max_interfaces`, how many interfaces the node tracks, 64 by default; `kouneli-node` re-exports `INTERFACES_MAX`, routing's limit of 256 (D120).
 - **`kounelid run --interfaces N`** and `kounelid::interface_args::needed`, the most interfaces a configuration could have open (D120).
+- **`kounelid run --listen-connections N`, `--listen-per-address N` and `--listen-per-site N`,** each listener's limits, and the module `kounelid::listen_args` naming them (D121).
 - **`kounelid run --gateway`,** with `--gateway-origin` and `--gateway-connections` (D116), and `ArgsError::Origins`.
 
 ### What doesn't change

@@ -206,7 +206,7 @@ mod tests {
     fn run(flags: &str) -> Result<Option<(PathBuf, RnodeConfig)>, ArgsError> {
         let line = format!("run --data d {flags}");
         parse(line.split_whitespace().map(str::to_owned)).map(|command| match command {
-            Command::Run(config) => config.rnode,
+            Command::Run(config) => config.rnode.map(|rnode| *rnode),
             _ => panic!("not run"),
         })
     }

@@ -78,7 +78,10 @@ pub(crate) fn check_taken(
     config: &RunConfig,
     identification: Option<Identification>,
 ) -> Result<(), ArgsError> {
-    let rnode = config.rnode.as_ref().map(|(_, rnode)| rnode.identification);
+    let rnode = config
+        .rnode
+        .as_deref()
+        .map(|(_, rnode)| rnode.identification);
     let kiss = config.kiss.as_deref().map(|(_, kiss)| kiss.identification);
     let taken = [rnode, kiss]
         .into_iter()

@@ -2199,6 +2199,18 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - set the per-listener limit, which is `TcpConfig`'s default until decision 6's flags.
 - **Revisit when:** decision 6 makes listener limits flags, so the count follows them, or a configuration needs more than 256.
 
+### D121. Flags for the listeners' limits (ADR 0017 decision 6)
+
+- **Why:** every `--listen` took `TcpConfig`'s defaults, so an operator couldn't tighten a public listener or loosen one for known peers, and four listeners filled the interface table with no way to fit a fifth but `--interfaces` (D120).
+- **Choice:**
+  - **`--listen-connections N`, `--listen-per-address N` and `--listen-per-site N`:** connections in all, from one IPv4 address or IPv6 /64, and from one IPv6 /48 (D119), each 1 to 256 and given once. Out of range is refused, not lowered. Each applies to every `--listen`; per-listener flags wait until someone needs two listeners with different limits.
+  - **`--listen-per-site`** goes beyond ADR 0017's list, which predates D119's site limit.
+  - **They need a `--listen`,** as the gateway's settings need `--gateway`.
+  - **The interface table's check (D120)** counts each listener at `--listen-connections`, so a smaller limit makes room for more listeners or interfaces.
+  - **`RunConfig::rnode` is boxed,** as `kiss` and `gateway` are: the new `listen_config` would otherwise make `Command::Run` too large beside its other variants (Clippy's `large_enum_variant`).
+- **What it doesn't do:** the kept slots and peer list (`--listen-peers`, `--listen-kept`), which come with decision 3; a per-address limit above the total is taken, and the total binds.
+- **Revisit when:** two listeners need different limits, or decision 3 lands.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
