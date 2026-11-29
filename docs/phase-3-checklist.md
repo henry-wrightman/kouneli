@@ -64,11 +64,15 @@ Goal (spec §16): group delivery, store-and-forward, a browser gateway, serial a
 19. [ ] **The two relay behaviours ADR 0004 still lists to observe** (D69), if relay behaviour matters by then.
 20. [ ] **The field test** (item 7). Kizuna zone traffic over Kouneli, including delivery to a node that was out of range, with the results published.
 
+## Added since the draft
+
+21. [ ] **Listeners open to the internet** (D12, D28, §13), a decision with an agent's proposal. Kizuna's public network (Kizuna is now Ithrane) needs listeners that strangers can't fill and known validators can still reach. *Proposed in ADR 0017:* count connections per IPv6 /64 and /48; a full listener evicts from its most crowded network group; room kept for listed peers; room in the interface table for the node's own interfaces; Reticulum-compatible interface access codes (a spec patch, after observing the reference); and `kounelid` flags for the limits.
+
 ## Carried, not gating Phase 3
 
 - **Phase 2's gate,** until Bluetooth LE between two phones runs (Phase 2 item 11).
 - **Before a public release:** the licence review (Phase 1 item 2), and Kouneli's own licence (spec §17).
-- **Before any internet-exposed deployment:** interface access codes (D12). The gateway (item 13) may be the first.
+- **Before any internet-exposed deployment:** interface access codes (D12), proposed with the other listener limits in item 21. The gateway (item 13) may be the first deployment; access codes don't suit it, and it waits for its shared budgets and the announce rule instead (D116).
 - **Producing stamps** before the reference pin moves to `rns` 1.6.2, which drops traffic without them (ADR 0004; a §13 change).
 - **Deferred, unchanged:** transfers over links (D32), persistent path tables (D13), announcement spam control beyond rate limits (spec §17, after field data), ratchets unless interop needs them.
 
