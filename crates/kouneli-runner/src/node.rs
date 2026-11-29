@@ -192,10 +192,11 @@ impl Node {
         store: EmissionStore,
     ) -> Result<Self, NodeError> {
         let inboxes = Inboxes::new(inbound);
-        let router = RouterConfig {
+        let mut router = RouterConfig {
             transport: options.transport.then(|| *keys.public().hash().as_bytes()),
             ..RouterConfig::default()
         };
+        router.admission.max_interfaces = options.max_interfaces;
         let mut engine = Engine::new(keys, router, inboxes.clone())?;
         engine.set_prove_deliveries(options.prove_deliveries);
         engine.set_open_links(options.open_links);

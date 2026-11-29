@@ -50,6 +50,14 @@ pub enum ArgsError {
     Conflict(&'static str, &'static str),
     /// A gateway origin that isn't one, or too many (ADR 0014, D116).
     Origins(OriginsError),
+    /// Listeners, the gateway and the daemon's own interfaces could need
+    /// more interfaces than the node tracks (ADR 0017, D120).
+    Interfaces {
+        /// The most the configuration could have open at once.
+        needed: usize,
+        /// How many the node tracks.
+        room: usize,
+    },
 }
 
 impl fmt::Display for ArgsError {
@@ -72,6 +80,11 @@ impl fmt::Display for ArgsError {
             Self::Conflict(a, b) => write!(f, "{a} and {b} can't both be given"),
             Self::Needs(flag, needed) => write!(f, "{flag} needs {needed}"),
             Self::Origins(error) => write!(f, "--gateway-origin: {error}"),
+            Self::Interfaces { needed, room } => write!(
+                f,
+                "listeners and interfaces could need {needed} interfaces, and the node tracks \
+                 {room}: give fewer --listen or --gateway-connections, or a larger --interfaces"
+            ),
             Self::NotAmateur(flag) => write!(
                 f,
                 "{flag} identifies a radio in the amateur region, and none is"

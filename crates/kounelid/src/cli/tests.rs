@@ -201,3 +201,70 @@ fn errors_read_plainly() {
         "--udp given more than 64 times"
     );
 }
+
+/// `n` listeners on ports from 4000.
+fn listeners(n: u16) -> String {
+    (0..n)
+        .map(|port| format!(" --listen 0.0.0.0:{}", 4000_u16.checked_add(port).unwrap()))
+        .collect()
+}
+
+#[test]
+fn accepted_connections_must_leave_the_node_room() {
+    // Four listeners of 16 fill the 64 interfaces a node tracks by default.
+    assert!(parse(args(&format!("run --data d{}", listeners(4)))).is_ok());
+    let one_more = format!("run --data d{} --connect 10.0.0.2:4242", listeners(4));
+    let refused = ArgsError::Interfaces {
+        needed: 65,
+        room: 64,
+    };
+    assert_eq!(parse(args(&one_more)), Err(refused));
+    let gateway = "run --data d --transport --gateway 127.0.0.1:8080 \
+                   --gateway-connections 32 --udp 0.0.0.0:4243,10.0.0.255:4243";
+    let line = format!("{gateway}{}", listeners(2));
+    let refused = ArgsError::Interfaces {
+        needed: 65,
+        room: 64,
+    };
+    assert_eq!(parse(args(&line)), Err(refused), "the gateway's count too");
+    let kiss = "--kiss-tcp 127.0.0.1:8001 --kiss-region eu868 --kiss-frequency 869525000 \
+                --kiss-width 25000 --kiss-bit-rate 9600 --kiss-tx-power 14 --kiss-max-frame 500";
+    let line = format!("run --data d{} {kiss}", listeners(4));
+    let refused = ArgsError::Interfaces {
+        needed: 65,
+        room: 64,
+    };
+    assert_eq!(parse(args(&line)), Err(refused), "a radio's count too");
+    let Ok(Command::Run(config)) = parse(args(&format!("{one_more} --interfaces 65"))) else {
+        panic!("a larger table makes room");
+    };
+    assert_eq!(config.interfaces, Some(65));
+}
+
+#[test]
+fn interfaces_takes_1_to_256_once() {
+    let Ok(Command::Run(config)) = parse(args("run --data d")) else {
+        panic!("should parse");
+    };
+    assert_eq!(config.interfaces, None, "the node's default unless given");
+    assert!(parse(args("run --data d --interfaces 256")).is_ok());
+    for bad in ["0", "257", "many"] {
+        assert_eq!(
+            parse(args(&format!("run --data d --interfaces {bad}"))),
+            Err(ArgsError::Invalid("--interfaces", bad.to_owned()))
+        );
+    }
+    assert_eq!(
+        parse(args("run --data d --interfaces 8 --interfaces 9")),
+        Err(ArgsError::Repeated("--interfaces"))
+    );
+    assert_eq!(
+        ArgsError::Interfaces {
+            needed: 65,
+            room: 64
+        }
+        .to_string(),
+        "listeners and interfaces could need 65 interfaces, and the node tracks 64: \
+         give fewer --listen or --gateway-connections, or a larger --interfaces"
+    );
+}
