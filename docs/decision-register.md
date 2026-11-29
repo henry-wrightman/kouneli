@@ -2185,6 +2185,20 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 - **Shared blocks:** peers reaching a listener over link-local addresses (`fe80::/64`) share one block, and IPv4 clients behind NAT64 (`64:ff9b::/96`) share one too. Neither is a setup Kouneli's TCP targets; if one appears, it gets its own rule.
 - **Revisit when:** honest peers share a /64 or /48 often enough to be refused, or decision 2 lands.
 
+### D120. Room in the interface table for the node's own interfaces (ADR 0017 decision 4)
+
+- **Why:** every connection a listener or the gateway accepts takes one of the interfaces routing tracks, 64 by default (D8), and one past the table is closed. `kounelid` took up to 64 `--listen` flags of 16 connections each, so two listeners and a full gateway already reached 64. An attacker filling them would also have shut out a redial to a validator.
+- **Choice:**
+  - **`kounelid run` refuses a configuration that could need more interfaces than the node tracks:** every listener full at 16, the gateway full at `--gateway-connections`, and one for each `--connect`, `--udp`, RNode and KISS TNC. A dialled connection is dialled again only after it closes, so it takes one. `ArgsError::Interfaces` names both counts.
+  - **`--interfaces N`,** 1 to 256, given once, sets the table's size; out of range is refused, not lowered. A size below 64 is checked the same way. It sets `NodeOptions::max_interfaces`, which the runner passes to routing. `kouneli-node` re-exports `INTERFACES_MAX` so the flag's limit is routing's own.
+  - **The check runs while parsing,** so a refused configuration starts nothing.
+  - **Not in routing:** keeping room there for dialled interfaces would need routing to know which were dialled; `kounelid` knows its whole configuration.
+- **What it doesn't do:**
+  - count interfaces an application adds to the runner itself; only `kounelid`'s configuration is checked;
+  - close a brief window: an accepted connection gives its slot back as its reader ends, but routing forgets it only once the driver reads the close, after any packets still waiting. A new accept in between puts routing one past the count, so a table filled exactly by plan can refuse a redial then, which backs off and tries again;
+  - set the per-listener limit, which is `TcpConfig`'s default until decision 6's flags.
+- **Revisit when:** decision 6 makes listener limits flags, so the count follows them, or a configuration needs more than 256.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

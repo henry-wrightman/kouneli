@@ -4,11 +4,13 @@ What changed in the public API (spec §12), in the vectors (`spec/vectors/`), an
 
 ## Since the rename
 
-Station identification on amateur channels (D106, D108, D110), the radio rules moved to a crate of their own (D109), `kounelid` taking a callsign and stopping cleanly (D111), the browser gateway's first parts (D113 to D117), and TCP listeners counting IPv6 peers by block (D119). The commit to move to is named once this change merges. No packet on the wire changed, and §12 and the vectors are unchanged; the gateway's WebSocket carries the same packets, one a binary message.
+Station identification on amateur channels (D106, D108, D110), the radio rules moved to a crate of their own (D109), `kounelid` taking a callsign and stopping cleanly (D111), the browser gateway's first parts (D113 to D117), TCP listeners counting IPv6 peers by block (D119), and `kounelid` keeping room for its own interfaces (D120). The commit to move to is named once this change merges. No packet on the wire changed, and §12 and the vectors are unchanged; the gateway's WebSocket carries the same packets, one a binary message.
 
 ### What breaks the build
 
 - **`AdmissionConfig` has four new fields,** `verify_gateway`, `verify_proofs_gateway`, `verify_own_links_gateway` and `new_paths_gateway`: the browser gateway's shared budgets (D117). A literal that lists every field needs them; one ending in `..AdmissionConfig::default()` doesn't.
+- **`RunConfig` has a new field, `interfaces`** (D120). A literal that lists every field needs it; one ending in `..RunConfig::default()` doesn't.
+- **`ArgsError` has a new variant, `Interfaces`** (D120). It is `#[non_exhaustive]`, so a `match` on it already has a wildcard arm.
 - **`TcpConfig` has a new field, `max_per_site`:** connections an acceptor holds from one IPv6 /48, 8 by default (D119). A literal that lists every field needs it; one ending in `..TcpConfig::default()` doesn't.
 - **`KissConfig` has a new field, `identification`:** the operator's callsign and how often to identify. Give `None` off amateur channels; a callsign elsewhere is refused (`KissConfigError::CallsignOutsideAmateur`).
 - **An RNode's transmit gate is `config.gate()`,** where it was `TransmitGate::new(&config)`.
@@ -18,6 +20,7 @@ Station identification on amateur channels (D106, D108, D110), the radio rules m
 ### What changes at run time
 
 - **An amateur RNode with no callsign is refused** (`ConfigError::Amateur`), where it was taken. With one, it identifies before its first packet, on the interval while it sends, and as it stops.
+- **`kounelid run` refuses a configuration whose accepted connections could fill the interface table** (`ArgsError::Interfaces`, D120): every listener and the gateway full, plus each `--connect`, `--udp` and radio, past the table. Four `--listen` fill the default 64. `--interfaces N` sets the table's size.
 - **A TCP listener counts an IPv6 peer by its /64 block,** for `max_per_address`, where it counted each address, and holds at most `max_per_site` from one /48 (D119). An IPv4-mapped address counts as its IPv4 address. IPv4 peers are counted as before.
 - **A radio's driver identifying as it stops outlives its interface,** for as long as the last frame it sent is on air. An application that wants that identification sent waits for it before the process exits (D111):
   - `Node::radios_stopped()`, after `Node::shutdown()`, waits until no radio driver the node opened is running, and `Node::radios_running()` counts them;
@@ -30,6 +33,8 @@ Station identification on amateur channels (D106, D108, D110), the radio rules m
 - **`kouneli-iface`:** `InterfaceKind::WebSocket`, and `Interface::driven` with a public `Uplink` for a driver outside the crate (D115). `InterfaceKind` is `#[non_exhaustive]`, so a `match` on it already has a wildcard arm.
 - **`kouneli-runner`:** `Node::accept_from`, which hands the node each interface another listener accepts, as `Node::listen` does with TCP (D116). The runner marks `InterfaceKind::WebSocket` interfaces as the gateway's (D117).
 - **`kouneli-route` and `kouneli-node`:** `Router::mark_gateway` and `is_gateway`, and `Engine::mark_gateway` and `is_gateway` (D117).
+- **`kouneli-runner`:** `NodeOptions::max_interfaces`, how many interfaces the node tracks, 64 by default; `kouneli-node` re-exports `INTERFACES_MAX`, routing's limit of 256 (D120).
+- **`kounelid run --interfaces N`** and `kounelid::interface_args::needed`, the most interfaces a configuration could have open (D120).
 - **`kounelid run --gateway`,** with `--gateway-origin` and `--gateway-connections` (D116), and `ArgsError::Origins`.
 
 ### What doesn't change

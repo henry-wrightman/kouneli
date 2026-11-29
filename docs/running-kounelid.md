@@ -9,6 +9,7 @@ kounelid run --data DIR [--listen ADDR]... [--connect ADDR]... [--udp BIND,BROAD
          [--rnode PORT --region REGION --frequency HZ --bandwidth HZ
           --spreading-factor SF --coding-rate 5-8 --tx-power DBM]
          [--gateway ADDR [--gateway-origin ORIGIN]... [--gateway-connections N]]
+         [--interfaces N]
 ```
 
 ## The data directory
@@ -157,6 +158,7 @@ A second daemon on the same directory refuses to start while the first is runnin
 ## Exposure
 
 - Nothing listens unless `--listen` or `--gateway` is given, and only on the addresses given (D12). Each `--listen` holds at most 16 connections: 4 from any one IPv4 address or IPv6 /64, and 8 from any one IPv6 /48 (D119). One past a limit is closed at once. Anyone who can reach a listener can join. There are no access codes yet, so firewall listeners to the networks you mean. Access codes don't suit a browser gateway, whose pages are public (ADR 0014).
+- Every connection a listener or the gateway accepts takes one of the interfaces the node tracks, 64 unless `--interfaces` (1 to 256) sets another number, as does each interface `kounelid` opens itself: each `--connect`, `--udp`, the RNode and the KISS TNC. `kounelid run` refuses a configuration whose listeners and gateway, full, would leave its own interfaces no room, so an attacker filling them can't shut out a redial (D120). Four listeners fill 64; to add a `--connect`, give `--interfaces 65` or more.
 - A UDP interface binds every network interface on its port, so it can hear broadcasts (D28). Firewall that port too.
 
 ## Keep secrets out of dumps and swap

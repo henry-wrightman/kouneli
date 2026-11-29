@@ -99,6 +99,9 @@ pub async fn start(config: &RunConfig) -> Result<Node, RunError> {
         .prove_deliveries(!config.skip_proofs)
         .open_links(!config.skip_links)
         .kouneli_mode(config.kouneli_mode);
+    let options = config
+        .interfaces
+        .map_or(options, |count| options.max_interfaces(usize::from(count)));
     let store = EmissionStore::open(&config.data).map_err(RunError::Emission)?;
     let node =
         Node::start_with(keys, config.inbound.clone(), options, store).map_err(RunError::Node)?;

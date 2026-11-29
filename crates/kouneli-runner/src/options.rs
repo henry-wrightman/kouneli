@@ -33,6 +33,11 @@ pub struct NodeOptions {
     /// stored, as every node this crate starts stores them, so the keys'
     /// counters keep rising across restarts.
     pub kouneli_mode: bool,
+    /// How many interfaces the node tracks at once, at most
+    /// [`kouneli_node::INTERFACES_MAX`]. One past it is closed and counted
+    /// in `Node::interfaces_refused`. 64 by default (D8); a daemon that
+    /// accepts connections keeps room for its own (ADR 0017, D120).
+    pub max_interfaces: usize,
 }
 
 impl Default for NodeOptions {
@@ -43,6 +48,7 @@ impl Default for NodeOptions {
             proof_wait: Duration::from_secs(10),
             open_links: true,
             kouneli_mode: false,
+            max_interfaces: 64,
         }
     }
 }
@@ -80,6 +86,14 @@ impl NodeOptions {
     #[must_use]
     pub const fn kouneli_mode(mut self, on: bool) -> Self {
         self.kouneli_mode = on;
+        self
+    }
+
+    /// These options, tracking at most `count` interfaces. Above
+    /// [`kouneli_node::INTERFACES_MAX`], or 0, the node refuses to start.
+    #[must_use]
+    pub const fn max_interfaces(mut self, count: usize) -> Self {
+        self.max_interfaces = count;
         self
     }
 }

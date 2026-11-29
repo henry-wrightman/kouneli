@@ -13,6 +13,7 @@ use bytes::Bytes;
 use kouneli_core::{Aspect, Network, Priority, SendError};
 use kouneli_iface::kiss::KissConfigError;
 use kouneli_iface::rnode::ConfigError;
+use kouneli_iface::{Interface, InterfaceKind};
 use kouneli_runner::KissOpenError;
 use kouneli_runner::keys::KeysError;
 use kounelid::cli::{Command, parse};
@@ -138,6 +139,32 @@ fn many_interfaces_at_start_all_open() {
             sleep(Duration::from_millis(10)).await;
         }
         assert_eq!((node.interfaces(), node.interfaces_refused()), (20, 0));
+    });
+}
+
+#[test]
+fn interfaces_sets_how_many_the_node_tracks() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let data = Data::new("table");
+        let line = format!(
+            "run --data {} --interfaces 1 --udp 127.0.0.1:0,127.0.0.1:9",
+            data.arg()
+        );
+        let node = start(&config(&line)).await.unwrap();
+        let id = node.interface_id();
+        let (extra, _uplink, _outgoing) = Interface::driven(id, InterfaceKind::Tcp);
+        node.add_interface(extra).unwrap();
+        for _ in 0..500 {
+            if node.interfaces_refused() == 1 {
+                break;
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!((node.interfaces(), node.interfaces_refused()), (1, 1));
     });
 }
 

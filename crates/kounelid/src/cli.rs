@@ -11,6 +11,7 @@ pub use crate::args_error::ArgsError;
 use crate::callsign_args::{self, CallsignArgs};
 use crate::gateway_args::{self, Gateway, GatewayArgs};
 use crate::inbound_args::{self, InboundArgs};
+use crate::interface_args;
 use crate::kiss_args::{self, KissArgs};
 use crate::rnode_args::{self, RnodeArgs};
 
@@ -60,6 +61,9 @@ pub struct RunConfig {
     pub kiss: Option<Box<(kouneli_runner::KissPort, kouneli_iface::kiss::KissConfig)>>,
     /// The browser gateway (ADR 0014, D116), boxed so a command stays small.
     pub gateway: Option<Box<Gateway>>,
+    /// How many interfaces the node tracks: 64 unless given (ADR 0017,
+    /// D120). Accepted connections must leave room for the daemon's own.
+    pub interfaces: Option<u16>,
 }
 
 pub use crate::usage::USAGE;
@@ -127,6 +131,7 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunConfig, ArgsEr
             _ if kiss_args::FLAGS.contains(&name) => kiss.take(name, &value)?,
             _ if callsign_args::FLAGS.contains(&name) => callsign.take(name, &value)?,
             _ if gateway_args::FLAGS.contains(&name) => gateway.take(name, &value)?,
+            interface_args::INTERFACES => interface_args::take(&mut config.interfaces, &value)?,
             _ => inbound.take(name, &value)?,
         }
     }
@@ -137,12 +142,20 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunConfig, ArgsEr
     config.kiss = kiss.finish(identification)?.map(Box::new);
     config.gateway = gateway.finish(config.transport)?.map(Box::new);
     callsign_args::check_taken(&config, identification)?;
+    check_together(&config)?;
+    Ok(config)
+}
+
+/// Refuses settings that are fine alone but not together: an RNode and a
+/// KISS TNC on one serial device, and accepted connections that could fill
+/// the interface table (D120).
+fn check_together(config: &RunConfig) -> Result<(), ArgsError> {
     if let (Some((rnode, _)), Some(kiss)) = (&config.rnode, config.kiss.as_deref())
         && matches!(&kiss.0, kouneli_runner::KissPort::Serial { path, .. } if kiss_args::same_device(path, rnode))
     {
         return Err(ArgsError::Conflict(rnode_args::RNODE, kiss_args::KISS));
     }
-    Ok(config)
+    interface_args::check(config)
 }
 
 /// Takes a flag without a value, if `flag` is one.
@@ -176,6 +189,7 @@ fn flag_name(flag: &str) -> Result<&'static str, ArgsError> {
     .chain(kiss_args::FLAGS)
     .chain(callsign_args::FLAGS)
     .chain(gateway_args::FLAGS)
+    .chain(interface_args::FLAGS)
     .find(|name| *name == flag)
     .ok_or_else(|| ArgsError::Unknown(flag.to_owned()))
 }
