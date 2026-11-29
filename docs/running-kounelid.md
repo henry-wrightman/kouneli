@@ -156,7 +156,7 @@ A second daemon on the same directory refuses to start while the first is runnin
 
 ## Exposure
 
-- Nothing listens unless `--listen` or `--gateway` is given, and only on the addresses given (D12). Anyone who can reach a listener can join. There are no access codes yet, so firewall listeners to the networks you mean. Access codes don't suit a browser gateway, whose pages are public (ADR 0014).
+- Nothing listens unless `--listen` or `--gateway` is given, and only on the addresses given (D12). Each `--listen` holds at most 16 connections: 4 from any one IPv4 address or IPv6 /64, and 8 from any one IPv6 /48 (D119). One past a limit is closed at once. Anyone who can reach a listener can join. There are no access codes yet, so firewall listeners to the networks you mean. Access codes don't suit a browser gateway, whose pages are public (ADR 0014).
 - A UDP interface binds every network interface on its port, so it can hear broadcasts (D28). Firewall that port too.
 
 ## Keep secrets out of dumps and swap
