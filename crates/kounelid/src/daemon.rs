@@ -136,7 +136,7 @@ fn check_radios(config: &RunConfig) -> Result<Option<(PathBuf, Rnode)>, RunError
     }
     config
         .rnode
-        .as_ref()
+        .as_deref()
         .map(|(port, settings)| Rnode::new(*settings).map(|rnode| (port.clone(), rnode)))
         .transpose()
         .map_err(RunError::Radio)
@@ -150,7 +150,7 @@ async fn open_interfaces(
 ) -> Result<(), RunError> {
     for addr in &config.listen {
         let bound = node
-            .listen(*addr, TcpConfig::default())
+            .listen(*addr, config.listen_config)
             .await
             .map_err(|error| RunError::Interface(*addr, error))?;
         log(&format!("listening on {bound}"));

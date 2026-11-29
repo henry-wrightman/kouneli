@@ -6,7 +6,6 @@
 //! listeners would also shut out a redial to a validator. `--interfaces`
 //! raises the table, up to routing's limit.
 
-use kouneli_iface::TcpConfig;
 use kouneli_node::INTERFACES_MAX;
 
 use crate::cli::{ArgsError, RunConfig};
@@ -21,22 +20,29 @@ const DEFAULT: usize = 64;
 
 /// Takes `--interfaces`: once, from 1 to [`INTERFACES_MAX`].
 pub(crate) fn take(slot: &mut Option<u16>, value: &str) -> Result<(), ArgsError> {
-    let count = value
-        .parse::<u16>()
-        .ok()
-        .filter(|n| (1..=INTERFACES_MAX).contains(&usize::from(*n)))
-        .ok_or_else(|| ArgsError::Invalid(INTERFACES, value.to_owned()))?;
+    let count = u16::try_from(count(INTERFACES, value)?)
+        .map_err(|_| ArgsError::Invalid(INTERFACES, value.to_owned()))?;
     if slot.replace(count).is_some() {
         return Err(ArgsError::Repeated(INTERFACES));
     }
     Ok(())
 }
 
+/// A count for `flag`, from 1 to [`INTERFACES_MAX`]: no more interfaces
+/// than routing could ever track.
+pub(crate) fn count(flag: &'static str, value: &str) -> Result<usize, ArgsError> {
+    value
+        .parse()
+        .ok()
+        .filter(|n| (1..=INTERFACES_MAX).contains(n))
+        .ok_or_else(|| ArgsError::Invalid(flag, value.to_owned()))
+}
+
 /// The most interfaces `config` could have open at once: every listener and
 /// the gateway full, and each interface the daemon opens itself. A dialled
 /// connection is dialled again only after it closes, so each takes one.
 pub fn needed(config: &RunConfig) -> usize {
-    let per_listener = TcpConfig::default().max_connections;
+    let per_listener = config.listen_config.max_connections;
     let gateway = config
         .gateway
         .as_deref()

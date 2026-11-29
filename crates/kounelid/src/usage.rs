@@ -17,6 +17,8 @@ pub const USAGE: &str = "usage: kounelid run --data DIR [--listen ADDR]... [--co
                 [--callsign CALLSIGN [--identify-every MINUTES]]
                 [--gateway ADDR [--gateway-origin ORIGIN]...
                  [--gateway-connections N]] [--interfaces N]
+                [--listen-connections N] [--listen-per-address N]
+                [--listen-per-site N]
        kounelid status --data DIR
        kounelid send --data DIR --to DESTINATION [--class CLASS] TEXT
        kounelid subscribe --data DIR --aspect NAME

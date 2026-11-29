@@ -83,7 +83,8 @@ impl fmt::Display for ArgsError {
             Self::Interfaces { needed, room } => write!(
                 f,
                 "listeners and interfaces could need {needed} interfaces, and the node tracks \
-                 {room}: give fewer --listen or --gateway-connections, or a larger --interfaces"
+                 {room}: give fewer --listen, a smaller --listen-connections or \
+                 --gateway-connections, or a larger --interfaces"
             ),
             Self::NotAmateur(flag) => write!(
                 f,
