@@ -2226,6 +2226,16 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **Close the interface-table gap (D120):** each eviction frees a slot before routing forgets the evicted interface, so routing may briefly hold one more for each eviction under way.
 - **Revisit when:** decision 3 lands, or field data shows honest peers evicted.
 
+### D123. Application data in announces (ADR 0018)
+
+- **Why:** Ithrane's peer discovery (its PR 132) carries a validator's 121-byte signed binding in its destination's announce, so nodes that have never linked to a validator still learn where it is. The §12 API let an application neither set its announce data nor hear others' announces.
+- **Choice (the human's, 2026-11-29):** ADR 0018's decisions 1 to 4, built in the order it gives, each in its own change, after the human's spec §11 and §12 patch and shared vectors:
+  1. `set_announce_data` for an aspect, before or after subscribing, up to 256 bytes, refused rather than cut short;
+  2. the layout: Kouneli mode's field, fixed at 7 bytes in every version, then the application's bytes, with the field stripped for readers;
+  3. `announces`, a bounded stream of the announces heard for an aspect, each later one once per destination, past routing's rate limit;
+  4. a change announced at once within the identity's pace, a burst of 5 then one a minute.
+- **Revisit when:** Kouneli stamps or uses ratchets, another application needs more than 256 bytes, or radio measurements (item 16) show the larger announces cost too much.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
