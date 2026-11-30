@@ -39,7 +39,7 @@ fn named(n: usize) -> Aspect {
 #[test]
 fn data_set_before_registering_goes_in_the_first_announce() {
     let (mut a, _) = engine(1);
-    a.set_announce_data(&aspect(), Bytes::from_static(b"binding"))
+    a.set_announce_data(&aspect(), Bytes::from_static(b"binding"), NOW)
         .unwrap();
     let to = a.register(&aspect(), NOW);
     assert_eq!(announces(&mut a, NOW), [(to, b"binding".to_vec())]);
@@ -51,7 +51,7 @@ fn with_kouneli_mode_the_data_follows_the_field_and_not_on_ami_node() {
     a.set_kouneli_mode(Capabilities::GROUPS, NOW);
     let node = a.kouneli_node().unwrap();
     let data = vec![0x5A; ANNOUNCE_DATA_MAX];
-    a.set_announce_data(&aspect(), Bytes::from(data.clone()))
+    a.set_announce_data(&aspect(), Bytes::from(data.clone()), NOW)
         .unwrap();
     let to = a.register(&aspect(), NOW);
     let mut opened = field(Capabilities::GROUPS).to_vec();
@@ -69,7 +69,7 @@ fn with_kouneli_mode_the_data_follows_the_field_and_not_on_ami_node() {
 fn a_new_interface_gets_the_data_and_it_leads_once_kouneli_mode_is_off() {
     let (mut a, _) = engine(1);
     a.set_kouneli_mode(Capabilities::GROUPS, NOW);
-    a.set_announce_data(&aspect(), Bytes::from_static(b"binding"))
+    a.set_announce_data(&aspect(), Bytes::from_static(b"binding"), NOW)
         .unwrap();
     let to = a.register(&aspect(), NOW);
     announces(&mut a, NOW);
@@ -85,16 +85,17 @@ fn a_new_interface_gets_the_data_and_it_leads_once_kouneli_mode_is_off() {
 }
 
 #[test]
-fn a_change_goes_out_with_the_destinations_next_announce_and_empty_clears() {
+fn later_announces_carry_a_change_and_empty_clears() {
     let (mut a, _) = engine(1);
     let to = a.register(&aspect(), NOW);
-    announces(&mut a, NOW);
-    a.set_announce_data(&aspect(), Bytes::from_static(b"new"))
+    a.set_announce_data(&aspect(), Bytes::from_static(b"new"), NOW)
         .unwrap();
+    announces(&mut a, NOW);
     let later = Millis(NOW.0 + ANNOUNCE_INTERVAL.0);
     a.tick(later);
     assert_eq!(announces(&mut a, later), [(to, b"new".to_vec())]);
-    a.set_announce_data(&aspect(), Bytes::new()).unwrap();
+    a.set_announce_data(&aspect(), Bytes::new(), later).unwrap();
+    announces(&mut a, later);
     let last = Millis(later.0 + ANNOUNCE_INTERVAL.0);
     a.tick(last);
     assert_eq!(announces(&mut a, last), [(to, Vec::new())]);
@@ -106,19 +107,19 @@ fn data_too_large_or_opening_like_the_field_is_refused_not_cut() {
     let over = Bytes::from(vec![1; ANNOUNCE_DATA_MAX + 1]);
     let max = ANNOUNCE_DATA_MAX;
     assert_eq!(
-        a.set_announce_data(&aspect(), over),
+        a.set_announce_data(&aspect(), over, NOW),
         Err(AnnounceDataError::TooLarge { max })
     );
     let magic = Bytes::from_static(&[0x00, b'a', b'm', b'i', 7]);
     assert_eq!(
-        a.set_announce_data(&aspect(), magic),
+        a.set_announce_data(&aspect(), magic, NOW),
         Err(AnnounceDataError::Reserved)
     );
     let partial = Bytes::from_static(&[0x00, b'a', b'm', 7]);
-    assert_eq!(a.set_announce_data(&aspect(), partial), Ok(()));
+    assert_eq!(a.set_announce_data(&aspect(), partial, NOW), Ok(()));
     let node = Aspect::new(kouneli_mode::NODE_ASPECT).unwrap();
     assert_eq!(
-        a.set_announce_data(&node, Bytes::from_static(b"x")),
+        a.set_announce_data(&node, Bytes::from_static(b"x"), NOW),
         Err(AnnounceDataError::ReservedAspect)
     );
 }
@@ -130,18 +131,18 @@ fn refusals_come_in_the_order_d124_gives() {
     let mut magic_over = vec![0x00, b'a', b'm', b'i'];
     magic_over.resize(300, 1);
     let magic_over = Bytes::from(magic_over);
-    let refused = a.set_announce_data(&node, magic_over.clone());
+    let refused = a.set_announce_data(&node, magic_over.clone(), NOW);
     assert_eq!(refused, Err(AnnounceDataError::ReservedAspect));
-    let refused = a.set_announce_data(&aspect(), magic_over);
+    let refused = a.set_announce_data(&aspect(), magic_over, NOW);
     let max = ANNOUNCE_DATA_MAX;
     assert_eq!(refused, Err(AnnounceDataError::TooLarge { max }));
     for n in 0..ANNOUNCE_DATA_ASPECTS_MAX {
-        a.set_announce_data(&named(n), Bytes::from_static(b"x"))
+        a.set_announce_data(&named(n), Bytes::from_static(b"x"), NOW)
             .unwrap();
     }
     let magic = Bytes::from_static(&[0x00, b'a', b'm', b'i']);
     let extra = named(ANNOUNCE_DATA_ASPECTS_MAX);
-    let refused = a.set_announce_data(&extra, magic);
+    let refused = a.set_announce_data(&extra, magic, NOW);
     assert_eq!(refused, Err(AnnounceDataError::Reserved));
 }
 
@@ -150,18 +151,26 @@ fn data_is_held_for_at_most_16_aspects() {
     let (mut a, _) = engine(1);
     let data = || Bytes::from_static(b"x");
     for n in 0..ANNOUNCE_DATA_ASPECTS_MAX {
-        a.set_announce_data(&named(n), data()).unwrap();
+        a.set_announce_data(&named(n), data(), NOW).unwrap();
     }
     let extra = named(ANNOUNCE_DATA_ASPECTS_MAX);
     assert_eq!(
-        a.set_announce_data(&extra, data()),
+        a.set_announce_data(&extra, data(), NOW),
         Err(AnnounceDataError::TooManyAspects)
     );
-    assert_eq!(a.set_announce_data(&named(0), data()), Ok(()), "replaced");
-    a.set_announce_data(&named(0), Bytes::new()).unwrap();
-    assert_eq!(a.set_announce_data(&extra, data()), Ok(()), "room again");
     assert_eq!(
-        a.set_announce_data(&named(0), Bytes::new()),
+        a.set_announce_data(&named(0), data(), NOW),
+        Ok(()),
+        "replaced"
+    );
+    a.set_announce_data(&named(0), Bytes::new(), NOW).unwrap();
+    assert_eq!(
+        a.set_announce_data(&extra, data(), NOW),
+        Ok(()),
+        "room again"
+    );
+    assert_eq!(
+        a.set_announce_data(&named(0), Bytes::new(), NOW),
         Ok(()),
         "clearing needs no room"
     );
@@ -173,7 +182,7 @@ fn a_peer_still_reads_kouneli_modes_field_when_data_follows_it() {
     let (mut b, _) = engine(2);
     b.set_kouneli_mode(Capabilities::GROUPS, NOW);
     a.set_kouneli_mode(Capabilities::GROUPS, NOW);
-    a.set_announce_data(&aspect(), Bytes::from(vec![0xC1; ANNOUNCE_DATA_MAX]))
+    a.set_announce_data(&aspect(), Bytes::from(vec![0xC1; ANNOUNCE_DATA_MAX]), NOW)
         .unwrap();
     a.register(&aspect(), NOW);
     pump(&mut a, &mut b);
@@ -211,7 +220,7 @@ fn a_relay_moving_the_field_into_a_ratchet_doesnt_hide_it() {
     b.set_kouneli_mode(Capabilities::GROUPS, NOW);
     a.set_kouneli_mode(Capabilities::GROUPS, NOW);
     while a.next_frame(NOW).is_some() {}
-    a.set_announce_data(&aspect(), Bytes::from(vec![9; 64]))
+    a.set_announce_data(&aspect(), Bytes::from(vec![9; 64]), NOW)
         .unwrap();
     a.register(&aspect(), NOW);
     let (_, frame) = a.next_frame(NOW).unwrap();
@@ -258,7 +267,7 @@ fn a_peers_announce_reaches_the_stream_without_kouneli_modes_field() {
     let (mut b, inboxes) = engine(2);
     let stream = inboxes.announces(&aspect()).unwrap();
     a.set_kouneli_mode(Capabilities::GROUPS, NOW);
-    a.set_announce_data(&aspect(), Bytes::from_static(b"binding"))
+    a.set_announce_data(&aspect(), Bytes::from_static(b"binding"), NOW)
         .unwrap();
     let to = a.register(&aspect(), NOW);
     b.register(&aspect(), NOW);
@@ -332,7 +341,7 @@ fn a_relay_moving_data_into_a_ratchet_doesnt_change_what_is_heard() {
     let stream = inboxes.announces(&aspect()).unwrap();
     a.set_kouneli_mode(Capabilities::GROUPS, NOW);
     while a.next_frame(NOW).is_some() {}
-    a.set_announce_data(&aspect(), Bytes::from(vec![9; 64]))
+    a.set_announce_data(&aspect(), Bytes::from(vec![9; 64]), NOW)
         .unwrap();
     a.register(&aspect(), NOW);
     let (_, frame) = a.next_frame(NOW).unwrap();

@@ -51,6 +51,9 @@ A payload is a table:
 | `define_group` | `node`, `group`, `aspect`, `members`, `expect` | Calls `define_group` on `node` with each member node's destination for `aspect`. `group` names the group for later steps. `expect` is `"ok"` or `{ error = "<group kind>" }`. |
 | `forget_group` | `node`, `group` | Calls `forget_group` on `node`. |
 | `send_group` | `from`, `group`, `class`, `payload`, `tried`, `expect` | Calls `send_group`. `tried` lists the member nodes the receipt names (see Groups); empty when the send fails as a whole. `expect` is `"ok"` or `{ error = "<kind>" }`. |
+| `set_announce_data` | `node`, `aspect`, `data`, `expect` | Calls `set_announce_data`. `expect` is `"ok"` or `{ error = "<announce kind>" }`. |
+| `announces` | `node`, `aspect`, `expect` | Calls `announces` and keeps the stream for later steps. `expect` as for `set_announce_data`. |
+| `expect_announces` | `node`, `aspect`, `heard`, `dropped` | Names each `from` node's destination for `aspect` (registering and announcing it, as for `to`), in order, then reads the node's announce stream without blocking until it is empty: the announces must be exactly `heard`, in that order, each from that node's destination and identity with that `data`, and the stream's drop count must equal `dropped`. |
 
 Priority classes are written as in spec §11: `control`, `consensus`,
 `payment`, `sync`, `bulk`, from highest to lowest.
@@ -58,7 +61,9 @@ Priority classes are written as in spec §11: `control`, `consensus`,
 Error kinds are the `SendError` variants in spec §12, in snake case:
 `payload_too_large`, `no_path`, `queue_full`, `rate_limited`, `not_permitted`,
 `closed`, `unknown_group` and `hold_full`. Group kinds are `GroupError`'s: `empty`,
-`too_many_members`, `too_many_groups` and `closed`. They name the reason, so
+`too_many_members`, `too_many_groups` and `closed`. Announce kinds are
+`AnnounceDataError`'s: `too_large`, `reserved`, `reserved_aspect`,
+`too_many_aspects`, `too_many_streams`, `closed` and `unsupported`. They name the reason, so
 other languages can use the same files.
 
 ## Groups
@@ -77,6 +82,15 @@ other languages can use the same files.
 - `tried` must be exactly the members the receipt lists, compared without
   regard to order, and every one of their results must be a receipt, not an
   error. It says nothing about delivery.
+
+## Announce data
+
+- `data` is a table: `len` and `byte` as for a payload, with `len` an
+  integer, or `hex`, the bytes as an even number of hex digits.
+- Every node runs with Kouneli mode off, so the data set is the data heard.
+- A change to a destination already announced goes out at once, within the
+  node's pace (spec §12); a `settle` after it lets it arrive. No case changes
+  data more than 4 times after a destination is first announced.
 
 Steps that send several messages put a `settle` between sends wherever the
 case depends on arrival order.

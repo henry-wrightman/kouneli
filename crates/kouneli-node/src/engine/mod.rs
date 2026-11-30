@@ -5,6 +5,7 @@
 
 mod announce;
 mod announce_data;
+mod announce_pace;
 mod driver;
 mod error;
 mod forward;
@@ -59,8 +60,9 @@ pub struct Engine {
     router: Router,
     inboxes: Inboxes,
     destinations: BTreeMap<Destination, NameHash>,
-    /// Applications' announce data by name, registered or not (ADR 0018).
-    announce_data: BTreeMap<[u8; kouneli_wire::NAME_HASH_LEN], bytes::Bytes>,
+    /// Applications' announce data by name, registered or not, its changes
+    /// waiting to go out, and the pace of fresh announces (ADR 0018).
+    announce_data: announce_data::AnnounceData,
     /// The announce last sent for each destination on each interface (D44).
     announced: BTreeMap<(Destination, InterfaceId), SignedAnnounce>,
     interfaces: BTreeSet<InterfaceId>,
@@ -105,7 +107,7 @@ impl Engine {
             router: Router::new(router).map_err(|_| NodeError::Config)?,
             inboxes,
             destinations: BTreeMap::new(),
-            announce_data: BTreeMap::new(),
+            announce_data: announce_data::AnnounceData::default(),
             announced: BTreeMap::new(),
             interfaces: BTreeSet::new(),
             next_announce: Millis(0),
@@ -256,15 +258,7 @@ impl Engine {
         self.apply(produced);
         self.tick_holds(now);
         self.tick_kouneli_mode(now);
-        if now < self.next_announce {
-            return;
-        }
-        self.next_announce = now.saturating_add(ANNOUNCE_INTERVAL);
-        let names = self.timed_names();
-        let interfaces: Vec<InterfaceId> = self.interfaces.iter().copied().collect();
-        for name in names {
-            self.announce_fresh(name, &interfaces, now);
-        }
+        self.tick_announces(now);
     }
 
     /// When the engine next has something to do: the next periodic announce,
@@ -294,14 +288,15 @@ impl Engine {
         let receipts = self.receipts.next_expiry().map_or(u64::MAX, |at| at.0);
         // So is a hold that ends, and a held destination's path to ask for.
         let held = self.holds.next_wake().map_or(u64::MAX, |at| at.0);
-        let ami = self.kouneli_mode_wake();
+        // `ami.node`'s announce, and a change waiting for the pace.
+        let own = self.kouneli_mode_wake().min(self.announce_changes_wake());
         Millis(
             announce
                 .min(links)
                 .min(relays)
                 .min(receipts)
                 .min(held)
-                .min(ami),
+                .min(own),
         )
     }
 
