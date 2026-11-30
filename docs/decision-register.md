@@ -2236,6 +2236,20 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   4. a change announced at once within the identity's pace, a burst of 5 then one a minute.
 - **Revisit when:** Kouneli stamps or uses ratchets, another application needs more than 256 bytes, or radio measurements (item 16) show the larger announces cost too much.
 
+### D124. Setting announce data, and where it goes (ADR 0018 decisions 1 and 2)
+
+- **Why:** D123; Ithrane's 121-byte binding rides its destination's announce.
+- **Choice:**
+  - **`Network::set_announce_data(aspect, data)`**, passed by `kouneli-core` to the backend unless the node has closed. The engine holds the data by the aspect's name hash, so it may be set before `subscribe` registers the destination and goes in its first announce.
+  - **The engine refuses,** in this order: `ami.node` (`ReservedAspect`), more than 256 bytes (`TooLarge`), data whose first 4 bytes are `0x00 a m i` (`Reserved`), and a new aspect when data is held for 16 (`TooManyAspects`). Replacing or clearing one held needs no room. A backend without it says `Unsupported`.
+  - **Every announce the node signs for the name** carries Kouneli mode's field while the node offers it, then the data, a copy the engine keeps. `ami.node`'s carries the field alone. A build-time check keeps the fixed part, the field, 256 bytes, an 18-byte stamp and a 32-byte ratchet within an announce's payload.
+  - **Peers read the field from the ratchet and app data together.** With 32 bytes or more of app data, a relay could move the field into a ratchet (D19) and peers would read no capabilities. The signed bytes after the random hash are the same under both readings, so the field is read from them.
+  - **The field stays 7 bytes in every version** (`FIELD_LEN`). `kouneli_mode::after_field` strips a field of any version for readers, and an app data opening with only part of the magic is all the application's. Data cut short after the magic leaves nothing.
+- **What it doesn't do yet:**
+  - **announce a change at once:** a change goes out with the destination's next announce (the 10-minute timer, an interface opening, or a fresh answer), until decision 4 adds the per-identity pace;
+  - **deliver others' data:** `announces` and the shared vectors for the layout and the stripping come with decision 3, the first point where the layout can be observed through the API, where ADR 0018's order put them with this change.
+- **Revisit when:** decision 3 or 4 lands.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

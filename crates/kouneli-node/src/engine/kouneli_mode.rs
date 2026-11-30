@@ -88,7 +88,7 @@ impl KouneliMode {
 }
 
 /// `ami.node`'s name hash.
-fn node_name() -> Option<NameHash> {
+pub(super) fn node_name() -> Option<NameHash> {
     Aspect::new(kouneli_mode::NODE_ASPECT)
         .ok()
         .map(|aspect| NameHash::of(&aspect))
@@ -316,7 +316,7 @@ impl Engine {
         if !self.kouneli_mode.on {
             return;
         }
-        let offered = read_field(announce.app_data());
+        let offered = read_field(&super::announce_data::signed_app_data(announce));
         let peer = announce.identity_hash();
         self.kouneli_mode
             .peers

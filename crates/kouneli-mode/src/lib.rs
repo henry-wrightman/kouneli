@@ -18,7 +18,9 @@ use core::time::Duration;
 pub use air::{
     AirTiming, AirTimingError, BACKOFF_MAX, GROUP_PROOF_LEN, NO_LIMIT_PROOF_BUDGET, SLOT_GUARD,
 };
-pub use capabilities::{Capabilities, FIELD_LEN, VERSION, field, read_field};
+pub use capabilities::{
+    Capabilities, FIELD_LEN, VERSION, after_field, field, opens_with_field, read_field,
+};
 pub use group::{
     CONTENTS_HEADER_LEN, ContentsError, GROUP_MESSAGE_MAX, GROUP_PROOF_PAYLOAD_LEN, GroupContents,
     PROOFS_MAX, ProofBudget, ProofWait, ReplayWindow, WINDOW, deadline, expected_map, member_index,

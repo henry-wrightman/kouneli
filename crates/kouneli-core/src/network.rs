@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use bytes::Bytes;
 use kouneli_types::{
-    Aspect, Destination, GroupError, GroupId, GroupReceipt, IdentityHash, LinkQuality, Priority,
-    SendError, SendOptions, SendReceipt,
+    AnnounceDataError, Aspect, Destination, GroupError, GroupId, GroupReceipt, IdentityHash,
+    LinkQuality, Priority, SendError, SendOptions, SendReceipt,
 };
 
 use crate::groups::{Groups, rotated};
@@ -69,6 +69,16 @@ pub trait Network: Send + Sync {
 
     /// Recent round-trip time and loss to `peer`, if a link is open.
     fn link_quality(&self, peer: &IdentityHash) -> Option<LinkQuality>;
+
+    /// Sets the data the node's destination for `aspect` announces, at most
+    /// 256 bytes, before or after subscribing; empty clears it (spec §12,
+    /// ADR 0018). It goes out with the destination's next announce.
+    ///
+    /// # Errors
+    ///
+    /// An [`AnnounceDataError`] for data too large or opening like Kouneli
+    /// mode's field, `ami.node`, too many aspects, or a closed node.
+    fn set_announce_data(&self, aspect: &Aspect, data: Bytes) -> Result<(), AnnounceDataError>;
 }
 
 /// A node: the section 12 API over a backend.
@@ -240,6 +250,13 @@ impl<B: Backend> Network for Kouneli<B> {
 
     fn link_quality(&self, peer: &IdentityHash) -> Option<LinkQuality> {
         self.backend.link_quality(peer)
+    }
+
+    fn set_announce_data(&self, aspect: &Aspect, data: Bytes) -> Result<(), AnnounceDataError> {
+        if self.closed.load(Ordering::Acquire) {
+            return Err(AnnounceDataError::Closed);
+        }
+        self.backend.set_announce_data(aspect, data)
     }
 }
 

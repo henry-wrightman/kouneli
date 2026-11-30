@@ -53,8 +53,10 @@ const MAGIC: [u8; 4] = [0x00, b'a', b'm', b'i'];
 /// encoding does.
 pub const VERSION: u8 = 1;
 
-/// The field's length: far under the 18 bytes the reference reads for a
-/// stamp, which goes after it, last, if Kouneli ever stamps (ADR 0013).
+/// The field's length, the same in every version so readers can find what
+/// follows it; a field of another length would take other magic bytes (ADR
+/// 0018). Far under the 18 bytes the reference reads for a stamp, which goes
+/// after it, last, if Kouneli ever stamps (ADR 0013).
 pub const FIELD_LEN: usize = 7;
 
 /// The field a node offering `offered` opens each announce's app data with.
@@ -62,6 +64,25 @@ pub const FIELD_LEN: usize = 7;
 pub const fn field(offered: Capabilities) -> [u8; FIELD_LEN] {
     let [high, low] = offered.0.to_be_bytes();
     [MAGIC[0], MAGIC[1], MAGIC[2], MAGIC[3], VERSION, high, low]
+}
+
+/// Whether `data` opens with the field's magic bytes, whatever follows:
+/// readers would take it for the field (ADR 0018).
+#[must_use]
+pub fn opens_with_field(data: &[u8]) -> bool {
+    data.first_chunk::<4>() == Some(&MAGIC)
+}
+
+/// What follows the field in `app_data`: an application's data (ADR 0018).
+/// The field is 7 bytes in every version, so it is stripped whatever its
+/// version; app data that doesn't open with it is all the application's.
+#[must_use]
+pub fn after_field(app_data: &[u8]) -> &[u8] {
+    if opens_with_field(app_data) {
+        app_data.get(FIELD_LEN..).unwrap_or_default()
+    } else {
+        app_data
+    }
 }
 
 /// What a peer offers, from its announce's app data: none unless the app

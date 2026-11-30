@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use kouneli_core::{
-    Aspect, Destination, GroupError, GroupId, GroupReceipt, IdentityHash, Inbound, Kouneli,
-    LinkQuality, Network, Priority, SendError, SendOptions, SendReceipt,
+    AnnounceDataError, Aspect, Destination, GroupError, GroupId, GroupReceipt, IdentityHash,
+    Inbound, Kouneli, LinkQuality, Network, Priority, SendError, SendOptions, SendReceipt,
 };
 
 use crate::Backend;
@@ -68,5 +68,9 @@ impl Network for NetworkHandle {
 
     fn link_quality(&self, peer: &IdentityHash) -> Option<LinkQuality> {
         self.0.link_quality(peer)
+    }
+
+    fn set_announce_data(&self, aspect: &Aspect, data: Bytes) -> Result<(), AnnounceDataError> {
+        self.0.set_announce_data(aspect, data)
     }
 }

@@ -68,8 +68,10 @@ impl Engine {
         fill_random(&mut random).ok()?;
         let time = self.emission.next(now)?;
         let random = random_hash_at(random, time)?;
-        // Opens with Kouneli mode's field while the node offers it (ADR 0013).
-        sign_announce(&self.keys, &name, &random, None, self.announce_app_data()).ok()
+        // Kouneli mode's field while the node offers it (ADR 0013), then the
+        // application's data (ADR 0018).
+        let app_data = self.app_data_for(&name);
+        sign_announce(&self.keys, &name, &random, None, &app_data).ok()
     }
 
     /// Unix time is `unix_secs` at `now`, for announces' emission times
