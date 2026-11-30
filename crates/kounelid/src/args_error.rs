@@ -3,6 +3,7 @@
 
 use std::fmt;
 
+use kouneli_iface::PeerListError;
 use kouneli_iface::kiss::KissConfigError;
 use kouneli_iface::rnode::ConfigError;
 use kouneli_ws::OriginsError;
@@ -50,6 +51,9 @@ pub enum ArgsError {
     Conflict(&'static str, &'static str),
     /// A gateway origin that isn't one, or too many (ADR 0014, D116).
     Origins(OriginsError),
+    /// A `--listen-peers` file with a line that isn't a block, or too many
+    /// (ADR 0017, D129).
+    PeerList(PeerListError),
     /// Listeners, the gateway and the daemon's own interfaces could need
     /// more interfaces than the node tracks (ADR 0017, D120).
     Interfaces {
@@ -80,6 +84,7 @@ impl fmt::Display for ArgsError {
             Self::Conflict(a, b) => write!(f, "{a} and {b} can't both be given"),
             Self::Needs(flag, needed) => write!(f, "{flag} needs {needed}"),
             Self::Origins(error) => write!(f, "--gateway-origin: {error}"),
+            Self::PeerList(error) => write!(f, "--listen-peers: {error}"),
             Self::Interfaces { needed, room } => write!(
                 f,
                 "listeners and interfaces could need {needed} interfaces, and the node tracks \
