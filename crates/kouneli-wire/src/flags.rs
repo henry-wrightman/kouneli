@@ -72,8 +72,9 @@ impl Flags {
     ///
     /// # Errors
     ///
-    /// [`ParseError::UnsupportedFlags`] if the interface access code bit is set,
-    /// which Kouneli doesn't support yet (decision register D12).
+    /// [`ParseError::UnsupportedFlags`] if the interface access code bit is
+    /// set: on an interface with a code, [`crate::AccessCode::open`] clears it
+    /// first, and on one without, the packet is dropped (spec §6, §13).
     pub const fn from_byte(byte: u8) -> Result<Self, ParseError> {
         if byte & ACCESS_CODE != 0 {
             return Err(ParseError::UnsupportedFlags);

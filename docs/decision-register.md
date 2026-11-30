@@ -2336,6 +2336,33 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 - **What it couldn't show:** how the name and passphrase become the signing key, which bytes are signed, which part of the signature a short code keeps, and how the mask is derived. The manual doesn't say either, and Kouneli can't make or check a code the reference accepts without them. How to fill that gap is the human's decision.
 - **Revisit when:** the human chooses how decision 5 proceeds, or the pin moves.
 
+### D131. Interface access codes in kouneli-wire (ADR 0017 decision 5)
+
+- **Why:** decision 5's first part. Interfaces need a codec to seal and open packets with a code before any of them can take one, and `kouneli-iface` may not depend on `kouneli-crypto`, so it goes in `kouneli-wire`, as ADR 0017 says.
+- **Choice:**
+  - **`AccessCode::new(network_name, passphrase, len)`** derives the keys as ADR 0004's description gives them. It refuses rather than guessing:
+    - neither value given: `AccessCodeError::NoSetting`;
+    - an empty value, or the text `None`: `Empty`. The reference reads either as not given, so taking it would derive different keys; Kouneli's callers say what they mean instead;
+    - a length outside 1 to 64 bytes: `Size`. Defaults per interface type belong to the interfaces.
+  - **`seal(packet)`** gives the frame a code interface sends. It refuses packets of two bytes or fewer, over the MTU, or already flagged.
+  - **`open(frame)`** gives the packet back once its code checks. It refuses, as the reference drops:
+    - a frame of two bytes or fewer, or with nothing after its code: `Short`;
+    - no flag: `MissingFlag`;
+    - over the MTU plus the code: `TooLong`. The reference allows a packet up to the MTU and the code's length once the code is removed. Kouneli is stricter, as its parser refuses a packet over the MTU anyway;
+    - a code that doesn't check: `Invalid`.
+
+    The code is checked by signing again, as the reference does, but compared in constant time.
+  - **The keys stay zeroized** behind `Zeroizing`, with the hashes of the name and passphrase too, and `Debug` shows only the length. The hashers' own state and a stack copy of the key as it moves aren't wiped; Rust and the hash library give no way to.
+  - **The parser is unchanged:** a packet with the flag is still `UnsupportedFlags`. On an interface with a code, `open` clears the flag first.
+  - **Tested against the reference's frames.** `interop/ifac_fixture.py` turns the captures into `tests/fixtures/access-codes.txt`, each frame with what the receiving reference was seen to do:
+    - the 45 coded frames it took open and seal back byte for byte, and the 18 announces among them parse;
+    - the 15 it dropped are refused for the same reasons.
+
+    A fuzz target, `access`, covers opening and the round trip.
+  - **The budget and the spec:** the human's patch adds §6's code format, §7's interfaces and §13's drops, and raises `kouneli-wire`'s §3 budget to 3,000.
+- **What it doesn't do yet:** any interface. `kouneli-iface`'s settings and drivers come next, with the reference's default lengths (16 bytes on TCP and UDP, 8 on RNode and KISS), relaying, the MTU allowance and refusal on amateur interfaces, then `kounelid`'s flags.
+- **Revisit when:** the pin moves, since the captures and description are 1.6.0's.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
