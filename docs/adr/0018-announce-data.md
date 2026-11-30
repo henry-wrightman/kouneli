@@ -4,12 +4,12 @@ Status: proposed (2026-11-29), Phase 3 item 22. It adds to the §12 API shared w
 
 ## Context
 
-**What Ithrane asked for.** Ithrane nodes find validators through a static peers file. Its peer-discovery proposal (Ithrane's `docs/proposals/peer-discovery.md` §3.3, not yet approved there) replaces the file with a signed binding per validator: its request key, Kouneli identity and destination, era and expiry, signed by the request key, about 150 to 250 bytes. Ithrane can exchange bindings in its own messages over links it already has. Carried in the destination's own announce, a binding would replace most of that traffic and reach nodes that have never linked to the validator. Ithrane checks the binding itself; Kouneli would only carry the bytes. It isn't urgent: Ithrane's own exchange works without it.
+**What Ithrane asked for.** Ithrane nodes find validators through a static peers file. Its peer-discovery proposal (Ithrane's `docs/proposals/peer-discovery.md` §3.3, not yet approved there) replaces the file with a signed binding per validator, 121 bytes in a fixed layout: a version byte (never `0x00`), the validator's request key (32), its Kouneli identity (16), when the binding was made (`made_ms`, 8) and an Ed25519 signature by the request key (64). The network ID is signed but not sent, and the destination follows from the identity and Ithrane's aspect. Bindings are ordered by `made_ms` and go stale after 7 days. Ithrane can exchange bindings in its own messages over links it already has. Carried in the destination's own announce, a binding would replace most of that traffic and reach nodes that have never linked to the validator. Ithrane checks the binding itself; Kouneli would only carry the bytes. It isn't urgent: Ithrane's own exchange works without it.
 
 **What Kouneli has now.**
 - **Announces carry app data,** signed with the rest (spec §8, `kouneli-wire` `sign_announce`). The reference hands it to applications. It parses nothing else in it but a stamp in its last 18 bytes, which it makes by default and strips only when valid (ADR 0004, ADR 0013).
 - **Only Kouneli mode uses it.** A node that offers Kouneli mode opens the app data of every announce it makes with a 7-byte field (§11, ADR 0013): `0x00`, `ami`, a version and 16 capability bits. Readers take the first 7 bytes and leave the rest alone.
-- **The §12 API exposes neither side.** An application can't set its destination's app data, and can't learn which destinations have announced. `InboundMessage.from` gives a proven sender's identity, which Ithrane uses meanwhile.
+- **The §12 API exposes neither side.** An application can't set its destination's app data, and can't learn which destinations have announced. `InboundMessage.from` stays `None` for single packets (D22) until links identify their initiator, so Ithrane treats packets as anonymous and checks the signatures on its requests (its D-30).
 - **Room in an announce.** A payload may be 465 bytes (MTU 500 less a 35-byte header with a transport ID). The fixed part is 148: keys 64, name hash 10, random hash 10, signature 64.
 - **The context flag isn't signed (D19).** The signed bytes are the same whether the 32 bytes after the random hash count as a ratchet or as the start of the app data, so an on-path attacker can move them between the two. Kouneli sends no ratchets.
 - **Limits on hearing announces:** per-interface and node-wide signature checks before verification. After it, routing charges a new or replacing announce to one routing change a minute per identity, with a burst of 5, across all its destinations, and to 30 new destinations a minute per interface (§8, §13, D20). A `Kept` announce (later, but on a lower-ranked interface, D83) isn't charged or recorded as seen.
@@ -26,8 +26,8 @@ Status: proposed (2026-11-29), Phase 3 item 22. It adds to the §12 API shared w
   - **`ami.node`,** Kouneli mode's, as `ReservedAspect`;
   - **data for more than 16 aspects** at once (`ANNOUNCE_DATA_ASPECTS_MAX`), as `TooManyAspects`;
   - **a closed node,** as `Closed`; a backend without it, as `Unsupported`.
-- **Why 256:** a binding is at most about 250. Every announce must still fit the fixed 148, the field's 7, an 18-byte stamp if Kouneli ever stamps (ADR 0013), and a 32-byte ratchet if Kouneli ever sends one: 461 of 465.
-- **Clearing isn't revoking.** An announce without data says nothing about the old data, and a node that missed it keeps what it had. Ithrane's bindings carry their own expiry for that.
+- **Why 256:** Ithrane's binding is 121 bytes, and 256 leaves room for other applications' data. Every announce must still fit the fixed 148, the field's 7, an 18-byte stamp if Kouneli ever stamps (ADR 0013), and a 32-byte ratchet if Kouneli ever sends one: 461 of 465.
+- **Clearing isn't revoking.** An announce without data says nothing about the old data, and a node that missed it keeps what it had. Ithrane's bindings go stale after 7 days for that.
 
 ### 2. The layout: the field, then the application's bytes
 
@@ -65,7 +65,7 @@ Status: proposed (2026-11-29), Phase 3 item 22. It adds to the §12 API shared w
 
 ## Costs
 
-- **Airtime.** Relays forward the one signed announce everywhere, so the data can't be left off radios. With 256 bytes of data the packet is about 430 bytes instead of 174. On LoRa, whose frames carry 255 bytes, that is two frames instead of one, so it takes more airtime and is lost more often. The node's own announces don't wait for the announce budget (D30), but relays' copies do. Ithrane keeps the binding small, and may announce it from a destination that only its IP-connected validators use. Revisit with item 16's radio measurements.
+- **Airtime.** Relays forward the one signed announce everywhere, so the data can't be left off radios. With 256 bytes of data the packet is about 430 bytes instead of 174. On LoRa, whose frames carry 255 bytes, that is two frames instead of one, so it takes more airtime and is lost more often. Ithrane's 121-byte binding makes it about 300 bytes, still two frames. The node's own announces don't wait for the announce budget (D30), but relays' copies do. Ithrane proposes that by default only nodes with no radio interface set announce data, leaving radio-only zones to its own exchange (an open question for its human). It could also announce from a destination that only its IP-connected validators use: Ithrane derives the destination it checks from the binding's identity and its aspect. Revisit with item 16's radio measurements.
 - **Privacy.** Data in an announce is public to every node it reaches, as the destination already is.
 - **Kouneli's code:**
   - `kouneli-types`: `HeardAnnounce`, `AnnounceDataError` and the limits;
