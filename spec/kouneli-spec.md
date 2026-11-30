@@ -56,7 +56,7 @@ Status: draft for Phase 0. Values marked *provisional* must be confirmed by meas
 | --- | --- | --- | --- |
 | `kouneli-types` | Identity hashes, destinations, priority classes, limits, errors | none | 1,500 |
 | `kouneli-crypto` | Wrappers over reviewed crypto libraries | types | 1,400 |
-| `kouneli-wire` | Packet encoding, strict parsing, packet hashes, and announce signing and verification for each mode | types, crypto | 2,500 |
+| `kouneli-wire` | Packet encoding, strict parsing, packet hashes, announce signing and verification for each mode, and interface access codes | types, crypto | 3,000 |
 | `kouneli-route` | Announces, path tables, bandwidth budgets | types, wire | 5,500 |
 | `kouneli-link` | Encrypted sessions, delivery | types, crypto, wire | 6,500 |
 | `kouneli-radio` | Radio rules with no I/O: each region's limits, airtime, the transmit gate and station identification (§7) | types, wire | 2,500 |
@@ -101,6 +101,8 @@ The key types and hash sizes below match the pinned reference's public descripti
 
 In compatibility mode, packets follow Reticulum's format: a flags byte (interface access code flag, header type, context flag, propagation type, destination type, packet type), a hop count, an optional interface access code, an optional 16-byte transport ID, the 16-byte destination, a context byte and the payload. Maximum packet size is 500 bytes. The largest payload is 464 bytes in a plain packet and 383 bytes in an encrypted single packet (ADR 0004). The payload of a link packet is about 415 bytes (*verify*).
 
+An interface may have an access code, compatible with the reference's (ADR 0017, ADR 0004). Its keys come from the interface's network name, passphrase or both. On such an interface every packet goes out with the access code flag set, a code of 1 to 64 bytes after the hop count, and every other byte masked. The code is the end of an Ed25519 signature over the packet as it would be sent without one, and its length is the interface's setting. The code isn't counted in the 500 bytes, so a frame may be longer by the code's length. The receiver removes the code and unmasks the packet before parsing it, and a relay adds the outgoing interface's own code, or none.
+
 Parsing rules:
 
 - Reject packets above the interface's maximum before allocating.
@@ -120,6 +122,8 @@ Parsing rules:
 | Serial and packet radio (KISS) | 3 | Existing radio gear, over serial or a software TNC's TCP port; licence-free bands first, amateur with identification (ADR 0015) |
 | Browser gateway (WebSocket) | 3 | Browsers can't open raw sockets; a browser runs an Kouneli node and connects to a gateway node (ADR 0014) |
 | Satellite | Later | Only through a gateway node |
+
+TCP listeners and dialled connections, UDP, RNode and KISS interfaces may each have an access code (§6). Its length defaults to the reference's: 16 bytes on TCP and UDP, 8 on RNode and KISS. The browser gateway can't have one, since a code in a public page is public (D12), and Bluetooth LE links don't take one. On an interface configured for amateur use codes are refused, until the regulations review decides whether a masked packet obscures its meaning.
 
 ### The browser gateway
 
@@ -425,6 +429,7 @@ Rules:
 - Proof-of-work or membership tokens for announcements may be added if spam appears in testing; not in v0.
 - Store-and-forward caps what is held per destination and in total, and drops messages whose hold has ended: on the sending node, and per sender too on store nodes if they are added (ADR 0012).
 - Large transfers are refused on interfaces flagged as low bandwidth unless the application marks them as necessary.
+- On an interface with an access code, a packet is dropped before it is parsed if it lacks the flag, is no longer than its two header bytes and code, is longer than the maximum and its code, or carries a code that doesn't check. On an interface without one, a packet with the flag is dropped. Drops are counted, and the sender isn't told.
 
 ## 14. Platforms
 
