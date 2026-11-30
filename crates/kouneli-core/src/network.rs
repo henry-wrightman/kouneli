@@ -10,7 +10,7 @@ use kouneli_types::{
 };
 
 use crate::groups::{Groups, rotated};
-use crate::{Backend, Inbound, Inboxes};
+use crate::{Announces, Backend, Inbound, Inboxes};
 
 /// The contract applications such as Kizuna depend on (spec §12). The
 /// futures `send` and `send_group` return are `Send` and need no particular
@@ -79,6 +79,16 @@ pub trait Network: Send + Sync {
     /// An [`AnnounceDataError`] for data too large or opening like Kouneli
     /// mode's field, `ami.node`, too many aspects, or a closed node.
     fn set_announce_data(&self, aspect: &Aspect, data: Bytes) -> Result<(), AnnounceDataError>;
+
+    /// The bounded stream of announces for `aspect` from other nodes, each
+    /// later than the last delivered for its destination, whatever routing
+    /// did with it (spec §12, ADR 0018). It registers no destination.
+    ///
+    /// # Errors
+    ///
+    /// An [`AnnounceDataError`] for `ami.node`, too many streams, or a
+    /// closed node.
+    fn announces(&self, aspect: &Aspect) -> Result<Announces, AnnounceDataError>;
 }
 
 /// A node: the section 12 API over a backend.
@@ -257,6 +267,14 @@ impl<B: Backend> Network for Kouneli<B> {
             return Err(AnnounceDataError::Closed);
         }
         self.backend.set_announce_data(aspect, data)
+    }
+
+    fn announces(&self, aspect: &Aspect) -> Result<Announces, AnnounceDataError> {
+        if self.closed.load(Ordering::Acquire) {
+            return Err(AnnounceDataError::Closed);
+        }
+        self.backend.hears_announces(aspect)?;
+        self.inboxes.announces(aspect)
     }
 }
 

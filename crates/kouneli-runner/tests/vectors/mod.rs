@@ -1,6 +1,7 @@
 //! The section 12 conformance vectors in `spec/vectors/api` (invariant
 //! API-2): read from TOML, then run step by step against a [`Harness`].
 
+pub mod announces;
 pub mod groups;
 pub mod nodes;
 mod parse;
@@ -9,7 +10,10 @@ pub mod sim;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use kouneli_core::{Aspect, Destination, GroupError, GroupId, Priority, SendError};
+use kouneli_core::{
+    AnnounceDataError, Aspect, Destination, GroupError, GroupId, HeardAnnounce, IdentityHash,
+    Priority, SendError,
+};
 
 pub use parse::cases;
 use parse::{class, only, payload, string};
@@ -103,6 +107,23 @@ pub enum Step {
         tried: Vec<String>,
         expect: Result<(), String>,
     },
+    SetAnnounceData {
+        node: String,
+        aspect: Aspect,
+        data: Vec<u8>,
+        expect: Result<(), String>,
+    },
+    Announces {
+        node: String,
+        aspect: Aspect,
+        expect: Result<(), String>,
+    },
+    ExpectAnnounces {
+        node: String,
+        aspect: Aspect,
+        heard: Vec<(String, Vec<u8>)>,
+        dropped: u64,
+    },
 }
 
 /// One case: its nodes, their stream capacity, and its steps.
@@ -151,6 +172,20 @@ pub trait Harness {
         class: Priority,
         payload: Vec<u8>,
     ) -> Result<Vec<(Destination, bool)>, SendError>;
+    /// Sets `node`'s announce data for `aspect`.
+    fn set_announce_data(
+        &mut self,
+        node: &str,
+        aspect: &Aspect,
+        data: Vec<u8>,
+    ) -> Result<(), AnnounceDataError>;
+    /// Opens `node`'s announce stream for `aspect`, kept for later steps.
+    fn announces(&mut self, node: &str, aspect: &Aspect) -> Result<(), AnnounceDataError>;
+    /// Takes what `node`'s announce stream for `aspect` holds, and its drop
+    /// count.
+    fn drain_announces(&mut self, node: &str, aspect: &Aspect) -> (Vec<HeardAnnounce>, u64);
+    /// `node`'s identity.
+    fn identity(&self, node: &str) -> IdentityHash;
 }
 
 /// Lengths each send used, by destination node, aspect and byte, so an
@@ -190,6 +225,9 @@ pub fn run(case: &Case, harness: &mut impl Harness) {
             Step::DefineGroup { .. } | Step::ForgetGroup { .. } | Step::SendGroup { .. } => {
                 groups::run(step, harness, &mut groups, &mut sent, &at);
             }
+            Step::SetAnnounceData { .. }
+            | Step::Announces { .. }
+            | Step::ExpectAnnounces { .. } => announces::run(step, harness, &at),
         }
     }
 }

@@ -2250,6 +2250,22 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **deliver others' data:** `announces` and the shared vectors for the layout and the stripping come with decision 3, the first point where the layout can be observed through the API, where ADR 0018's order put them with this change.
 - **Revisit when:** decision 3 or 4 lands.
 
+### D125. Hearing announces for an aspect (ADR 0018 decision 3)
+
+- **Why:** D123; an application learns which destinations announce its aspect, and what data they carry, past routing's per-identity rate limit, so replays of older announces can't hide a newer one.
+- **Choice:**
+  - **The streams live in `kouneli-core`,** beside the message streams, behind `Inboxes` but under a lock and bounds of their own: `Inboxes::announces(aspect)` opens or shares one, and a backend hands verified announces to `Inboxes::hear_announce`. The simulator, which runs the same engine, gets them unchanged. `HeardAnnounce` is in `kouneli-core` too, as `InboundMessage` is, where ADR 0018 placed it in `kouneli-types`; it has no public constructor, since §12 gives none.
+  - **The last delivered per destination is kept with the streams,** in `kouneli-core`, where ADR 0018 placed it in `kouneli-node`, so every backend keeps it the same way. **Delivered means taken by the application** (`try_recv` or `recv`), not queued. An announce dropped from a full stream, or left when the last handle goes, was never delivered, so a copy of it heard again may come: a flood that pushes a genuine announce out doesn't also bar its next copy. While one waits, a copy or an older announce for its destination is refused, and only a newer one replaces it. Marks outlive the stream that set them: a stream reopened for the aspect gets only announces later than those already delivered.
+  - **`Network::announces`** refuses a closed node (`Closed`), then asks the backend (`Backend::hears_announces`, `Unsupported` by default; the engine refuses `ami.node` as `ReservedAspect`), then opens the stream (`TooManyStreams` past 16). Refusing `ami.node` is the backend's, since `kouneli-core` doesn't depend on `kouneli-mode`; `Inboxes::announces` itself opens any aspect.
+  - **The engine hands over every verified announce from another identity,** before routing decides what to do with it. The data is the signed bytes after the random hash, a ratchet included, with a leading field of any version stripped (`kouneli_mode::after_field`), and is copied only when a stream queues it.
+  - **Limits** in `kouneli_types::limits`: `ANNOUNCE_STREAM_CAPACITY` (256), `ANNOUNCE_STREAMS_MAX` (16) and `ANNOUNCE_DESTINATIONS_REMEMBERED` (4,096).
+  - **The shared vectors** (`spec/vectors/api/announce-data.toml`, with D124's) add three steps: `set_announce_data`, `announces` and `expect_announces`, whose `data` is a length and byte or hex. They run with Kouneli mode off on every node, as the other vectors do, so they show the data coming back as set; the node's tests cover stripping the field. They set data before a destination is first announced, since a later change waits for decision 4.
+  - **The budgets:** the human raised `kouneli-core`'s §3 budget to 3,000 and `kouneli-runner`'s for the vector steps.
+- **What it doesn't do yet:**
+  - **the FFI:** `kouneli-ffi` offers neither method yet.
+  - **announce a change at once:** decision 4.
+- **Revisit when:** decision 4 lands.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

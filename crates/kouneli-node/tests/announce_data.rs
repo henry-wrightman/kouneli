@@ -1,7 +1,8 @@
-//! Application data in announces (spec §12, ADR 0018 decisions 1 and 2,
-//! D124): set for an aspect before or after registering, at most 256 bytes,
-//! after Kouneli mode's field when the node offers it, and never on
-//! `ami.node`'s own announce.
+//! Application data in announces (spec §12, ADR 0018, D124, D125): set for
+//! an aspect before or after registering, at most 256 bytes, after Kouneli
+//! mode's field when the node offers it, and never on `ami.node`'s own
+//! announce; and heard from peers' announces, field stripped, past routing's
+//! rate limit.
 
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
@@ -10,10 +11,10 @@ mod common;
 
 use bytes::Bytes;
 use common::{NOW, aspect, engine, pump};
-use kouneli_core::Backend;
+use kouneli_core::{Announces, Backend, Kouneli, Network};
 use kouneli_mode::{Capabilities, field};
 use kouneli_node::{ANNOUNCE_INTERVAL, Engine, NodeBackend};
-use kouneli_route::Millis;
+use kouneli_route::{AnnounceOutcome, Medium, Millis, Router, RouterConfig};
 use kouneli_types::limits::{ANNOUNCE_DATA_ASPECTS_MAX, ANNOUNCE_DATA_MAX, MTU};
 use kouneli_types::{AnnounceDataError, Aspect, Destination, InterfaceId};
 use kouneli_wire::{Announce, Packet, PacketType};
@@ -229,4 +230,126 @@ fn the_backend_hands_announce_data_to_its_engine() {
         announces(&mut backend.engine(), NOW),
         [(to, b"binding".to_vec())]
     );
+}
+
+/// What `stream` holds, as (destination, emission time, data), drained.
+fn heard(stream: &Announces) -> Vec<(Destination, u64, Vec<u8>)> {
+    std::iter::from_fn(|| stream.try_recv())
+        .map(|heard| (heard.destination, heard.emission_time, heard.data.to_vec()))
+        .collect()
+}
+
+/// The frames `node` has waiting, whatever their interface.
+fn frames(node: &mut Engine) -> Vec<Vec<u8>> {
+    std::iter::from_fn(|| node.next_frame(NOW))
+        .map(|(_, frame)| frame)
+        .collect()
+}
+
+fn receive_all(node: &mut Engine, frames: &[Vec<u8>]) {
+    for frame in frames {
+        node.receive(common::LINK, frame, NOW);
+    }
+}
+
+#[test]
+fn a_peers_announce_reaches_the_stream_without_kouneli_modes_field() {
+    let (mut a, _) = engine(1);
+    let (mut b, inboxes) = engine(2);
+    let stream = inboxes.announces(&aspect()).unwrap();
+    a.set_kouneli_mode(Capabilities::GROUPS, NOW);
+    a.set_announce_data(&aspect(), Bytes::from_static(b"binding"))
+        .unwrap();
+    let to = a.register(&aspect(), NOW);
+    b.register(&aspect(), NOW);
+    let own = frames(&mut b);
+    receive_all(&mut b, &own);
+    receive_all(&mut b, &frames(&mut a));
+    let got = stream.try_recv().unwrap();
+    assert_eq!((got.destination, got.identity), (to, a.identity()));
+    assert_eq!(got.data.as_ref(), b"binding");
+    assert!(got.emission_time > 0);
+    assert!(stream.try_recv().is_none(), "not ami.node's, nor b's own");
+}
+
+#[test]
+fn every_newer_announce_comes_even_past_routings_rate_limit() {
+    let (mut a, _) = engine(1);
+    let (mut b, inboxes) = engine(2);
+    let stream = inboxes.announces(&aspect()).unwrap();
+    let to = a.register(&aspect(), NOW);
+    let mut sent = frames(&mut a);
+    receive_all(&mut b, &sent);
+    let mut times = vec![heard(&stream)[0].1];
+    // Each new interface gets a fresh announce: 8 in all, past the burst
+    // of 5 routing allows one identity.
+    for id in 2..=8 {
+        assert!(a.open_interface(InterfaceId::new(id), 10_000_000, false, NOW));
+        let fresh = frames(&mut a);
+        receive_all(&mut b, &fresh);
+        sent.extend(fresh);
+        let got = heard(&stream);
+        assert_eq!(got.len(), 1, "interface {id}");
+        assert_eq!(got[0].0, to);
+        times.push(got[0].1);
+    }
+    assert!(times.windows(2).all(|w| w[0] < w[1]), "{times:?}");
+    assert!(routing_limits(&sent), "routing refused some of them");
+}
+
+/// Whether routing with the defaults, fed `frames`, refuses any for its
+/// rate.
+fn routing_limits(frames: &[Vec<u8>]) -> bool {
+    let mut router = Router::new(RouterConfig::default()).unwrap();
+    assert!(router.open_interface(common::LINK, 10_000_000, Medium::PointToPoint, NOW));
+    frames.iter().any(|frame| {
+        let packet = Packet::parse(frame, MTU).unwrap();
+        let announce = Announce::parse(&packet).unwrap().verify().unwrap();
+        router.on_announce(&announce, common::LINK, NOW) == AnnounceOutcome::RateLimited
+    })
+}
+
+#[test]
+fn a_copy_or_an_older_announce_never_comes_twice() {
+    let (mut a, _) = engine(1);
+    let (mut b, inboxes) = engine(2);
+    let stream = inboxes.announces(&aspect()).unwrap();
+    a.register(&aspect(), NOW);
+    let older = frames(&mut a);
+    assert!(a.open_interface(InterfaceId::new(2), 10_000_000, false, NOW));
+    let newer = frames(&mut a);
+    receive_all(&mut b, &newer);
+    assert_eq!(heard(&stream).len(), 1);
+    receive_all(&mut b, &older);
+    receive_all(&mut b, &newer);
+    assert_eq!(heard(&stream), []);
+}
+
+#[test]
+fn a_relay_moving_data_into_a_ratchet_doesnt_change_what_is_heard() {
+    let (mut a, _) = engine(1);
+    let (mut b, inboxes) = engine(2);
+    let stream = inboxes.announces(&aspect()).unwrap();
+    a.set_kouneli_mode(Capabilities::GROUPS, NOW);
+    while a.next_frame(NOW).is_some() {}
+    a.set_announce_data(&aspect(), Bytes::from(vec![9; 64]))
+        .unwrap();
+    a.register(&aspect(), NOW);
+    let (_, frame) = a.next_frame(NOW).unwrap();
+    b.receive(common::LINK, &promoted(&frame), NOW);
+    let got = heard(&stream);
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].2, vec![9; 64]);
+    b.receive(common::LINK, &frame, NOW);
+    assert_eq!(heard(&stream), [], "the same announce, read the other way");
+}
+
+#[test]
+fn a_node_refuses_a_stream_for_ami_node() {
+    let (a, inboxes) = engine(1);
+    let ami = Kouneli::new(NodeBackend::new(a, || NOW), inboxes);
+    let node = Aspect::new(kouneli_mode::NODE_ASPECT).unwrap();
+    let refused = ami.announces(&node).err();
+    assert_eq!(refused, Some(AnnounceDataError::ReservedAspect));
+    assert!(ami.announces(&aspect()).is_ok());
 }

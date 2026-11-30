@@ -7,7 +7,7 @@ use std::time::Duration;
 use kouneli_core::{Aspect, Priority};
 use toml::{Table, Value};
 
-use super::{Case, Len, Payload, Step, groups};
+use super::{Case, Len, Payload, Step, announces, groups};
 
 /// Every case in every vector file, files in name order.
 pub fn cases() -> Vec<Case> {
@@ -84,8 +84,9 @@ fn parse_case(value: &Value) -> Case {
 
 fn parse_step(step: &Value) -> Step {
     let op = string(&step["op"]);
-    if let Some(group_step) = groups::parse(&op, step) {
-        return group_step;
+    let other = groups::parse(&op, step).or_else(|| announces::parse(&op, step));
+    if let Some(other_step) = other {
+        return other_step;
     }
     only(step, keys(&op));
     let field = |name: &str| string(&step[name]);

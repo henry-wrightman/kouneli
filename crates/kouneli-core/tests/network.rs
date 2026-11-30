@@ -180,6 +180,20 @@ fn announce_data_goes_to_the_backend_until_the_node_closes() {
 }
 
 #[test]
+fn announces_need_the_backend_and_an_open_node() {
+    let ami = node();
+    let heard = ami.announces(&aspect("kizuna.zone"));
+    assert_eq!(
+        heard.err(),
+        Some(AnnounceDataError::Unsupported),
+        "this backend's"
+    );
+    ami.close();
+    let heard = ami.announces(&aspect("kizuna.zone"));
+    assert_eq!(heard.err(), Some(AnnounceDataError::Closed));
+}
+
+#[test]
 fn dropping_the_node_ends_its_streams() {
     let ami = node();
     let inbound = ami.subscribe(&aspect("kizuna.zone"));

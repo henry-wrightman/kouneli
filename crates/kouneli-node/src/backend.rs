@@ -74,6 +74,10 @@ impl<C: Fn() -> Millis + Send + Sync> Backend for NodeBackend<C> {
         self.engine().set_announce_data(aspect, data)
     }
 
+    fn hears_announces(&self, aspect: &Aspect) -> Result<(), AnnounceDataError> {
+        self.engine().hears_announces(aspect)
+    }
+
     fn is_local(&self, to: &Destination) -> bool {
         self.engine().is_local(to)
     }

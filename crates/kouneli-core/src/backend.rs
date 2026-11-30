@@ -105,6 +105,18 @@ pub trait Backend: Send + Sync {
         Err(AnnounceDataError::Unsupported)
     }
 
+    /// Whether this backend hands verified announces for `aspect` to
+    /// [`crate::Inboxes::hear_announce`] (spec §12, ADR 0018).
+    ///
+    /// # Errors
+    ///
+    /// [`AnnounceDataError::ReservedAspect`] for an aspect the backend keeps
+    /// for itself, or [`AnnounceDataError::Unsupported`] if it hands none.
+    fn hears_announces(&self, aspect: &Aspect) -> Result<(), AnnounceDataError> {
+        let _ = aspect;
+        Err(AnnounceDataError::Unsupported)
+    }
+
     /// Recent round-trip time and loss to `peer`, if a link is open (D14).
     fn link_quality(&self, peer: &IdentityHash) -> Option<LinkQuality>;
 }

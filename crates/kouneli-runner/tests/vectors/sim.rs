@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use kouneli_core::{
-    Aspect, Destination, GroupError, GroupId, Inbound, InboundConfig, Network, Priority, SendError,
-    SendOptions,
+    AnnounceDataError, Announces, Aspect, Destination, GroupError, GroupId, HeardAnnounce,
+    IdentityHash, Inbound, InboundConfig, Network, Priority, SendError, SendOptions,
 };
 use kouneli_sim::{LinkConfig, SimNet, SimNode};
 
@@ -17,6 +17,7 @@ pub struct SimHarness {
     net: SimNet,
     nodes: BTreeMap<String, SimNode>,
     streams: BTreeMap<(String, String), Inbound>,
+    announce_streams: BTreeMap<(String, String), Announces>,
     registered: BTreeSet<(String, String)>,
 }
 
@@ -45,6 +46,7 @@ impl SimHarness {
             net,
             nodes,
             streams: BTreeMap::new(),
+            announce_streams: BTreeMap::new(),
             registered: BTreeSet::new(),
         }
     }
@@ -142,5 +144,31 @@ impl Harness for SimHarness {
             .iter()
             .map(|(to, result)| (*to, result.is_ok()))
             .collect())
+    }
+
+    fn set_announce_data(
+        &mut self,
+        node: &str,
+        aspect: &Aspect,
+        data: Vec<u8>,
+    ) -> Result<(), AnnounceDataError> {
+        let network = self.node(node).network();
+        network.set_announce_data(aspect, Bytes::from(data))
+    }
+
+    fn announces(&mut self, node: &str, aspect: &Aspect) -> Result<(), AnnounceDataError> {
+        let stream = self.node(node).network().announces(aspect)?;
+        let key = (node.to_owned(), aspect.to_string());
+        self.announce_streams.insert(key, stream);
+        Ok(())
+    }
+
+    fn drain_announces(&mut self, node: &str, aspect: &Aspect) -> (Vec<HeardAnnounce>, u64) {
+        let key = (node.to_owned(), aspect.to_string());
+        super::announces::drain(&self.announce_streams[&key])
+    }
+
+    fn identity(&self, node: &str) -> IdentityHash {
+        self.node(node).network().local_identity()
     }
 }

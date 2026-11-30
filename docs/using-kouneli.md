@@ -165,7 +165,13 @@ A group is a fixed list of destinations, such as a Kizuna zone's validators.
 - **It is public and signed only by your node's identity.** Anyone can copy it into an announce of their own, so readers check that it names the identity that announced it. Make it self-delimiting: a reader may find bytes after it.
 - **Refused, never cut short:** more than 256 bytes, data opening with `0x00 a m i` (Kouneli mode's field), the aspect `ami.node`, and data for more than 16 aspects at once.
 - **It isn't kept across restarts.** Set it again after starting.
-- **Hearing others' announce data** comes with `announces`, not yet built.
+
+`announces(&aspect)` gives the announces other nodes make for `aspect`, as `HeardAnnounce`s: the destination, the identity that signed it, its emission time and its data, with Kouneli mode's field stripped. Opening it registers no destination of yours.
+
+- **Each comes once:** only an announce later than the last delivered for its destination, so copies and replays don't come twice once you have taken it. One dropped before you took it may come again. A newer one replaces one still waiting. Over 4,096 destinations the node forgets the oldest, and an older announce of a forgotten one may come again.
+- **Check the data yourself.** Kouneli checked only that the identity's key signed it. Check that it names that identity and destination, and any signature of your own inside it. A reference sender's stamp may follow it, and a sender that uses ratchets puts 32 bytes of ratchet in front of it, so the data is yours only once your own layout checks out.
+- **Drain it promptly.** It holds 256, dropping the oldest when full (`dropped()` counts them), and a flood of announces can push out the one you wanted. A node has at most 16 announce streams; handles to one aspect share one, and it ends when the last is dropped.
+- **Order** is the order they arrived. Order by `emission_time`, which increases per identity for nodes in Kouneli mode, or by your own data.
 
 ## Shutting down
 
