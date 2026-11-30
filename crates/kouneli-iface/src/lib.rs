@@ -15,6 +15,7 @@
 //! [`radio`], do no I/O either (D53, D109), so radio drivers and
 //! `kouneli-sim` share them (ADR 0015).
 
+mod access;
 mod bluetooth;
 mod driver;
 mod framing;
@@ -28,6 +29,7 @@ mod tcp;
 mod timed_read;
 mod udp;
 
+pub use access::{ACCESS_CODE_LEN_IP, Access};
 pub use bluetooth::{
     BluetoothConfig, BluetoothLink, BluetoothLinks, CHUNK_MAX, CHUNK_MIN, Chunker,
 };
@@ -40,4 +42,4 @@ pub use on_air::Drivers;
 pub use tcp::{
     PEERS_MAX, PeerList, PeerListError, TcpAcceptor, TcpConfig, connect_tcp, listen_tcp,
 };
-pub use udp::open_udp;
+pub use udp::{open_udp, open_udp_with};

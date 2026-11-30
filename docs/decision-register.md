@@ -2363,6 +2363,30 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 - **What it doesn't do yet:** any interface. `kouneli-iface`'s settings and drivers come next, with the reference's default lengths (16 bytes on TCP and UDP, 8 on RNode and KISS), relaying, the MTU allowance and refusal on amateur interfaces, then `kounelid`'s flags.
 - **Revisit when:** the pin moves, since the captures and description are 1.6.0's.
 
+### D132. Access codes on TCP and UDP interfaces (ADR 0017 decision 5)
+
+- **Why:** D131's codec, on the interfaces spec §7 lets take a code, starting with the IP ones. Radios are next, in their own change.
+- **Choice:**
+  - **`Access`** wraps an `AccessCode` in an `Arc`, shared by every connection one setting makes, as a listener's are. Two are equal only if they're the same `Arc`, so `TcpConfig` keeps deriving `PartialEq` without comparing keys.
+  - **`TcpConfig::access`** applies to dialled and accepted connections alike. **`open_udp_with`** takes one for a UDP interface; `open_udp` is unchanged. `ACCESS_CODE_LEN_IP` (16) is the reference's default length, for callers to use when the operator sets none.
+  - **Sealing in `Interface::send`:** after the MTU check, so the node's queue and relaying stay as they are. Each interface seals with its own code, so a relayed packet leaves with the outgoing interface's code, or none. A packet that already has the flag is refused (`IfaceError::Flagged`).
+  - **Opening at the uplink:**
+    - `Uplink::deliver` opens before handing up. A frame that fails is dropped and counted in `InterfaceStats::refused_access`: one whose code doesn't check, or a frame without the flag.
+    - On an interface without a code, a frame with the flag is dropped and counted the same way. That holds for every interface, `kouneli-ws`'s included, where the node's parser used to refuse it.
+  - **Idle time:** a TCP listener's connection is kept from idling only by frames whose code checks. Otherwise junk sealed with any key would hold a slot, which D28 and ADR 0017 set out to stop.
+  - **Sizes:**
+    - a frame may be the MTU plus its code (spec §6);
+    - `FrameDecoder`'s ceiling is the MTU plus 64, and each TCP connection's decoder takes the MTU plus its own code;
+    - UDP reads one byte past the longest coded datagram;
+    - packets are still at most the MTU once opened. On an interface without a code, a flagged frame over the MTU is dropped as a bad frame, before its flag is seen.
+  - **Radios are unchanged:** the RNode session's decoder is pinned at its old bound, and no radio takes a code yet. A radio driver reports each packet it sent back to the node by its bytes (D93), and its airtime depends on the length, so a radio has to seal in the driver, not the queue.
+- **What it doesn't do yet:**
+  - RNode and KISS codes, 8 bytes by default, refused on amateur interfaces (spec §7);
+  - keep junk from holding `kouneli-ws` or Bluetooth connections: both still count any frame, refused or not, as activity, as they did before;
+  - the runner and `kounelid` flags;
+  - a live check against the reference, which needs the flags.
+- **Revisit when:** the radios take codes.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

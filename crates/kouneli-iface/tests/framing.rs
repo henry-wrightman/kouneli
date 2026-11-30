@@ -7,7 +7,7 @@
 
 use kouneli_iface::{FrameDecoder, encode_frame};
 use kouneli_types::limits::MTU;
-use kouneli_wire::HEADER_1_LEN;
+use kouneli_wire::{ACCESS_CODE_MAX, HEADER_1_LEN};
 
 fn packet(len: usize) -> Vec<u8> {
     (0..len).map(|i| i.to_le_bytes()[0]).collect()
@@ -112,7 +112,11 @@ fn res_1_the_decoder_never_holds_more_than_one_packet() {
     }
     assert_eq!(decoder.push(&[0x7E]), Vec::<Vec<u8>>::new());
     assert_eq!(decoder.dropped(), 1);
-    assert_eq!(FrameDecoder::new(usize::MAX).max_len(), MTU);
+    // A frame may be longer than the MTU by its access code (spec §6, D132).
+    assert_eq!(
+        FrameDecoder::new(usize::MAX).max_len(),
+        MTU + ACCESS_CODE_MAX
+    );
     assert_eq!(FrameDecoder::new(0).max_len(), HEADER_1_LEN);
     let mut partial = FrameDecoder::new(MTU);
     assert_eq!(partial.buffered(), 0);
