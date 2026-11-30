@@ -247,6 +247,75 @@ ADR 0017 decision 5 asks for the reference's interface access codes to be observ
 
   Kouneli needs all four to send a code the reference accepts or to check one it sends. The captures can confirm a description of them, but they can't produce one.
 
+## Interface access codes, described (2026-11-30)
+
+ADR 0017 decision 5 split the work clean-room: one session read the pinned 1.6.0 package's source and wrote only this prose; Kouneli's implementation is built from the prose by a session that never sees the source. Nothing here is the reference's code, names or comments. Every fact below is *Described (read from the pinned source)* unless it says otherwise. Below, *N* is the code's length in bytes and *P* is a packet as it would be sent without a code: its two header bytes (flags, then hops), then everything after them.
+
+**1. From the settings to the keys.**
+
+1. The settings are text. A value that is empty, or the four letters `None`, counts as not given (the second also logs a warning). `network_name` may also be spelled `networkname`, and `passphrase` `pass_phrase`; if both spellings are given, the one with the underscore wins. An interface has access codes when at least one of the two is given.
+2. Encode each given value as UTF-8 and hash it with SHA-256, giving 32 bytes each.
+3. Concatenate those hashes: the name's first, then the passphrase's. That is 32 bytes when one is given and 64 when both are. The order matters, and a missing value contributes nothing, not a hash of the empty string. So a name alone and a passphrase alone with the same text give the same keys.
+4. Hash the concatenation with SHA-256. The 32 bytes are the input key material.
+5. Run HKDF-SHA256 (RFC 5869, extract then expand) on that material with this fixed 32-byte salt, empty info, and an output length of 64:
+
+   `adf54d882c9a9b80771eb4995d702d4a3e733391b2a0f53f416d9f907e55cff8`
+
+   The 64 bytes are the interface's **access key**. It is used two ways, in full and in part:
+   - **Signing key:** bytes 32 to 63 are an Ed25519 private key (the 32-byte seed of RFC 8032). Bytes 0 to 31 become an X25519 private key that access codes never use, because the reference loads the 64 bytes as an ordinary identity secret, X25519 first.
+   - **Mask salt:** all 64 bytes are the salt for every mask (step 3.3 below).
+6. Both ends need the same keys, so they need the same values given in the same fields. Nothing about the keys is sent.
+
+The reference also signs the SHA-256 of the access key with the signing key and shows that signature in its status output. It never goes on the wire, and a compatible implementation needn't make it.
+
+**2. The size.**
+
+1. `ifac_size` is an integer number of bits. At 8 or more, the size in bytes is the bits divided by 8, rounded down: 12 gives 1 byte, 100 gives 12. Below 8 the setting is ignored and the interface's default applies.
+2. There is no upper limit in the settings, but an Ed25519 signature is 64 bytes, so 512 bits is the largest working size. Above it, by reading, the reference's sending step fails with a logged error and the packet is not sent. Not run.
+3. Defaults, in bytes, when `ifac_size` isn't given: 16 for TCP (client, server and each connected peer), UDP, the automatic local interface, the backbone, I2P and Weave interfaces; 8 for RNode (single and multi), KISS, AX.25 over KISS, serial and pipe interfaces. An interface type without its own default takes 16. The observed 16 over TCP matches.
+4. A TCP server's or an automatic interface's per-peer interfaces take the parent's settings and size and derive the same keys.
+5. The size is not sent or negotiated. Each end uses its own, which is why a size mismatch reads as an invalid code (above).
+
+**3. Sending.** The code is added last, after routing has chosen the interface and set the hops byte, so it is made per interface for every packet sent, forwarded ones included.
+
+1. **Sign.** Sign *P* exactly as it would go out without a code: the flags byte with its top bit clear (the reference never sets that bit in a packet), the hops byte as it is sent on this hop, and every following byte. Pure Ed25519, no prehash and no context. Ed25519 is deterministic, and the receiver depends on that (step 4.5).
+2. **Code.** The code is the last *N* bytes of the 64-byte signature. For *N* up to 32 that is the end of its second half (the scalar *S*); at 64 it is the whole signature.
+3. **Mask.** Run HKDF-SHA256 again: the input key material is the code, the salt is the 64-byte access key, the info is empty, and the output length is the length of the final frame, len(*P*) + *N*. The mask therefore differs with every packet, since every code does. Mask byte *i* applies to frame byte *i*.
+4. **Assemble** the unmasked frame, len(*P*) + *N* bytes:
+
+   | Offset | Length | Content |
+   | --- | --- | --- |
+   | 0 | 1 | *P*'s flags byte with the top bit set |
+   | 1 | 1 | *P*'s hops byte |
+   | 2 | *N* | the code |
+   | 2 + *N* | len(*P*) − 2 | *P* from its third byte to the end |
+
+5. **Mask it.** XOR every byte with the mask byte at the same offset, except the code at offsets 2 to 2 + *N* − 1, which stays in the clear; those mask bytes go unused. The flags byte and the hops byte are masked too, so the destination hashes, context and payload are all hidden.
+6. **Keep the flag.** After masking, set the top bit of byte 0 again. On the wire byte 0's top bit is always 1, and its other seven bits are *P*'s flags XOR mask byte 0.
+7. The frame then goes to the interface's usual framing (HDLC over TCP, KISS over serial, and so on), unchanged.
+
+**4. Receiving.** These checks come before the packet is parsed, in this order. Each drop is silent toward the sender, counted, and logged at debug level.
+
+1. A frame of 2 bytes or fewer is dropped as a protocol error, whatever the settings.
+2. **No access code on this interface:** a frame whose byte 0 has its top bit set is dropped. Otherwise it goes on unchanged.
+3. **Access code on this interface:** a frame whose byte 0 has its top bit clear is dropped. So is a frame of 2 + *N* bytes or fewer, with *N* the receiver's own size, so at least one byte must follow the code.
+4. **Unmask.** The code is bytes 2 to 2 + *N* − 1. Derive the mask from it exactly as in step 3.3, with the frame's whole received length. XOR every byte outside the code with the mask byte at the same offset, then clear the top bit of byte 0. Drop the code. The candidate packet is unmasked bytes 0 and 1, then the unmasked bytes from offset 2 + *N* to the end.
+5. **Check.** Sign the candidate packet with the signing key and take the last *N* bytes. If they don't equal the received code, the frame is dropped as an invalid code. The reference checks by signing again and comparing, not by verifying against a public key; a plain comparison, not a constant-time one. A different name, passphrase or size all fail here.
+6. On a match, the candidate packet goes on to normal processing exactly as if it had arrived without a code. The hop count is incremented, routing happens, and so on, after this point, so the hops byte that was signed is the one the sender sent.
+
+**5. Everything else a compatible implementation must match.**
+
+- **Relaying.** A code belongs to one hop. A node that forwards a packet received with a code removes it and makes a new one with the outgoing interface's settings, signed over the packet with the hops byte it sends; an interface without a code sends the packet plain. Codes on different interfaces of one node are independent.
+- **Sizes and the MTU.** The code is not counted in the MTU. The reference refuses to build a packet over its MTU (500 by default; a link can agree a larger one), and its data allowances reserve one byte, a code's minimum, so its largest packets with the longest header are 499 bytes before the code. With a code of *N* bytes a frame can therefore exceed the MTU by up to *N*. A receiver drops a packet whose length after the code is removed exceeds the interface's hardware MTU plus the receiver's *N*. Its TCP framing likewise drops frames over the hardware MTU plus *N*. Kouneli's limits must allow the code's extra bytes in the same way, or long packets the reference sends will be dropped.
+- **Held packets.** Packets the reference holds and processes later, such as rate-limited announces, were checked on arrival and aren't checked again. Nothing about that is visible on the wire.
+- **Discovery.** An interface marked discoverable may publish its `network_name` and `passphrase` in its discovery announces if `publish_ifac` is set, so other nodes can join it. That is a separate feature; access codes themselves send neither value.
+
+**Checked against the captures.** A throwaway script, not committed, built only from the steps above (hashlib, HMAC and the `cryptography` package's Ed25519, without importing the reference), was run on `interop/captures/ifac.jsonl`. In that file, `a2b` means from the client, B, to the server, A, and `b2a` the reverse; the proxy names directions, not peers. *Confirmed by a script*:
+
+- Of 65 frames, 57 carry a code. Each of the 57 was unmasked and its code verified with its sender's settings, and each was rebuilt byte for byte from its unmasked packet by step 3: 57 of 57, none failed. 45 come from the nine variations with matching settings, at sizes 1, 2, 8, 16, 32 and 64 bytes and the default 16; 12 come from the five mismatch variations.
+- Each of the 26 unmasked announces names its sender's destination.
+- Modelling each receiver by step 4 with its own settings, all 15 frames of the five mismatch variations are dropped (invalid code, missing flag or unexpected flag), and the other 50 are accepted, matching what each side was seen to receive.
+
 ## Not verified
 
 - The interop rig observed only the facts listed in the previous section. Every other *inferred* and *observe* fact can still change.
