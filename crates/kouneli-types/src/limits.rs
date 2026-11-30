@@ -102,6 +102,16 @@ pub const ANNOUNCE_DATA_MAX: usize = 256;
 /// Aspects a node holds announce data for at once (spec §12, ADR 0018).
 pub const ANNOUNCE_DATA_ASPECTS_MAX: usize = 16;
 
+/// Announces an announce stream holds (spec §12, ADR 0018).
+pub const ANNOUNCE_STREAM_CAPACITY: usize = 256;
+
+/// Announce streams a node has at once (spec §12, ADR 0018).
+pub const ANNOUNCE_STREAMS_MAX: usize = 16;
+
+/// Destinations whose last delivered announce a node remembers (spec §12,
+/// ADR 0018).
+pub const ANNOUNCE_DESTINATIONS_REMEMBERED: usize = 4_096;
+
 // Checked when the crate builds, so a bad edit can't compile.
 const _: () = assert!(ENCRYPTED_MDU < PLAIN_MDU && PLAIN_MDU < MTU);
 const _: () = assert!(ENCRYPTED_MDU < LINK_MDU && LINK_MDU < PLAIN_MDU);

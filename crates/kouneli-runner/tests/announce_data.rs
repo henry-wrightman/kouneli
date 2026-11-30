@@ -1,5 +1,5 @@
-//! A running node's handle sets announce data in its engine (ADR 0018,
-//! D124), and passes the engine's refusals back.
+//! A running node's handle sets announce data in its engine and opens
+//! announce streams (ADR 0018, D124, D125), and passes refusals back.
 
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
@@ -14,7 +14,7 @@ use kouneli_runner::NodeOptions;
 const ANNOUNCE_DATA_MAX: usize = 256;
 
 #[test]
-fn the_handle_sets_announce_data_and_passes_refusals_back() {
+fn the_handle_sets_announce_data_opens_streams_and_passes_refusals_back() {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -31,5 +31,9 @@ fn the_handle_sets_announce_data_and_passes_refusals_back() {
             network.set_announce_data(&aspect, over),
             Err(AnnounceDataError::TooLarge { max })
         );
+        let reserved = Aspect::new("ami.node").unwrap();
+        let refused = network.announces(&reserved).err();
+        assert_eq!(refused, Some(AnnounceDataError::ReservedAspect));
+        assert!(network.announces(&aspect).unwrap().is_empty());
     });
 }

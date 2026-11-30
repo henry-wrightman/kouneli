@@ -1,10 +1,13 @@
-//! Applications' data in the node's announces (spec §12, ADR 0018 decisions
-//! 1 and 2, D124). Data is held by name, so it may be set before the
-//! destination is registered and goes in its first announce. It follows
-//! Kouneli mode's field, and `ami.node` never carries any.
+//! Applications' data in announces (spec §12, ADR 0018, D124, D125). Data
+//! is held by name, so it may be set before the destination is registered
+//! and goes in its first announce. It follows Kouneli mode's field, and
+//! `ami.node` never carries any. Peers' announces go to announce streams
+//! with the field stripped, whatever routing did with them.
+
+use std::borrow::Cow;
 
 use bytes::Bytes;
-use kouneli_mode::{FIELD_LEN, opens_with_field};
+use kouneli_mode::{FIELD_LEN, after_field, opens_with_field};
 use kouneli_types::limits::{ANNOUNCE_DATA_ASPECTS_MAX, ANNOUNCE_DATA_MAX};
 use kouneli_types::{AnnounceDataError, Aspect};
 use kouneli_wire::{ANNOUNCE_MIN_LEN, MAX_PAYLOAD, NameHash, RATCHET_LEN, VerifiedAnnounce};
@@ -63,6 +66,31 @@ impl Engine {
         Ok(())
     }
 
+    /// Whether announce streams may be opened for `aspect`.
+    ///
+    /// # Errors
+    ///
+    /// [`AnnounceDataError::ReservedAspect`] for `ami.node`, Kouneli mode's.
+    pub fn hears_announces(&self, aspect: &Aspect) -> Result<(), AnnounceDataError> {
+        if Some(NameHash::of(aspect)) == node_name() {
+            return Err(AnnounceDataError::ReservedAspect);
+        }
+        Ok(())
+    }
+
+    /// Hands a peer's verified announce to its aspect's stream, if one is
+    /// open: the signed bytes after the random hash, field stripped.
+    pub(super) fn hear_announce(&self, announce: &VerifiedAnnounce<'_>) {
+        let signed = signed_app_data(announce);
+        self.inboxes.hear_announce(
+            &announce.name_hash(),
+            announce.destination(),
+            announce.identity_hash(),
+            announce.emission_time(),
+            after_field(&signed),
+        );
+    }
+
     /// The app data `name`'s announces carry: Kouneli mode's field while the
     /// node offers it, then the application's data.
     pub(super) fn app_data_for(&self, name: &NameHash) -> Vec<u8> {
@@ -78,8 +106,9 @@ impl Engine {
 /// the unsigned context flag says there is one, then the app data. Both of
 /// D19's readings give the same bytes, so a relay that moves the first 32
 /// bytes of app data into a ratchet can't hide Kouneli mode's field.
-pub(super) fn signed_app_data(announce: &VerifiedAnnounce<'_>) -> Vec<u8> {
-    let mut signed = announce.ratchet().map(Vec::from).unwrap_or_default();
-    signed.extend_from_slice(announce.app_data());
-    signed
+pub(super) fn signed_app_data<'a>(announce: &'a VerifiedAnnounce<'_>) -> Cow<'a, [u8]> {
+    match announce.ratchet() {
+        None => Cow::Borrowed(announce.app_data()),
+        Some(ratchet) => Cow::Owned([ratchet.as_slice(), announce.app_data()].concat()),
+    }
 }

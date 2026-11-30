@@ -62,6 +62,7 @@ impl Engine {
             Ok(announce) => {
                 let outcome = self.router.on_announce(&announce, interface, now);
                 self.observe_capabilities(&announce, now);
+                self.hear_announce(&announce);
                 let to = announce.destination();
                 self.answer_waiting(&to, now);
                 self.release_held(&to, (outcome, announce.emission_time()), now);

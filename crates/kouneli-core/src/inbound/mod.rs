@@ -17,10 +17,12 @@ use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use bytes::Bytes;
-use kouneli_types::{Aspect, Destination, IdentityHash, Priority};
+use kouneli_types::{AnnounceDataError, Aspect, Destination, IdentityHash, Priority};
+use kouneli_wire::NameHash;
 use tokio::sync::Notify;
 
 use crate::InboundConfig;
+use crate::announces::{Announces, Heard, Hub};
 use stream::Stream;
 
 /// A message taken from a stream.
@@ -38,10 +40,12 @@ pub struct InboundMessage {
 }
 
 /// Every stream on a node, shared by the node and its backend, which hands
-/// received messages to [`Inboxes::deliver`].
+/// received messages to [`Inboxes::deliver`] and verified announces to
+/// [`Inboxes::hear_announce`]. Announce streams are bounded apart.
 #[derive(Clone, Debug)]
 pub struct Inboxes {
     shared: Arc<Shared>,
+    announces: Arc<Hub>,
 }
 
 /// One subscriber's handle to a stream. Handles to one aspect share it, and
@@ -75,6 +79,7 @@ impl Inboxes {
                 config,
                 state: Mutex::new(State::default()),
             }),
+            announces: Arc::default(),
         }
     }
 
@@ -138,6 +143,37 @@ impl Inboxes {
         true
     }
 
+    /// A handle to `aspect`'s announce stream, made if it doesn't exist yet.
+    ///
+    /// # Errors
+    ///
+    /// [`AnnounceDataError::TooManyStreams`] for a new stream when the node
+    /// has 16 already.
+    pub fn announces(&self, aspect: &Aspect) -> Result<Announces, AnnounceDataError> {
+        self.announces.open(aspect)
+    }
+
+    /// Hands a verified announce for `name` from another node to its
+    /// stream, if one is open and it is later than the last delivered for
+    /// `destination`. `data` is what the application gets, copied. Returns
+    /// whether it was queued.
+    pub fn hear_announce(
+        &self,
+        name: &NameHash,
+        destination: Destination,
+        identity: IdentityHash,
+        emission_time: u64,
+        data: &[u8],
+    ) -> bool {
+        let heard = Heard {
+            destination,
+            identity,
+            emission_time,
+            data,
+        };
+        self.announces.hear(name, heard)
+    }
+
     /// Bytes queued across every stream.
     #[must_use]
     pub fn queued_bytes(&self) -> usize {
@@ -159,6 +195,7 @@ impl Inboxes {
         for notify in waiters {
             notify.notify_waiters();
         }
+        self.announces.close();
     }
 }
 
