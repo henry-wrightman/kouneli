@@ -3,8 +3,9 @@
 //!
 //! Accepted connections are untrusted: the acceptor holds a bounded number,
 //! a bounded number from any one address or IPv6 site (ADR 0017), and closes
-//! one that sends no valid frame for a while. Dialled connections are the
-//! node's own choice, so they have no idle timeout and use TCP keepalive
+//! one that sends no valid frame for a while. A full acceptor evicts from its
+//! most crowded network group for a newcomer whose group, with it, would
+//! still hold fewer (D122). Dialled connections are the node's own choice, so they have no idle timeout and use TCP keepalive
 //! instead. Either way a peer that stops reading is closed after the write
 //! timeout. Listeners bind only the addresses given (D12).
 //!
@@ -12,6 +13,8 @@
 //! panics outside one, as Tokio does.
 
 mod slots;
+#[cfg(test)]
+mod tests;
 
 use std::io;
 use std::net::SocketAddr;
@@ -131,6 +134,10 @@ impl TcpAcceptor {
 
     /// Waits for the next connection the acceptor has room for and returns
     /// it as interface `id`. Connections past a limit are closed at once.
+    /// When only the total is reached, the newest connection of the most
+    /// crowded network group (IPv4 /16, IPv6 /32) is closed to make room,
+    /// if the newcomer's group, with it, would hold fewer than that group
+    /// holds now.
     ///
     /// # Errors
     ///
@@ -166,6 +173,7 @@ fn start(
 ) -> Interface {
     let (read, write) = stream.into_split();
     let (mut interface, uplink, outgoing) = Interface::new(id, InterfaceKind::Tcp, None);
+    let closer = slot.as_ref().map(Slot::closer);
     let (reader_tx, reader_rx) = oneshot::channel();
     let writer = tokio::spawn(write_frames(
         write,
@@ -181,6 +189,9 @@ fn start(
     };
     let reader = tokio::spawn(reader.run(read)).abort_handle();
     let _ = reader_tx.send(reader.clone());
+    if let Some(closer) = closer {
+        closer.hold([writer.abort_handle(), reader.clone()]);
+    }
     interface.hold([writer.abort_handle(), reader]);
     interface
 }
