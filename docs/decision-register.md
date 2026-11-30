@@ -2307,6 +2307,22 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **protect peers behind a proxy** or other tenants of a listed cloud range, as ADR 0017 says.
 - **Revisit when:** `kounelid`'s flags land, or field data shows listed peers crowding each other out.
 
+### D129. Flags for the peer list and kept slots (ADR 0017 decisions 3 and 6)
+
+- **Why:** D128 gave listeners kept slots and a peer list, but `kounelid` had no way to set them, and D121 left these flags for decision 3.
+- **Choice:**
+  - **`--listen-peers FILE`:** the blocks D128's text lists, for every `--listen`. Their connections are never evicted.
+  - **`--listen-kept N`:** that many of each listener's connections kept for them, 1 to `--listen-connections` (16 by default). Above it is refused, not lowered, as other flags are. Giving it equal to `--listen-connections` makes listeners for listed peers only.
+  - **They need a `--listen`, and `--listen-kept` needs `--listen-peers`.** A list alone keeps no slot but still shields its peers from eviction. Each is given once.
+  - **The file is read while parsing,** so a refused list starts nothing, as with D120's check. Refused:
+    - a file that can't be read, isn't a regular file (a FIFO could leave parsing waiting), isn't UTF-8, or is over 64 KiB (`PEERS_FILE_MAX`): `ArgsError::Invalid`;
+    - one that lists no block, which is likely a mistake: `ArgsError::Invalid`;
+    - a line that isn't a block, or over 256 blocks: `ArgsError::PeerList`, naming the line.
+  - **The interface table's check (D120)** is unchanged, since kept slots are part of `--listen-connections`.
+  - **The budget:** the human raised `kounelid`'s §3 budget to 7,500.
+- **What it doesn't do:** read the file again while running. Changing the list means restarting the daemon.
+- **Revisit when:** operators need to change the list without a restart, or two listeners need different lists.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
