@@ -1,0 +1,286 @@
+format = 1
+spec = ["§11", "§12"]
+invariants = ["API-2"]
+description = "Data a node sets for an aspect reaches other nodes' announce streams as it was set, once, and the refusals spec §12 lists."
+
+[[case]]
+name = "announce-data-reaches-a-listener"
+description = "Data set before the destination is first announced comes out of another node's stream exactly as set, and its copies don't come again."
+nodes = ["a", "b"]
+
+[[case.step]]
+op = "set_announce_data"
+node = "b"
+aspect = "vectors.binding"
+data = { len = 121, byte = 7 }
+expect = "ok"
+
+[[case.step]]
+op = "announces"
+node = "a"
+aspect = "vectors.binding"
+expect = "ok"
+
+[[case.step]]
+op = "expect_announces"
+node = "a"
+aspect = "vectors.binding"
+heard = [{ from = "b", data = { len = 121, byte = 7 } }]
+dropped = 0
+
+[[case.step]]
+op = "settle"
+
+[[case.step]]
+op = "expect_announces"
+node = "a"
+aspect = "vectors.binding"
+heard = []
+dropped = 0
+
+[[case]]
+name = "announce-data-limits"
+description = "256 bytes are taken and 257 refused, never cut short; data that opens like Kouneli mode's field is refused, and data that opens with only part of it is taken."
+nodes = ["a", "b"]
+
+[[case.step]]
+op = "set_announce_data"
+node = "b"
+aspect = "vectors.binding"
+data = { len = 257, byte = 1 }
+expect = { error = "too_large" }
+
+[[case.step]]
+op = "set_announce_data"
+node = "b"
+aspect = "vectors.binding"
+data = { hex = "00616d6901" }
+expect = { error = "reserved" }
+
+[[case.step]]
+op = "set_announce_data"
+node = "b"
+aspect = "vectors.binding"
+data = { hex = "00616d01" }
+expect = "ok"
+
+[[case.step]]
+op = "set_announce_data"
+node = "b"
+aspect = "vectors.binding"
+data = { len = 256, byte = 2 }
+expect = "ok"
+
+[[case.step]]
+op = "announces"
+node = "a"
+aspect = "vectors.binding"
+expect = "ok"
+
+[[case.step]]
+op = "expect_announces"
+node = "a"
+aspect = "vectors.binding"
+heard = [{ from = "b", data = { len = 256, byte = 2 } }]
+dropped = 0
+
+[[case]]
+name = "announce-data-reserved-aspect"
+description = "ami.node, Kouneli mode's own aspect, takes no data and opens no stream."
+nodes = ["a"]
+
+[[case.step]]
+op = "set_announce_data"
+node = "a"
+aspect = "ami.node"
+data = { len = 1, byte = 1 }
+expect = { error = "reserved_aspect" }
+
+[[case.step]]
+op = "announces"
+node = "a"
+aspect = "ami.node"
+expect = { error = "reserved_aspect" }
+
+[[case]]
+name = "announce-data-without-data"
+description = "A destination with no data set reaches the stream with empty data, and opening a stream registers no destination of the listener's."
+nodes = ["a", "b"]
+
+[[case.step]]
+op = "announces"
+node = "a"
+aspect = "vectors.binding"
+expect = "ok"
+
+[[case.step]]
+op = "expect_announces"
+node = "a"
+aspect = "vectors.binding"
+heard = [{ from = "b", data = { len = 0, byte = 0 } }]
+dropped = 0
+
+[[case]]
+name = "announce-streams-at-most-16"
+description = "A node opens announce streams for 16 aspects, refuses a 17th, and opens one again for an aspect it already has."
+nodes = ["a"]
+
+[[case.step]]
+op = "announces"
+node = "a"
+aspect = "vectors.s1"
+expect = "ok"
+
+[[case.step]]
+op = "announces"
+node = "a"
+aspect = "vectors.s2"
+expect = "ok"
+
+[[case.step]]
+op = "announces"
+node = "a"
+aspect = "vectors.s3"
+expect = "ok"
+
+[[case.step]]
+op = "announces"
+node = "a"
+aspect = "vectors.s4"
+expect = "ok"
+
+[[case.step]]
+op = "announces"
+node = "a"
+aspect = "vectors.s5"
+expect = "ok"
+
+[[case.step]]
+op = "announces"
+node = "a"
+aspect = "vectors.s6"
+expect = "ok"
+
+[[case.step]]
+op = "announces"
+node = "a"
+aspect = "vectors.s7"
+expect = "ok"
+
+[[case.step]]
+op = "announces"
+node = "a"
+aspect = "vectors.s8"
+expect = "ok"
+
+[[case.step]]
+op = "announces"
+node = "a"
+aspect = "vectors.s9"
+expect = "ok"
+
+[[case.step]]
+op = "announces"
+node = "a"
+aspect = "vectors.s10"
+expect = "ok"
+
+[[case.step]]
+op = "announces"
+node = "a"
+aspect = "vectors.s11"
+expect = "ok"
+
+[[case.step]]
+op = "announces"
+node = "a"
+aspect = "vectors.s12"
+expect = "ok"
+
+[[case.step]]
+op = "announces"
+node = "a"
+aspect = "vectors.s13"
+expect = "ok"
+
+[[case.step]]
+op = "announces"
+node = "a"
+aspect = "vectors.s14"
+expect = "ok"
+
+[[case.step]]
+op = "announces"
+node = "a"
+aspect = "vectors.s15"
+expect = "ok"
+
+[[case.step]]
+op = "announces"
+node = "a"
+aspect = "vectors.s16"
+expect = "ok"
+
+[[case.step]]
+op = "announces"
+node = "a"
+aspect = "vectors.s17"
+expect = { error = "too_many_streams" }
+
+[[case.step]]
+op = "announces"
+node = "a"
+aspect = "vectors.s1"
+expect = "ok"
+
+[[case]]
+name = "announce-data-change-goes-out-at-once"
+description = "A change to data a destination already announced reaches a listener without waiting for the next periodic announce, and so does clearing it."
+nodes = ["a", "b"]
+
+[[case.step]]
+op = "announces"
+node = "a"
+aspect = "vectors.binding"
+expect = "ok"
+
+[[case.step]]
+op = "expect_announces"
+node = "a"
+aspect = "vectors.binding"
+heard = [{ from = "b", data = { len = 0, byte = 0 } }]
+dropped = 0
+
+[[case.step]]
+op = "set_announce_data"
+node = "b"
+aspect = "vectors.binding"
+data = { len = 121, byte = 9 }
+expect = "ok"
+
+[[case.step]]
+op = "settle"
+
+[[case.step]]
+op = "expect_announces"
+node = "a"
+aspect = "vectors.binding"
+heard = [{ from = "b", data = { len = 121, byte = 9 } }]
+dropped = 0
+
+[[case.step]]
+op = "set_announce_data"
+node = "b"
+aspect = "vectors.binding"
+data = { len = 0, byte = 0 }
+expect = "ok"
+
+[[case.step]]
+op = "settle"
+
+[[case.step]]
+op = "expect_announces"
+node = "a"
+aspect = "vectors.binding"
+heard = [{ from = "b", data = { len = 0, byte = 0 } }]
+dropped = 0
