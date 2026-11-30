@@ -2323,6 +2323,19 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 - **What it doesn't do:** read the file again while running. Changing the list means restarting the daemon.
 - **Revisit when:** operators need to change the list without a restart, or two listeners need different lists.
 
+### D130. The reference's interface access codes observed (ADR 0017 decision 5)
+
+- **Why:** ADR 0017 decision 5 builds access codes compatible with the reference's, after observing them from its behaviour and public descriptions, not its code.
+- **Choice:**
+  - **The rig takes the settings,** and two reference peers ran through the frame proxy in fifteen variations (`interop/ifac_capture.py`, `interop/captures/ifac.jsonl`).
+  - **What it showed** is in ADR 0004's "Interface access codes" section:
+    - the flag is the top bit of the first byte;
+    - a code adds `ifac_size / 8` bytes, 16 by default over TCP;
+    - matching settings pass, and any mismatch is dropped silently both ways and logged;
+    - the rest of the packet is masked, differently for each packet.
+- **What it couldn't show:** how the name and passphrase become the signing key, which bytes are signed, which part of the signature a short code keeps, and how the mask is derived. The manual doesn't say either, and Kouneli can't make or check a code the reference accepts without them. How to fill that gap is the human's decision.
+- **Revisit when:** the human chooses how decision 5 proceeds, or the pin moves.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

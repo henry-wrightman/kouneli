@@ -56,6 +56,13 @@ Each test starts `kounelid` listening on 127.0.0.1 and the reference as its TCP 
   echo '[{"after": "c000", "send": "c00f01c0"}]' > ready.json
   target/interop/venv/bin/python -I interop/rnode_capture.py --kiss --flow-control CONFIG_DIR capture.jsonl ready.json 12 3 400
   ```
+- **`ifac_capture.py`:** runs two reference peers through `frame_proxy.py` with the interface access code settings varied: none, a network name, a passphrase, sizes from 8 to 512 bits, and mismatches. It records the frames, what each side received and the reference's log lines (ADR 0017 decision 5; ADR 0004, "Interface access codes"). `captures/ifac.jsonl` keeps one run:
+
+  ```sh
+  target/interop/venv/bin/python -I interop/ifac_capture.py "$PWD/target/interop/venv/bin/python" OUT_DIR
+  ```
+
+  `reference_peer.py` takes the settings as `--network-name`, `--passphrase` and `--ifac-size`.
 
 ## Rules
 

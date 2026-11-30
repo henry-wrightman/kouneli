@@ -216,6 +216,37 @@ The reference instance has two settings, `enable_stamping` and `enforce_stamps`,
 - **`kouneli-link`:** a single packet the reference sealed for that identity opens to its plaintext. *Confirmed*
 - A token, a sealed packet and an announce carry randomness or the time, so they are recorded once and checked by opening or verifying, not reproduced.
 
+## Interface access codes (2026-11-30)
+
+ADR 0017 decision 5 asks for the reference's interface access codes to be observed before Kouneli builds them, from behaviour and public descriptions, not its code. `interop/ifac_capture.py` ran two pinned 1.6.0 peers on 127.0.0.1, a TCP server and a client, joined through `frame_proxy.py`. Both ends were the reference, since Kouneli drops a packet with the flag. In each variation each side announced, then the client sent the server one packet. The access settings are the ones the manual names on an interface: `network_name`, `passphrase` and `ifac_size`, in bits. `interop/captures/ifac.jsonl` keeps every frame, both peers' destinations, identities and public keys, the settings, what each side received, and the reference's log lines. Fifteen variations ran:
+- no code;
+- a name, a passphrase, and both;
+- both at 8, 16, 64, 128, 256 and 512 bits;
+- a different passphrase, name or size on each side;
+- a code on one side only.
+
+- **The flag:** every packet sent on an interface with a code has the top bit of its first byte set, and none sent without one does. *Observed*
+- **The size:** a code adds exactly `ifac_size / 8` bytes to every packet, from 1 byte at 8 bits to 64 at 512. Over TCP, with no size given, it adds 16. The manual says only that the default suits the interface. *Observed*
+- **Matching settings pass:** with the same name, passphrase and size on both sides, announces, the packet and its proof all arrived. That held with a name alone, a passphrase alone, or both. *Observed*
+- **Anything else is dropped, silently and both ways.** The connection stays open. The reference logs each drop as an "IFAC violation" at debug level, in these cases:
+  - **Invalid code:** a different passphrase, a different name, or a different size, where 64 and 128 bits don't meet. A size mismatch counts as an invalid code, so a receiver evidently reads its own size of code. *Observed*
+  - **Missing flag:** a packet without the flag on an interface with a code. *Observed*
+  - **Unexpected flag:** a packet with the flag on an interface without one. Kouneli already does the same (`ParseError::UnsupportedFlags`). *Observed*
+- **The rest of the packet is masked.** With a code, neither peer's destination hash appears anywhere in a frame. The other seven bits of the first byte and the hops byte look random. Without a code both appear in the clear. *Observed*
+- **The mask differs from packet to packet.** Some plaintext prefixes are known:
+  - each side's announce: `01 00`, its destination, context 0;
+  - the client's packet: `00 00`, the server's destination, context 0;
+  - a 19-byte plain packet the client sends first, the same in every run.
+
+  Taking the code to sit right after the first two bytes, as the manual says, these prefixes give each frame's mask over the header, destination and context. Under one name and passphrase, every packet's mask was different. So it isn't a fixed keystream per network: it depends on the packet, presumably through its code. *Inferred*
+- **Not observable from behaviour, and not in the manual.** The manual says the interface derives an Ed25519 signing identity from the name and passphrase, signs the whole packet, and sends the signature, or part of it, as the code. It doesn't say:
+  - how the name and passphrase become that identity, or how they combine when both are given;
+  - which bytes are signed: before or after masking, with the flag set or not, and with the hops byte as sent or as received;
+  - which part of the 64-byte signature a shorter code keeps;
+  - how the mask is derived, and which bytes it covers.
+
+  Kouneli needs all four to send a code the reference accepts or to check one it sends. The captures can confirm a description of them, but they can't produce one.
+
 ## Not verified
 
 - The interop rig observed only the facts listed in the previous section. Every other *inferred* and *observe* fact can still change.
