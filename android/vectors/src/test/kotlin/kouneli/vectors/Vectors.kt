@@ -80,6 +80,29 @@ sealed interface Step {
         /** `null` for "ok", else the error kind. */
         val expect: String?,
     ) : Step
+
+    data class SetAnnounceData(
+        val node: String,
+        val aspect: String,
+        val data: List<Byte>,
+        /** `null` for "ok", else the announce data error kind. */
+        val expect: String?,
+    ) : Step
+
+    data class Announces(
+        val node: String,
+        val aspect: String,
+        /** `null` for "ok", else the announce data error kind. */
+        val expect: String?,
+    ) : Step
+
+    data class ExpectAnnounces(
+        val node: String,
+        val aspect: String,
+        /** Each announce in the order the stream yields it: the node that made it, and its data. */
+        val heard: List<Pair<String, List<Byte>>>,
+        val dropped: Long,
+    ) : Step
 }
 
 data class Case(
@@ -134,6 +157,9 @@ private fun step(element: JsonElement): Step {
         "define_group" -> only(step, "op", "node", "group", "aspect", "members", "expect")
         "forget_group" -> only(step, "op", "node", "group")
         "send_group" -> only(step, "op", "from", "group", "class", "payload", "tried", "expect")
+        "set_announce_data" -> only(step, "op", "node", "aspect", "data", "expect")
+        "announces" -> only(step, "op", "node", "aspect", "expect")
+        "expect_announces" -> only(step, "op", "node", "aspect", "heard", "dropped")
         else -> error("unknown op $op")
     }
     return when (step.text("op")) {
@@ -174,6 +200,23 @@ private fun step(element: JsonElement): Step {
             tried = step.names("tried"),
             expect = step.expect(),
         )
+        "set_announce_data" -> Step.SetAnnounceData(
+            node = step.text("node"),
+            aspect = step.text("aspect"),
+            data = data(step.getValue("data")),
+            expect = step.expect(),
+        )
+        "announces" -> Step.Announces(step.text("node"), step.text("aspect"), step.expect())
+        "expect_announces" -> Step.ExpectAnnounces(
+            node = step.text("node"),
+            aspect = step.text("aspect"),
+            heard = step.getValue("heard").jsonArray.map {
+                val heard = it.jsonObject
+                only(heard, "from", "data")
+                heard.text("from") to data(heard.getValue("data"))
+            },
+            dropped = step.getValue("dropped").jsonPrimitive.long,
+        )
         else -> Step.ExpectLinkQuality(
             node = step.text("node"),
             peer = step.text("peer"),
@@ -204,6 +247,22 @@ private fun payload(element: JsonElement): Payload {
         },
         byte = table.getValue("byte").jsonPrimitive.int.also { require(it in 0..255) },
     )
+}
+
+/** Announce data: `len` bytes of `byte`, or the bytes `hex` spells. */
+private fun data(element: JsonElement): List<Byte> {
+    val table = element.jsonObject
+    table["hex"]?.let { hex ->
+        only(table, "hex")
+        val digits = hex.jsonPrimitive.also { require(it.isString) }.content
+        require(Regex("([0-9a-fA-F]{2})*").matches(digits)) { "bad hex $digits" }
+        return digits.chunked(2).map { it.toInt(16).toByte() }
+    }
+    only(table, "len", "byte")
+    fun number(name: String) = table.getValue(name).jsonPrimitive.also { require(!it.isString) }.int
+    val len = number("len").also { require(it >= 0) }
+    val byte = number("byte").also { require(it in 0..255) }
+    return List(len) { byte.toByte() }
 }
 
 private fun priority(name: String): KouneliPriority = when (name) {

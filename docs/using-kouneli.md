@@ -190,8 +190,8 @@ Dropping the `Node` does the same, once its driver task next runs. Dropping a `N
 
 - **Starting:** `KouneliNode.start(context)`, from the Android library, keeps the keys in the app's no-backup directory (ADR 0009). That storage can't be read until the user has unlocked the phone since it booted. Call it only after that, not in Direct Boot, or it fails. Elsewhere, use `KouneliNode.start(dataDir, KouneliOptions())`.
 - **The node:** `register`, `listen`, `dial`, `openUdp`, `setRelaying`, `knowsPath`, `status` and `shutdown`. For Bluetooth, `kouneli.android.bluetooth.KouneliBluetooth(context, node).start()` advertises, scans and connects, and calls `openBluetooth` for you.
-- **The API:** `network()` gives an `KouneliNetwork`. It has suspending `send`, `sendWith` and `sendGroup`, plus `localIdentity`, `maxPayload`, `defineGroup`, `forgetGroup`, `subscribe` and `linkQuality`.
-- **Types:** destinations, identities and group ids are 16-byte arrays, and the wrong length is an error. Errors are `KouneliSendError` for sends and `KouneliError` otherwise.
+- **The API:** `network()` gives an `KouneliNetwork`. It has suspending `send`, `sendWith` and `sendGroup`, plus `localIdentity`, `maxPayload`, `defineGroup`, `forgetGroup`, `subscribe`, `setAnnounceData`, `announces` and `linkQuality`.
+- **Types:** destinations, identities and group ids are 16-byte arrays, and the wrong length is an error. Errors are `KouneliSendError` for sends, `KouneliAnnounceDataError` for announce data and streams, and `KouneliError` otherwise. Kotlin names them `…Exception`.
 - **No callbacks into Kotlin:** Kotlin pulls, with `recv()` on a stream and `delivered()` on a receipt.
 - **Stopping:** call `shutdown()` on the node. Then `close()` it, along with its networks, streams and receipts, or use `use { }`. Don't rely on garbage collection: UniFFI frees the native side on `close()`, and the node runs until its last reference is freed.
 

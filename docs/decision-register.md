@@ -2278,6 +2278,18 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 - **What it doesn't cover,** as ADR 0018 says: a node with more than 5 destinations already exceeds receivers' burst on each 10-minute round, and a peer that reconnects makes the node sign again (D33), which spends the pace. So anyone who can reconnect to one of the node's listeners about once a minute can hold a change back until the next periodic announce, at most 10 minutes. Until a waiting change goes out, a path request is answered with the announce last sent on its interface, with the old data.
 - **Revisit when:** item 16's radio measurements show the pace or the airtime of announces with data needs changing.
 
+### D127. Announce data in the bindings (ADR 0018)
+
+- **Why:** D125 left `kouneli-ffi` without either method, and `android/vectors`, which runs the shared vectors through the bindings, had no way to run `announce-data.toml`.
+- **Choice:**
+  - **`KouneliNetwork.set_announce_data(aspect, data)` and `announces(aspect)`,** taking the aspect as a string, as `subscribe` does.
+  - **Their errors are a type of their own, `KouneliAnnounceDataError`,** as sends have `KouneliSendError`: spec §12's cases, plus `InvalidAspect` for a name that isn't valid. `subscribe` refuses such a name with `KouneliError::InvalidInput`, but these methods have one error type each, so the name's refusal joins theirs. A case §12 adds later comes through as `Unsupported` until the bindings learn it.
+  - **`KouneliAnnounces`** has `try_recv`, `recv`, `queued` and `dropped`, as `KouneliInbound` does, yielding the record `KouneliHeardAnnounce { destination, identity, emission_time, data }`, with hashes as 16-byte arrays.
+  - **`android/vectors` learns the three steps,** mapping the error to the vectors' snake case.
+  - **The budget:** the human raised `kouneli-ffi`'s §3 budget to 1,800, leaving room for the bindings to follow §12.
+- **What it doesn't cover:** the Android library (`android/kouneli`) adds nothing over the generated Kotlin.
+- **Revisit when:** §12 adds an announce data error.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

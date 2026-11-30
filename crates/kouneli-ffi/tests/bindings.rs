@@ -12,8 +12,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use kouneli_ffi::{
-    KouneliBluetoothLink, KouneliDelivery, KouneliError, KouneliNode, KouneliOptions,
-    KouneliPriority, KouneliSendError,
+    KouneliAnnounceDataError, KouneliBluetoothLink, KouneliDelivery, KouneliError, KouneliNode,
+    KouneliOptions, KouneliPriority, KouneliSendError,
 };
 use support::{DEFAULTS, Dir, block_on, send_when_reachable, start};
 
@@ -328,4 +328,68 @@ fn kouneli_mode_is_off_by_default_and_can_be_turned_on_through_the_bindings() {
             .status()
             .kouneli_mode
     );
+}
+
+#[test]
+fn announce_data_and_its_changes_reach_a_listener_through_the_bindings() {
+    let (dir_a, dir_b) = (Dir::new(0o700), Dir::new(0o700));
+    let (a, b) = (start(&dir_a), start(&dir_b));
+    let (heard, at_b) = (a.network().announces("kizuna.peers").unwrap(), b.network());
+    at_b.set_announce_data("kizuna.peers", vec![7; 121])
+        .unwrap();
+    let to_b = b.register("kizuna.peers").unwrap();
+    b.dial(&block_on(a.listen("127.0.0.1:0")).unwrap()).unwrap();
+
+    let first = block_on(heard.recv()).unwrap();
+    assert_eq!((first.destination, first.data), (to_b, vec![7; 121]));
+    assert_eq!(first.identity, at_b.local_identity());
+    at_b.set_announce_data("kizuna.peers", vec![8]).unwrap();
+    let started = Instant::now();
+    while heard.queued() == 0 && started.elapsed() < Duration::from_secs(10) {
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        heard.queued(),
+        1,
+        "the change arrives without waiting for a timer"
+    );
+    let changed = heard.try_recv().unwrap();
+    assert_eq!(changed.data, vec![8]);
+    assert!(changed.emission_time > first.emission_time);
+    assert_eq!((heard.queued(), heard.dropped()), (0, 0));
+    assert!(heard.try_recv().is_none());
+}
+
+#[test]
+fn announce_data_refusals_cross_the_bindings() {
+    use KouneliAnnounceDataError::{
+        Closed, InvalidAspect, Reserved, ReservedAspect, TooLarge, TooManyAspects, TooManyStreams,
+    };
+    let dir = Dir::new(0o700);
+    let node = start(&dir);
+    let network = node.network();
+    let set = |aspect: &str, data: &[u8]| network.set_announce_data(aspect, data.to_vec()).err();
+    let open = |aspect: &str| network.announces(aspect).err();
+    assert_eq!(set("app.a", &[0; 257]), Some(TooLarge { max: 256 }));
+    assert_eq!(TooLarge { max: 256 }.to_string(), "TooLarge { max: 256 }");
+    assert_eq!(set("app.a", b"\0ami\x01"), Some(Reserved));
+    assert_eq!(set("ami.node", b"x"), Some(ReservedAspect));
+    assert_eq!(open("ami.node"), Some(ReservedAspect));
+    assert_eq!(set("no..dots", b"x"), Some(InvalidAspect));
+    assert_eq!(open("no..dots"), Some(InvalidAspect));
+    let streams: Vec<_> = (0..16)
+        .map(|n| {
+            assert_eq!(set(&format!("app.a{n}"), b"x"), None);
+            network.announces(&format!("app.a{n}")).unwrap()
+        })
+        .collect();
+    assert_eq!(set("app.a16", b"x"), Some(TooManyAspects));
+    assert_eq!(open("app.a16"), Some(TooManyStreams));
+
+    node.shutdown();
+    assert_eq!(
+        (set("app.a0", b"y"), open("app.a0")),
+        (Some(Closed), Some(Closed))
+    );
+    assert!(block_on(streams[0].recv()).is_none());
 }

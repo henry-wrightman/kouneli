@@ -4,12 +4,12 @@ What changed in the public API (spec §12), in the vectors (`spec/vectors/`), an
 
 ## Since the rename
 
-Station identification on amateur channels (D106, D108, D110), the radio rules moved to a crate of their own (D109), `kounelid` taking a callsign and stopping cleanly (D111), the browser gateway's first parts (D113 to D117), TCP listeners counting IPv6 peers by block (D119), `kounelid` keeping room for its own interfaces (D120), flags for the listeners' limits (D121), full listeners evicting from their most crowded network group (D122), applications setting the data their announces carry (D124), hearing others' announces (D125), and announcing a change at once (D126). The commit to move to is named once this change merges. No packet's layout changed, though announces may now carry an application's data. §12 gained ADR 0018's API (D123): all of it is built. The vectors gain `announce-data.toml`, with three new steps: `set_announce_data`, `announces` and `expect_announces`. The gateway's WebSocket carries the same packets, one a binary message.
+Station identification on amateur channels (D106, D108, D110), the radio rules moved to a crate of their own (D109), `kounelid` taking a callsign and stopping cleanly (D111), the browser gateway's first parts (D113 to D117), TCP listeners counting IPv6 peers by block (D119), `kounelid` keeping room for its own interfaces (D120), flags for the listeners' limits (D121), full listeners evicting from their most crowded network group (D122), applications setting the data their announces carry (D124), hearing others' announces (D125), announcing a change at once (D126), and both through the bindings (D127). The commit to move to is named once this change merges. No packet's layout changed, though announces may now carry an application's data. §12 gained ADR 0018's API (D123): all of it is built. The vectors gain `announce-data.toml`, with three new steps: `set_announce_data`, `announces` and `expect_announces`. The gateway's WebSocket carries the same packets, one a binary message.
 
 ### What breaks the build
 
-- **`Network` has a new method, `set_announce_data`** (spec §12, D124), with no default. A type of your own that implements `Network`, such as a test double, needs it; return `Err(AnnounceDataError::Unsupported)` if it carries none. `AnnounceDataError` is new, in `kouneli-types` and re-exported from `kouneli-core`. `kouneli-ffi` doesn't offer it yet.
-- **`Network` has another new method, `announces`** (spec §12, D125), with no default either. A type of your own that implements `Network` needs it; return `Err(AnnounceDataError::Unsupported)` if it hears none. `kouneli-ffi` doesn't offer it yet.
+- **`Network` has a new method, `set_announce_data`** (spec §12, D124), with no default. A type of your own that implements `Network`, such as a test double, needs it; return `Err(AnnounceDataError::Unsupported)` if it carries none. `AnnounceDataError` is new, in `kouneli-types` and re-exported from `kouneli-core`.
+- **`Network` has another new method, `announces`** (spec §12, D125), with no default either. A type of your own that implements `Network` needs it; return `Err(AnnounceDataError::Unsupported)` if it hears none.
 - **`AdmissionConfig` has four new fields,** `verify_gateway`, `verify_proofs_gateway`, `verify_own_links_gateway` and `new_paths_gateway`: the browser gateway's shared budgets (D117). A literal that lists every field needs them; one ending in `..AdmissionConfig::default()` doesn't.
 - **`RunConfig` has new fields, `interfaces` (D120) and `listen_config` (D121).** A literal that lists every field needs them; one ending in `..RunConfig::default()` doesn't.
 - **`RunConfig::rnode` is boxed,** `Option<Box<(PathBuf, RnodeConfig)>>`, as `kiss` and `gateway` are, so a command stays small (D121). Read it with `as_deref()`.
@@ -44,6 +44,7 @@ Station identification on amateur channels (D106, D108, D110), the radio rules m
 - **`kounelid run --interfaces N`** and `kounelid::interface_args::needed`, the most interfaces a configuration could have open (D120).
 - **`kounelid run --listen-connections N`, `--listen-per-address N` and `--listen-per-site N`,** each listener's limits, and the module `kounelid::listen_args` naming them (D121).
 - **`kounelid run --gateway`,** with `--gateway-origin` and `--gateway-connections` (D116), and `ArgsError::Origins`.
+- **Kotlin:** `KouneliNetwork.setAnnounceData` and `announces`, the stream `KouneliAnnounces` of `KouneliHeardAnnounce` records, and the error `KouneliAnnounceDataException` (D127). `android/vectors` runs the three new steps.
 
 ### What doesn't change
 

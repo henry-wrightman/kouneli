@@ -51,6 +51,18 @@ private fun run(case: Case, nodes: Nodes) {
             is Step.ForgetGroup ->
                 nodes.forgetGroup(step.node, groups.ids.getValue(step.group).toByteArray())
             is Step.SendGroup -> sendGroup(step, nodes, groups, sent, at)
+            is Step.SetAnnounceData -> {
+                val result = nodes.setAnnounceData(step.node, step.aspect, step.data.toByteArray())
+                assertEquals(step.expect, result, at)
+            }
+            is Step.Announces -> assertEquals(step.expect, nodes.announces(step.node, step.aspect), at)
+            is Step.ExpectAnnounces -> {
+                // Naming a destination announces it to every node first.
+                val expected = step.heard.map { (from, data) ->
+                    listOf(nodes.destination(from, step.aspect).toList(), nodes.identity(from), data)
+                }
+                assertEquals(expected to step.dropped, nodes.drainAnnounces(step.node, step.aspect), at)
+            }
         }
     }
 }

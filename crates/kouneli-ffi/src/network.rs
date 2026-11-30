@@ -7,9 +7,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use kouneli_core::{Inbound, Network, SendOptions, SendReceipt};
+use kouneli_core::{Aspect, Inbound, Network, SendOptions, SendReceipt};
 use kouneli_runner::NetworkHandle;
 
+use crate::announces::{KouneliAnnounceDataError, KouneliAnnounces};
 use crate::group::KouneliGroupReceipt;
 use crate::types::{
     self, KouneliDelivery, KouneliError, KouneliLinkQuality, KouneliMessage, KouneliPriority,
@@ -140,6 +141,39 @@ impl KouneliNetwork {
     pub fn subscribe(&self, aspect: &str) -> Result<Arc<KouneliInbound>, KouneliError> {
         let aspect = types::aspect(aspect)?;
         Ok(Arc::new(KouneliInbound(self.0.subscribe(&aspect))))
+    }
+
+    /// Sets the bytes this node's announces of `aspect` carry for other
+    /// applications, at most 256; empty clears them. A change to a
+    /// destination already announced goes out at once, within the node's
+    /// pace (spec §12, ADR 0018).
+    ///
+    /// # Errors
+    ///
+    /// A [`KouneliAnnounceDataError`] as spec §12 gives, or
+    /// [`KouneliAnnounceDataError::InvalidAspect`].
+    pub fn set_announce_data(
+        &self,
+        aspect: &str,
+        data: Vec<u8>,
+    ) -> Result<(), KouneliAnnounceDataError> {
+        let aspect = Aspect::new(aspect).map_err(|_| KouneliAnnounceDataError::InvalidAspect)?;
+        Ok(self.0.set_announce_data(&aspect, Bytes::from(data))?)
+    }
+
+    /// A bounded stream of the announces other nodes make of `aspect`,
+    /// each later than the last taken for its destination. It registers
+    /// no destination.
+    ///
+    /// # Errors
+    ///
+    /// As [`KouneliNetwork::set_announce_data`].
+    pub fn announces(
+        &self,
+        aspect: &str,
+    ) -> Result<Arc<KouneliAnnounces>, KouneliAnnounceDataError> {
+        let aspect = Aspect::new(aspect).map_err(|_| KouneliAnnounceDataError::InvalidAspect)?;
+        Ok(Arc::new(KouneliAnnounces(self.0.announces(&aspect)?)))
     }
 
     /// `peer`'s link quality, if a link to it is open.
