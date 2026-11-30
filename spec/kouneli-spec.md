@@ -60,7 +60,7 @@ Status: draft for Phase 0. Values marked *provisional* must be confirmed by meas
 | `kouneli-route` | Announces, path tables, bandwidth budgets | types, wire | 5,500 |
 | `kouneli-link` | Encrypted sessions, delivery | types, crypto, wire | 6,500 |
 | `kouneli-radio` | Radio rules with no I/O: each region's limits, airtime, the transmit gate and station identification (§7) | types, wire | 2,500 |
-| `kouneli-iface` | Interface drivers: TCP, UDP, RNode serial or Bluetooth, KISS TNCs | types, wire, radio | 9,000 |
+| `kouneli-iface` | Interface drivers: TCP, UDP, RNode serial or Bluetooth, KISS TNCs | types, wire, radio | 9,500 |
 | `kouneli-transfer` | Chunked transfer: splitting, reassembly and its limits | types, crypto | 2,000 |
 | `kouneli-delivery` | What becomes of a sent message: single packets awaiting proofs, messages awaiting a link's acknowledgement, duplicate suppression, and messages held for a recipient (ADR 0012) | types, crypto, wire, route, link | 2,000 |
 | `kouneli-mode` | Kouneli mode (§11): the capability field in announces, `ami.node`'s messages, and the keys group delivery's stage 2 uses (ADR 0013, ADR 0016) | types, crypto, wire | 4,500 |
