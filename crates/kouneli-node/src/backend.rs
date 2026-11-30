@@ -8,8 +8,8 @@ use bytes::Bytes;
 use kouneli_core::Backend;
 use kouneli_route::Millis;
 use kouneli_types::{
-    Aspect, Destination, GroupId, IdentityHash, LinkQuality, Priority, SendError, SendOptions,
-    SendReceipt,
+    AnnounceDataError, Aspect, Destination, GroupId, IdentityHash, LinkQuality, Priority,
+    SendError, SendOptions, SendReceipt,
 };
 
 use crate::Engine;
@@ -68,6 +68,10 @@ impl<C: Fn() -> Millis + Send + Sync> Backend for NodeBackend<C> {
         let destination = self.engine().register(aspect, now);
         self.notify();
         destination
+    }
+
+    fn set_announce_data(&self, aspect: &Aspect, data: Bytes) -> Result<(), AnnounceDataError> {
+        self.engine().set_announce_data(aspect, data)
     }
 
     fn is_local(&self, to: &Destination) -> bool {

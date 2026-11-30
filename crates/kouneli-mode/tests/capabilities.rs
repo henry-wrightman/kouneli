@@ -4,7 +4,9 @@
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
 
-use kouneli_mode::{Capabilities, FIELD_LEN, Peers, VERSION, field, read_field};
+use kouneli_mode::{
+    Capabilities, FIELD_LEN, Peers, VERSION, after_field, field, opens_with_field, read_field,
+};
 use kouneli_types::IdentityHash;
 
 #[test]
@@ -116,4 +118,35 @@ fn res_1_the_peer_table_forgets_the_least_recently_heard_first() {
 fn res_1_the_default_bound_is_one_per_known_destination() {
     assert_eq!(Peers::new().max(), kouneli_mode::PEERS_MAX);
     assert_eq!(kouneli_mode::PEERS_MAX, 16_384);
+}
+
+#[test]
+fn readers_strip_the_field_of_any_version_and_keep_the_rest() {
+    let mut app_data = field(Capabilities::GROUPS).to_vec();
+    app_data.extend_from_slice(b"binding");
+    assert_eq!(after_field(&app_data), b"binding");
+    app_data[4] = 9; // a version this reader doesn't know: still 7 bytes (ADR 0018)
+    assert_eq!(after_field(&app_data), b"binding");
+    assert_eq!(after_field(b"no field here"), b"no field here");
+    assert_eq!(after_field(&[0x00, b'a', b'm']), [0x00, b'a', b'm']);
+    assert_eq!(after_field(&[0x00, b'a', b'm', b'i', 1]), b"", "cut short");
+    assert_eq!(
+        after_field(&field(Capabilities::GROUPS)),
+        b"",
+        "the field alone"
+    );
+}
+
+#[test]
+fn data_opens_with_the_field_when_its_first_4_bytes_are_the_magic() {
+    assert!(opens_with_field(&[0x00, b'a', b'm', b'i']));
+    assert!(opens_with_field(&field(Capabilities::NONE)));
+    for data in [
+        &b""[..],
+        &[0x00, b'a', b'm'],
+        &[0x01, b'a', b'm', b'i'],
+        b"ami",
+    ] {
+        assert!(!opens_with_field(data), "{data:?}");
+    }
 }

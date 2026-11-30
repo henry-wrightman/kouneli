@@ -95,6 +95,13 @@ pub const GROUPS_MAX: usize = 16;
 /// The longest a send may ask to be held: seven days (spec §12, ADR 0012).
 pub const HOLD_MAX: core::time::Duration = core::time::Duration::from_secs(7 * 24 * 60 * 60);
 
+/// Bytes of application data a destination's announce carries at most
+/// (spec §12, ADR 0018).
+pub const ANNOUNCE_DATA_MAX: usize = 256;
+
+/// Aspects a node holds announce data for at once (spec §12, ADR 0018).
+pub const ANNOUNCE_DATA_ASPECTS_MAX: usize = 16;
+
 // Checked when the crate builds, so a bad edit can't compile.
 const _: () = assert!(ENCRYPTED_MDU < PLAIN_MDU && PLAIN_MDU < MTU);
 const _: () = assert!(ENCRYPTED_MDU < LINK_MDU && LINK_MDU < PLAIN_MDU);

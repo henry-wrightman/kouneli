@@ -3,8 +3,8 @@
 
 use bytes::Bytes;
 use kouneli_types::{
-    Aspect, Destination, GroupId, IdentityHash, LinkQuality, Priority, SendError, SendOptions,
-    SendReceipt,
+    AnnounceDataError, Aspect, Destination, GroupId, IdentityHash, LinkQuality, Priority,
+    SendError, SendOptions, SendReceipt,
 };
 
 /// What a node needs from the protocol underneath. A backend hands what it
@@ -91,6 +91,18 @@ pub trait Backend: Send + Sync {
     /// The application forgot `group`, and any keys for it go too.
     fn group_forgotten(&self, group: &GroupId) {
         let _ = group;
+    }
+
+    /// Sets the data the node's destination for `aspect` announces, before
+    /// or after it is registered; empty clears it (spec §12, ADR 0018).
+    ///
+    /// # Errors
+    ///
+    /// The section 12 reasons it is refused, or
+    /// [`AnnounceDataError::Unsupported`] if this backend doesn't carry it.
+    fn set_announce_data(&self, aspect: &Aspect, data: Bytes) -> Result<(), AnnounceDataError> {
+        let _ = (aspect, data);
+        Err(AnnounceDataError::Unsupported)
     }
 
     /// Recent round-trip time and loss to `peer`, if a link is open (D14).

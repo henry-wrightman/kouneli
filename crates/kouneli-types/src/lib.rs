@@ -19,7 +19,7 @@ mod quality;
 mod receipt;
 
 pub use aspect::{ASPECT_MAX_LEN, Aspect, AspectError};
-pub use error::{GroupError, SendError};
+pub use error::{AnnounceDataError, GroupError, SendError};
 pub use group::{GroupDelivery, GroupReceipt};
 pub use hash::{Destination, GroupId, IdentityHash, TRUNCATED_HASH_LEN};
 pub use interface::InterfaceId;

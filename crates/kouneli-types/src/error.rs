@@ -93,3 +93,45 @@ impl fmt::Display for GroupError {
 }
 
 impl std::error::Error for GroupError {}
+
+/// Why announce data wasn't set (spec §12, ADR 0018).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum AnnounceDataError {
+    /// The data is longer than an announce carries for an application.
+    TooLarge {
+        /// Bytes an announce carries.
+        max: usize,
+    },
+    /// The data opens with Kouneli mode's `0x00 a m i`, which readers would
+    /// take for its field.
+    Reserved,
+    /// The aspect is `ami.node`, Kouneli mode's own.
+    ReservedAspect,
+    /// The node already holds data for as many aspects as it may.
+    TooManyAspects,
+    /// The node already has as many announce streams as it may.
+    TooManyStreams,
+    /// The node is shutting down.
+    Closed,
+    /// This node doesn't offer the operation yet.
+    Unsupported,
+}
+
+impl fmt::Display for AnnounceDataError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TooLarge { max } => write!(f, "announce data is at most {max} bytes"),
+            Self::Reserved => f.write_str("announce data can't open with Kouneli mode's field"),
+            Self::ReservedAspect => f.write_str("ami.node is Kouneli mode's own"),
+            Self::TooManyAspects => {
+                f.write_str("the node holds announce data for as many aspects as it may")
+            }
+            Self::TooManyStreams => f.write_str("the node has as many announce streams as it may"),
+            Self::Closed => f.write_str("the node is shutting down"),
+            Self::Unsupported => f.write_str("this node doesn't offer announce data yet"),
+        }
+    }
+}
+
+impl std::error::Error for AnnounceDataError {}

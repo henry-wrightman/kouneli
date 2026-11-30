@@ -4,6 +4,7 @@
 //! arrived, and takes frames to send.
 
 mod announce;
+mod announce_data;
 mod driver;
 mod error;
 mod forward;
@@ -58,6 +59,8 @@ pub struct Engine {
     router: Router,
     inboxes: Inboxes,
     destinations: BTreeMap<Destination, NameHash>,
+    /// Applications' announce data by name, registered or not (ADR 0018).
+    announce_data: BTreeMap<[u8; kouneli_wire::NAME_HASH_LEN], bytes::Bytes>,
     /// The announce last sent for each destination on each interface (D44).
     announced: BTreeMap<(Destination, InterfaceId), SignedAnnounce>,
     interfaces: BTreeSet<InterfaceId>,
@@ -102,6 +105,7 @@ impl Engine {
             router: Router::new(router).map_err(|_| NodeError::Config)?,
             inboxes,
             destinations: BTreeMap::new(),
+            announce_data: BTreeMap::new(),
             announced: BTreeMap::new(),
             interfaces: BTreeSet::new(),
             next_announce: Millis(0),

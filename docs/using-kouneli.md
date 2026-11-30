@@ -157,6 +157,16 @@ A group is a fixed list of destinations, such as a Kizuna zone's validators.
 - **Full streams drop.** When a stream is full, the lowest class present loses its oldest message, and a lower class never displaces a higher one. `dropped()` counts the drops, and `len()` is what's queued. Read promptly.
 - **Keep the `Inbound`.** Every handle to one aspect shares one queue, so a second `subscribe` gives you a second reader of the same messages, not a copy of them. The stream ends when its last handle is dropped. After that, messages to the aspect are discarded, and link messages are still acknowledged.
 
+## Announce data
+
+`set_announce_data(&aspect, data)` puts up to 256 bytes in the announces of your destination for `aspect`, so nodes that hear them learn something before they ever reach you (ADR 0018). Ithrane puts a validator's signed binding there.
+
+- **Set it before `subscribe`** when you have it at start: the data then goes in the destination's first announce. A change after that goes out with the destination's next periodic announce, normally within 10 minutes, and path-request answers carry the old data until then. Empty data clears it.
+- **It is public and signed only by your node's identity.** Anyone can copy it into an announce of their own, so readers check that it names the identity that announced it. Make it self-delimiting: a reader may find bytes after it.
+- **Refused, never cut short:** more than 256 bytes, data opening with `0x00 a m i` (Kouneli mode's field), the aspect `ami.node`, and data for more than 16 aspects at once.
+- **It isn't kept across restarts.** Set it again after starting.
+- **Hearing others' announce data** comes with `announces`, not yet built.
+
 ## Shutting down
 
 `Node::shutdown` closes the node:

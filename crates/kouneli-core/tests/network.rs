@@ -13,8 +13,8 @@ use bytes::Bytes;
 use common::block_on;
 use kouneli_core::{Backend, InboundConfig, Inboxes, Kouneli, Network};
 use kouneli_types::{
-    Aspect, Delivery, Destination, GroupId, IdentityHash, LinkQuality, Priority, SendError,
-    SendReceipt,
+    AnnounceDataError, Aspect, Delivery, Destination, GroupId, IdentityHash, LinkQuality, Priority,
+    SendError, SendReceipt,
 };
 
 /// A backend that delivers every send back to its own node.
@@ -166,6 +166,17 @@ fn after_close_nothing_is_registered_and_group_sends_are_closed_too() {
     let group = GroupId::from_bytes([3; 16]);
     let result = block_on(ami.send_group(&group, Priority::Bulk, Bytes::new()));
     assert_eq!(result.err(), Some(SendError::Closed));
+}
+
+#[test]
+fn announce_data_goes_to_the_backend_until_the_node_closes() {
+    let ami = node();
+    let data = Bytes::from_static(b"binding");
+    let set = ami.set_announce_data(&aspect("kizuna.zone"), data.clone());
+    assert_eq!(set, Err(AnnounceDataError::Unsupported), "this backend's");
+    ami.close();
+    let set = ami.set_announce_data(&aspect("kizuna.zone"), data);
+    assert_eq!(set, Err(AnnounceDataError::Closed));
 }
 
 #[test]
