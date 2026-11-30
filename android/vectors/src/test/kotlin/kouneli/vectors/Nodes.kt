@@ -9,6 +9,8 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
 import kotlinx.coroutines.runBlocking
+import uniffi.kouneli_ffi.KouneliAnnounceDataException
+import uniffi.kouneli_ffi.KouneliAnnounces
 import uniffi.kouneli_ffi.KouneliException
 import uniffi.kouneli_ffi.KouneliInbound
 import uniffi.kouneli_ffi.KouneliNetwork
@@ -37,6 +39,7 @@ class Nodes(names: List<String>, capacity: Int?) : AutoCloseable {
     private val networks: Map<String, KouneliNetwork> = nodes.mapValues { it.value.network() }
     private val streams = mutableMapOf<Pair<String, String>, KouneliInbound>()
     private val registered = mutableSetOf<Pair<String, String>>()
+    private val announceStreams = mutableMapOf<Pair<String, String>, KouneliAnnounces>()
 
     init {
         val all = names.map { nodes.getValue(it) }
@@ -144,6 +147,36 @@ class Nodes(names: List<String>, capacity: Int?) : AutoCloseable {
             emptyList<Pair<List<Byte>, Boolean>>() to kind(error)
         }
 
+    /** Sets announce data: `null`, or the error kind in the vectors' snake case. */
+    fun setAnnounceData(node: String, aspect: String, data: ByteArray): String? =
+        try {
+            networks.getValue(node).setAnnounceData(aspect, data)
+            null
+        } catch (error: KouneliAnnounceDataException) {
+            announceKind(error)
+        }
+
+    /** Opens an announce stream, in place of any open for the same node and aspect. */
+    fun announces(node: String, aspect: String): String? =
+        try {
+            val stream = networks.getValue(node).announces(aspect)
+            announceStreams.put(node to aspect, stream)?.close()
+            null
+        } catch (error: KouneliAnnounceDataException) {
+            announceKind(error)
+        }
+
+    /** Every announce the stream holds, as destination, identity and data, and its drop count. */
+    fun drainAnnounces(node: String, aspect: String): Pair<List<List<List<Byte>>>, Long> {
+        val stream = announceStreams.getValue(node to aspect)
+        val heard = generateSequence { stream.tryRecv() }
+            .map { listOf(it.destination.toList(), it.identity.toList(), it.data.toList()) }
+            .toList()
+        return heard to stream.dropped().toLong()
+    }
+
+    fun identity(node: String): List<Byte> = networks.getValue(node).localIdentity().toList()
+
     fun linkQuality(node: String, peer: String): Boolean =
         networks.getValue(node).linkQuality(networks.getValue(peer).localIdentity()) != null
 
@@ -158,6 +191,7 @@ class Nodes(names: List<String>, capacity: Int?) : AutoCloseable {
 
     override fun close() {
         streams.values.forEach { it.close() }
+        announceStreams.values.forEach { it.close() }
         networks.values.forEach { it.close() }
         nodes.values.forEach { it.close() }
         dirs.forEach { it.toFile().deleteRecursively() }
@@ -175,6 +209,18 @@ private fun kind(error: KouneliSendException): String = when (error) {
     is KouneliSendException.InvalidDestination -> "invalid_destination"
     is KouneliSendException.UnknownGroup -> "unknown_group"
     is KouneliSendException.HoldFull -> "hold_full"
+}
+
+/** An announce data error in the vectors' snake case. */
+private fun announceKind(error: KouneliAnnounceDataException): String = when (error) {
+    is KouneliAnnounceDataException.TooLarge -> "too_large"
+    is KouneliAnnounceDataException.Reserved -> "reserved"
+    is KouneliAnnounceDataException.ReservedAspect -> "reserved_aspect"
+    is KouneliAnnounceDataException.TooManyAspects -> "too_many_aspects"
+    is KouneliAnnounceDataException.TooManyStreams -> "too_many_streams"
+    is KouneliAnnounceDataException.Closed -> "closed"
+    is KouneliAnnounceDataException.Unsupported -> "unsupported"
+    is KouneliAnnounceDataException.InvalidAspect -> "invalid_aspect"
 }
 
 /**
