@@ -183,7 +183,7 @@ Delivery receipts are signed by the recipient, so senders and applications can p
 
 These are versioned and negotiated per peer. A peer that doesn't support them still interoperates in compatibility mode. Those that travel between nodes are Kouneli mode, carried in ordinary packets that reference relays carry; native mode (§4) isn't needed for them (ADR 0013):
 
-- A node that offers Kouneli mode starts the app data of every announce it makes with 7 bytes: `0x00`, the ASCII bytes `ami`, a version byte and a 16-bit set of capabilities. A peer's capabilities are those in the newest announce from its identity, by emission time, the one heard last on a tie; an announce without the field means none. Within a version a bit's meaning never changes, unknown bits are ignored, and a higher version than the reader knows means none. The field ships with the first capability.
+- A node that offers Kouneli mode starts the app data of every announce it makes with 7 bytes: `0x00`, the ASCII bytes `ami`, a version byte and a 16-bit set of capabilities. A peer's capabilities are those in the newest announce from its identity, by emission time, the one heard last on a tie; an announce without the field means none. Within a version a bit's meaning never changes, unknown bits are ignored, and a higher version than the reader knows means none. The field ships with the first capability. It is 7 bytes in every version, so readers can find what follows it; a field of another length would take other leading bytes. An application's announce data (§12) follows it (ADR 0018).
 - Kouneli-mode messages go to the peer's `ami.node` destination, named `ami` with the aspect `node` under its identity. It is announced every 6 hours, not when an interface opens, and in answer to a path request with a freshly signed announce. Each message starts with a version byte and a type byte; unknown ones are dropped and counted, and none reaches an application stream. A message that changes state proves its sender, on an identified link or with the sender's signature over contents that can't be replayed.
 
 - **Priority classes:** `control`, `consensus`, `payment`, `sync`, `bulk`, from highest to lowest. `control` is always sent first. Under sustained load, the other classes share each interface's sending by weight, 8, 4, 2 and 1 from `consensus` down, so higher classes send most and lower classes still move; a class with nothing waiting leaves its share to the others.
@@ -297,6 +297,10 @@ pub trait Network: Send + Sync {
         -> Result<GroupReceipt, SendError>;
     fn subscribe(&self, aspect: &Aspect) -> Inbound; // bounded stream
     fn link_quality(&self, peer: &IdentityHash) -> Option<LinkQuality>;
+    fn set_announce_data(&self, aspect: &Aspect, data: Bytes)
+        -> Result<(), AnnounceDataError>;
+    fn announces(&self, aspect: &Aspect)
+        -> Result<Announces, AnnounceDataError>; // bounded stream
 }
 
 #[non_exhaustive]
@@ -328,6 +332,26 @@ pub enum GroupError {
     TooManyMembers { max: usize },  // above the members a group may have
     TooManyGroups { max: usize },   // above the groups a node may hold
     Closed,                         // the node is shutting down
+}
+
+#[non_exhaustive]
+pub enum AnnounceDataError {
+    TooLarge { max: usize },        // above 256 bytes
+    Reserved,                       // data opening with Kouneli mode's 0x00 a m i
+    ReservedAspect,                 // ami.node, Kouneli mode's own
+    TooManyAspects,                 // data held for 16 aspects already
+    TooManyStreams,                 // 16 announce streams already
+    Closed,                         // the node is shutting down
+    Unsupported,                    // this node doesn't offer the operation yet
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct HeardAnnounce {
+    pub destination: Destination,
+    pub identity: IdentityHash,
+    pub emission_time: u64, // Unix seconds, signed (§8)
+    pub data: Bytes,        // the application's bytes, Kouneli mode's field stripped
 }
 
 pub fn group_id(members: &[Destination]) -> GroupId; // the same on every node
@@ -387,6 +411,11 @@ Rules:
 - A send with a hold keeps the message for up to that long, at most 7 days, and sends it again when its recipient appears, until the recipient's proof or its link's acknowledgement arrives, or the hold ends (ADR 0012). It never returns `NoPath`: with no path or no keys yet, the message waits for the recipient's announce. Each attempt is encrypted afresh, goes over an open link if there is one, never opens one, and attempts are spaced at least one proof wait apart, doubling, 16 at most. The receipt stays `Pending` while held, becomes `Delivered` on the proof or acknowledgement of any attempt, and `Unconfirmed` when the hold ends, the attempts run out or the node closes. A hold of zero is `send`.
 - A held message may arrive more than once, since a proof can be lost after its message arrived. Held messages aren't kept across restarts.
 - A node holds at most 32 messages for each destination and 512 in all; a send with a hold past either returns `HoldFull`.
+- `set_announce_data` sets the data the node's destination for `aspect` announces (ADR 0018). Above 256 bytes it is refused, never cut short. It may be called before `subscribe`, and the data then goes in the destination's first announce. Empty data clears it, which revokes nothing a node already heard. Data opening with Kouneli mode's bytes `0x00 a m i`, data for `ami.node`, and data for more than 16 aspects at once are refused. The data isn't kept across restarts.
+- A change is signed into a fresh announce on every interface as soon as the node's pace allows: 5 at once, then one a minute, taken by every announce the node signs (§8). Until then, path requests are answered with the announce last sent.
+- An announce carries Kouneli mode's field when the node offers it (§11), then the application's data. `HeardAnnounce::data` is the signed bytes after the announce's random hash, a ratchet included if the context flag says there is one, with a leading Kouneli-mode field of any version stripped. A reference sender's stamp stays in it. Kouneli checks only that the identity's key signed it: applications make their data self-delimiting and check that it names the announcing identity.
+- `announces` yields every verified announce for the aspect's name, from any identity but the node's own, that is later by emission time than the last it delivered for that destination, whatever routing did with it. The node remembers the last delivered for 4,096 destinations, forgetting the one updated longest ago. It registers no destination. Handles to one aspect share one stream, and a node has at most 16.
+- An announce stream holds 256 announces, bounded apart from the message streams' total. A newer announce for a destination already queued replaces it in place; when the stream is full, the oldest is dropped and counted. It yields announces in the order they arrived; nothing orders them by emission time across destinations. `Announces` offers `try_recv` and `async fn recv` as `Inbound` does, and after the node closes yields what it holds, then `None`.
 - The API is identical in the real backends and the simulator.
 - Conformance test vectors for this API live in `spec/vectors/` and are shared with Kizuna.
 

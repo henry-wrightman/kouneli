@@ -1,6 +1,6 @@
 # ADR 0018: Application data in announces
 
-Status: proposed (2026-11-29), Phase 3 item 22. It adds to the §12 API shared with Ithrane, a protected change in both repositories: the human's spec §11 and §12 patch, with shared vectors. The wire format doesn't change.
+Status: accepted (2026-11-29, the human), Phase 3 item 22 (D123). It adds to the §12 API shared with Ithrane, a protected change in both repositories: the human's spec §11 and §12 patch, with shared vectors. The wire format doesn't change.
 
 ## Context
 
@@ -15,7 +15,7 @@ Status: proposed (2026-11-29), Phase 3 item 22. It adds to the §12 API shared w
 - **Limits on hearing announces:** per-interface and node-wide signature checks before verification. After it, routing charges a new or replacing announce to one routing change a minute per identity, with a burst of 5, across all its destinations, and to 30 new destinations a minute per interface (§8, §13, D20). A `Kept` announce (later, but on a lower-ranked interface, D83) isn't charged or recorded as seen.
 - **A node's own announces:** a destination is announced when it is registered, when an interface opens and every 10 minutes, all of the node's destinations together; `ami.node` every 6 hours. A path request is answered with the last announce sent on that interface. Own announces leave ahead of every class and outside the 2% announce budget, which binds only relayed ones (D21, D30).
 
-## Decisions (proposed)
+## Decisions
 
 ### 1. An application sets the data its destination announces
 
