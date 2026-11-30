@@ -5,19 +5,22 @@
 //! a bounded number from any one address or IPv6 site (ADR 0017), and closes
 //! one that sends no valid frame for a while. A full acceptor evicts from its
 //! most crowded network group for a newcomer whose group, with it, would
-//! still hold fewer (D122). Dialled connections are the node's own choice, so they have no idle timeout and use TCP keepalive
+//! still hold fewer (D122), and it may keep slots for listed peers, whom it
+//! never evicts (ADR 0017 decision 3). Dialled connections are the node's own choice, so they have no idle timeout and use TCP keepalive
 //! instead. Either way a peer that stops reading is closed after the write
 //! timeout. Listeners bind only the addresses given (D12).
 //!
 //! Every function here spawns tasks on the caller's Tokio runtime, and
 //! panics outside one, as Tokio does.
 
+mod peers;
 mod slots;
 #[cfg(test)]
 mod tests;
 
 use std::io;
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::Duration;
 
 use kouneli_types::InterfaceId;
@@ -31,6 +34,7 @@ use tokio::time::{Instant, timeout};
 
 use crate::driver::Uplink;
 use crate::{FrameDecoder, Interface, InterfaceKind, encode_frame};
+pub use peers::{PEERS_MAX, PeerList, PeerListError};
 use slots::{Slot, Slots};
 
 /// Largest read from a connection: bounds the frames one read yields.
@@ -40,7 +44,7 @@ const READ_LEN: usize = 4_096;
 const MAX_WAIT: Duration = Duration::from_secs(86_400);
 
 /// TCP driver settings. All *provisional*.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TcpConfig {
     /// How long an accepted connection may go without a valid frame.
     pub idle: Duration,
@@ -57,6 +61,11 @@ pub struct TcpConfig {
     /// allocation. IPv4 addresses have no site. As with the other limits, 0
     /// refuses every connection it covers: here, every IPv6 peer.
     pub max_per_site: usize,
+    /// Peers an acceptor keeps slots for and never evicts.
+    pub peers: Arc<PeerList>,
+    /// Of `max_connections`, the slots only `peers` may use. With all of
+    /// them kept, an acceptor takes listed peers only.
+    pub kept_slots: usize,
 }
 
 impl Default for TcpConfig {
@@ -68,6 +77,8 @@ impl Default for TcpConfig {
             max_connections: 16,
             max_per_address: 4,
             max_per_site: 8,
+            peers: Arc::default(),
+            kept_slots: 0,
         }
     }
 }
@@ -93,7 +104,7 @@ pub async fn connect_tcp(
     let stream = timeout(config.connect_timeout.min(MAX_WAIT), socket.connect(addr))
         .await
         .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
-    Ok(start(id, stream, config, None, None))
+    Ok(start(id, stream, &config, None, None))
 }
 
 /// Listens on `addr`, one of the addresses configured (D12).
@@ -104,17 +115,19 @@ pub async fn connect_tcp(
 pub async fn listen_tcp(addr: SocketAddr, config: TcpConfig) -> io::Result<TcpAcceptor> {
     Ok(TcpAcceptor {
         listener: TcpListener::bind(addr).await?,
-        config,
         slots: Slots::new(
             config.max_connections,
             config.max_per_address,
             config.max_per_site,
-        ),
+        )
+        .keeping(config.kept_slots, Arc::clone(&config.peers)),
+        config,
     })
 }
 
 /// Accepts connections within [`TcpConfig::max_connections`],
-/// [`TcpConfig::max_per_address`] and [`TcpConfig::max_per_site`].
+/// [`TcpConfig::max_per_address`] and [`TcpConfig::max_per_site`], keeping
+/// [`TcpConfig::kept_slots`] for [`TcpConfig::peers`].
 #[derive(Debug)]
 pub struct TcpAcceptor {
     listener: TcpListener,
@@ -134,10 +147,11 @@ impl TcpAcceptor {
 
     /// Waits for the next connection the acceptor has room for and returns
     /// it as interface `id`. Connections past a limit are closed at once.
-    /// When only the total is reached, the newest connection of the most
-    /// crowded network group (IPv4 /16, IPv6 /32) is closed to make room,
-    /// if the newcomer's group, with it, would hold fewer than that group
-    /// holds now.
+    /// When only the total is reached, or for an unlisted peer the slots not
+    /// kept, the newest unlisted connection of the most crowded network group
+    /// (IPv4 /16, IPv6 /32) is closed to make room, if the newcomer's group,
+    /// with it, would hold fewer than that group holds now. A listed
+    /// newcomer counts as a group of its own.
     ///
     /// # Errors
     ///
@@ -154,7 +168,7 @@ impl TcpAcceptor {
             return Ok(start(
                 id,
                 stream,
-                self.config,
+                &self.config,
                 Some(self.config.idle),
                 Some(slot),
             ));
@@ -167,7 +181,7 @@ impl TcpAcceptor {
 fn start(
     id: InterfaceId,
     stream: TcpStream,
-    config: TcpConfig,
+    config: &TcpConfig,
     idle: Option<Duration>,
     slot: Option<Slot>,
 ) -> Interface {

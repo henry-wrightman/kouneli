@@ -156,3 +156,100 @@ fn every_count_comes_back() {
     assert_eq!(counts.total, 0);
     assert!(counts.by_address.is_empty() && counts.by_site.is_empty());
 }
+
+/// Slots with `kept` of `total` for 10.0.0.0/16.
+fn keeping(total: usize, per_address: usize, kept: usize) -> Slots {
+    let peers = super::super::PeerList::parse("10.0.0.0/16").unwrap();
+    Slots::new(total, per_address, 8).keeping(kept, std::sync::Arc::new(peers))
+}
+
+#[test]
+fn others_never_take_a_kept_slot() {
+    let slots = keeping(3, 4, 1);
+    let shared = ["10.1.0.1", "10.2.0.1"].map(|a| slots.reserve(v4(a)).unwrap());
+    assert!(
+        slots.reserve(v4("10.3.0.1")).is_none(),
+        "only the kept slot is free"
+    );
+    let listed = slots.reserve(v4("10.0.0.1"));
+    assert!(listed.is_some() && !shared.iter().any(evicted));
+    assert!(
+        slots.reserve(v4("10.0.0.2")).is_none(),
+        "every slot is held"
+    );
+}
+
+#[test]
+fn listed_peers_are_not_evicted_for_others() {
+    let slots = keeping(2, 4, 0);
+    let listed = ["10.0.0.1", "10.0.0.2"].map(|a| slots.reserve(v4(a)).unwrap());
+    assert!(slots.reserve(v4("10.1.0.1")).is_none(), "nothing to evict");
+    assert!(!listed.iter().any(evicted));
+}
+
+#[test]
+fn a_listed_peer_evicts_others_as_any_newcomer_does() {
+    let slots = keeping(3, 4, 1);
+    let others = ["10.1.0.1", "10.1.0.2"].map(|a| slots.reserve(v4(a)).unwrap());
+    let _kept = slots.reserve(v4("10.0.0.1")).unwrap();
+    let newcomer = slots.reserve(v4("10.0.0.2"));
+    assert!(newcomer.is_some(), "10.1/16 holds the most");
+    assert_eq!(others.each_ref().map(evicted), [false, true]);
+    assert!(
+        slots.reserve(v4("10.0.0.3")).is_none(),
+        "no group holds 2 of the others"
+    );
+}
+
+#[test]
+fn with_every_slot_kept_only_listed_peers_get_in() {
+    for kept in [2, 3] {
+        let slots = keeping(2, 4, kept);
+        assert!(slots.reserve(v4("10.1.0.1")).is_none(), "kept {kept}");
+        let listed = [slots.reserve(v4("10.0.0.1")), slots.reserve(v4("10.0.0.2"))];
+        assert!(listed.iter().all(Option::is_some), "kept {kept}");
+    }
+}
+
+#[test]
+fn listed_peers_keep_the_address_limit() {
+    let slots = keeping(4, 1, 2);
+    let held = slots.reserve(v4("10.0.0.1"));
+    assert!(held.is_some() && slots.reserve(v4("10.0.0.1")).is_none());
+}
+
+#[test]
+fn a_listed_peer_in_a_shared_slot_stays_and_its_count_comes_back() {
+    let slots = keeping(3, 4, 1);
+    let listed = ["10.0.0.1", "10.0.0.2"].map(|a| slots.reserve(v4(a)).unwrap());
+    let other = slots.reserve(v4("10.1.0.1")).unwrap();
+    assert!(
+        slots.reserve(v4("10.2.0.1")).is_none(),
+        "only the other could go"
+    );
+    assert!(!listed.iter().chain([&other]).any(evicted));
+    drop((listed, other));
+    let counts = super::lock(&slots.counts);
+    assert_eq!((counts.total, counts.listed), (0, 0));
+}
+
+#[test]
+fn strangers_sharing_a_listed_peers_group_dont_keep_it_out() {
+    let peers = super::super::PeerList::parse("10.0.0.0/24").unwrap();
+    let slots = Slots::new(6, 4, 8).keeping(1, std::sync::Arc::new(peers));
+    let _kept = slots.reserve(v4("10.0.0.1")).unwrap();
+    let others: Vec<_> = ["10.0.1.1", "10.0.2.1", "10.1.0.1", "10.1.0.2", "10.1.0.3"]
+        .map(|a| slots.reserve(v4(a)).unwrap())
+        .into();
+    let listed = slots.reserve(v4("10.0.0.9"));
+    assert!(
+        listed.is_some(),
+        "as a stranger from an empty group would be"
+    );
+    let closed: Vec<bool> = others.iter().map(evicted).collect();
+    assert_eq!(
+        closed,
+        [false, false, false, false, true],
+        "10.1/16's newest"
+    );
+}

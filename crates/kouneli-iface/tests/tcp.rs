@@ -9,8 +9,8 @@ use std::future::Future;
 use std::time::Duration;
 
 use kouneli_iface::{
-    IfaceError, Interface, InterfaceKind, QUEUE_LEN, TcpConfig, connect_tcp, encode_frame,
-    listen_tcp,
+    IfaceError, Interface, InterfaceKind, PeerList, QUEUE_LEN, TcpConfig, connect_tcp,
+    encode_frame, listen_tcp,
 };
 use kouneli_types::InterfaceId;
 use kouneli_types::limits::MTU;
@@ -37,7 +37,7 @@ async fn recv(interface: &mut Interface) -> Option<Vec<u8>> {
 }
 
 async fn pair(config: TcpConfig) -> (Interface, Interface) {
-    let acceptor = listen_tcp("127.0.0.1:0".parse().unwrap(), config)
+    let acceptor = listen_tcp("127.0.0.1:0".parse().unwrap(), config.clone())
         .await
         .unwrap();
     let addr = acceptor.local_addr().unwrap();
@@ -159,7 +159,7 @@ fn res_1_an_acceptor_holds_at_most_its_connections() {
             max_connections: 1,
             ..TcpConfig::default()
         };
-        let acceptor = listen_tcp("127.0.0.1:0".parse().unwrap(), config)
+        let acceptor = listen_tcp("127.0.0.1:0".parse().unwrap(), config.clone())
             .await
             .unwrap();
         let addr = acceptor.local_addr().unwrap();
@@ -282,5 +282,36 @@ fn valid_frames_keep_an_accepted_connection_open() {
             sleep(Duration::from_millis(150)).await;
         }
         assert!(!b.is_closed());
+    });
+}
+
+/// Whether a listener keeping every slot for `listed` accepts a loopback
+/// peer: it is accepted, or closed at once.
+async fn kept_for(listed: &str) -> bool {
+    let config = TcpConfig {
+        peers: std::sync::Arc::new(PeerList::parse(listed).unwrap()),
+        kept_slots: 1,
+        max_connections: 1,
+        ..TcpConfig::default()
+    };
+    let acceptor = listen_tcp("127.0.0.1:0".parse().unwrap(), config)
+        .await
+        .unwrap();
+    let mut raw = TcpStream::connect(acceptor.local_addr().unwrap())
+        .await
+        .unwrap();
+    let wait = Duration::from_millis(500);
+    let accepted = timeout(wait, acceptor.accept(InterfaceId::new(2))).await;
+    let mut rest = Vec::new();
+    let closed = timeout(wait, raw.read_to_end(&mut rest)).await.is_ok();
+    assert_ne!(accepted.is_ok(), closed, "accepted, or else closed");
+    accepted.is_ok()
+}
+
+#[test]
+fn a_listener_kept_for_listed_peers_takes_only_them() {
+    run(async {
+        assert!(kept_for("127.0.0.0/8").await);
+        assert!(!kept_for("10.0.0.0/8").await);
     });
 }

@@ -276,7 +276,7 @@ fn listener_limits_apply_to_every_listener() {
     let Ok(Command::Run(config)) = parse(args("run --data d --listen 0.0.0.0:4242")) else {
         panic!("should parse");
     };
-    assert_eq!(config.listen_config, kouneli_iface::TcpConfig::default());
+    assert_eq!(*config.listen_config, kouneli_iface::TcpConfig::default());
     let line = "run --data d --listen 0.0.0.0:4242 --listen 0.0.0.0:4243 \
                 --listen-connections 8 --listen-per-address 2 --listen-per-site 3";
     let Ok(Command::Run(config)) = parse(args(line)) else {

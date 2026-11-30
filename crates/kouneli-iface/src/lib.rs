@@ -37,5 +37,7 @@ pub use kind::{IfaceError, InterfaceKind, datagram};
 pub use kouneli_radio as radio;
 pub use kouneli_types::InterfaceId;
 pub use on_air::Drivers;
-pub use tcp::{TcpAcceptor, TcpConfig, connect_tcp, listen_tcp};
+pub use tcp::{
+    PEERS_MAX, PeerList, PeerListError, TcpAcceptor, TcpConfig, connect_tcp, listen_tcp,
+};
 pub use udp::open_udp;
