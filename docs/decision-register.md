@@ -2211,6 +2211,21 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 - **What it doesn't do:** the kept slots and peer list (`--listen-peers`, `--listen-kept`), which come with decision 3; a per-address limit above the total is taken, and the total binds.
 - **Revisit when:** two listeners need different limits, or decision 3 lands.
 
+### D122. A full listener evicts from its most crowded network group (ADR 0017 decision 2)
+
+- **Why:** a full listener refused every newcomer, and 19 bytes of junk every 10 minutes kept each slot. An attacker with a few addresses held a public listener shut.
+- **Choice:**
+  - **Groups:** an IPv4 /16, or an IPv6 /32. A mapped IPv4 address is in its IPv4 group, as for the blocks (D119).
+  - **When only the total is reached,** the listener counts its connections by group. If the newcomer's group, with it, would hold fewer than the most crowded group holds now, the newest connection of the most crowded group is closed and the newcomer takes its slot; on a tie, the newest among the tied groups. Otherwise the newcomer is closed, as before.
+  - **The address and site limits refuse first.** A group holds its own blocks and sites, so evicting from another group never makes room under them.
+  - **The evicted slot is given back at once,** under the same lock that reserves the newcomer's, so concurrent accepts can't pass the total. Its reader and writer are then stopped, even if the connection's tasks are handed over only after.
+  - **The cost:** counting groups walks the connections held, at most the total, on each accept made when full.
+- **What it doesn't do:**
+  - **Look at what a connection sends:** junk passes framing, so ADR 0017 chose not to.
+  - **Protect honest peers in a crowded group:** many peers in one cloud provider's /16 or /32 are evicted first. Kept slots for listed peers (decision 3) cover validators.
+  - **Close the interface-table gap (D120):** each eviction frees a slot before routing forgets the evicted interface, so routing may briefly hold one more for each eviction under way.
+- **Revisit when:** decision 3 lands, or field data shows honest peers evicted.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

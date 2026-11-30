@@ -4,7 +4,7 @@ What changed in the public API (spec §12), in the vectors (`spec/vectors/`), an
 
 ## Since the rename
 
-Station identification on amateur channels (D106, D108, D110), the radio rules moved to a crate of their own (D109), `kounelid` taking a callsign and stopping cleanly (D111), the browser gateway's first parts (D113 to D117), TCP listeners counting IPv6 peers by block (D119), `kounelid` keeping room for its own interfaces (D120), and flags for the listeners' limits (D121). The commit to move to is named once this change merges. No packet on the wire changed, and §12 and the vectors are unchanged; the gateway's WebSocket carries the same packets, one a binary message.
+Station identification on amateur channels (D106, D108, D110), the radio rules moved to a crate of their own (D109), `kounelid` taking a callsign and stopping cleanly (D111), the browser gateway's first parts (D113 to D117), TCP listeners counting IPv6 peers by block (D119), `kounelid` keeping room for its own interfaces (D120), flags for the listeners' limits (D121), and full listeners evicting from their most crowded network group (D122). The commit to move to is named once this change merges. No packet on the wire changed, and §12 and the vectors are unchanged; the gateway's WebSocket carries the same packets, one a binary message.
 
 ### What breaks the build
 
@@ -23,6 +23,7 @@ Station identification on amateur channels (D106, D108, D110), the radio rules m
 - **An amateur RNode with no callsign is refused** (`ConfigError::Amateur`), where it was taken. With one, it identifies before its first packet, on the interval while it sends, and as it stops.
 - **`kounelid run` refuses a configuration whose accepted connections could fill the interface table** (`ArgsError::Interfaces`, D120): every listener and the gateway full, plus each `--connect`, `--udp` and radio, past the table. Four `--listen` fill the default 64. `--interfaces N` sets the table's size.
 - **A TCP listener counts an IPv6 peer by its /64 block,** for `max_per_address`, where it counted each address, and holds at most `max_per_site` from one /48 (D119). An IPv4-mapped address counts as its IPv4 address. IPv4 peers are counted as before.
+- **A full TCP listener evicts rather than refuses** (D122). When only `max_connections` is reached, it closes the newest connection of its most crowded network group, an IPv4 /16 or IPv6 /32, and takes the newcomer, if the newcomer's group, with it, would hold fewer than that group holds now. Otherwise the newcomer is closed, as before. The evicted connection's interface ends as if its peer had closed. `max_per_address` and `max_per_site` still refuse before any eviction.
 - **A radio's driver identifying as it stops outlives its interface,** for as long as the last frame it sent is on air. An application that wants that identification sent waits for it before the process exits (D111):
   - `Node::radios_stopped()`, after `Node::shutdown()`, waits until no radio driver the node opened is running, and `Node::radios_running()` counts them;
   - for an `Rnode` or `Kiss` used without the runner, `drivers()` gives a `kouneli_iface::Drivers`, whose `running()` counts its drivers still running.
