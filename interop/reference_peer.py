@@ -29,6 +29,13 @@ default as in the reference:
     --stamping        the instance's `enable_stamping` setting
     --enforce-stamps  the instance's `enforce_stamps` setting
 
+and, each taking a value, the interface's access code settings as the
+manual names them (ADR 0017 decision 5), none by default:
+
+    --network-name NAME   the interface's `network_name`
+    --passphrase TEXT     the interface's `passphrase`
+    --ifac-size BITS      the interface's `ifac_size`, 8 to 512
+
 With stamping on, the announces it emits carry stamps of value
 STAMP_VALUE, not the reference's default of 25: a stamp is proof of work,
 on one core, so 25 takes about a minute on average and often several,
@@ -117,7 +124,13 @@ def interface_config(port):
 STAMP_VALUE = 8
 
 
-def write_config(config_dir, port, transport):
+def access_config(values):
+    """The interface's access code lines, for the settings given."""
+    names = {"--network-name": "network_name", "--passphrase": "passphrase", "--ifac-size": "ifac_size"}
+    return "".join(f"    {names[flag]} = {value}\n" for flag, value in values.items())
+
+
+def write_config(config_dir, port, transport, access=""):
     os.makedirs(config_dir, exist_ok=True)
     with open(os.path.join(config_dir, "config"), "w", encoding="utf-8") as config:
         config.write(
@@ -133,7 +146,7 @@ def write_config(config_dir, port, transport):
             f"  destination_value = {STAMP_VALUE}\n"
             "\n"
             "[interfaces]\n"
-            "  [[Kouneli]]\n" + interface_config(port)
+            "  [[Kouneli]]\n" + interface_config(port) + access
         )
 
 
@@ -229,15 +242,21 @@ def handle(command, inbound):
 
 
 FLAGS = ("--transport", "--stamping", "--enforce-stamps")
+VALUED = ("--network-name", "--passphrase", "--ifac-size")
 
 
 def main():
     args = sys.argv[1:]
     flags = set()
-    while args and args[0] in FLAGS:
-        flags.add(args.pop(0))
+    values = {}
+    while args and (args[0] in FLAGS or args[0] in VALUED):
+        flag = args.pop(0)
+        if flag in VALUED:
+            values[flag] = args.pop(0)
+        else:
+            flags.add(flag)
     config_dir, port, app, aspects = args[0], args[1], args[2], args[3:]
-    write_config(config_dir, port, "--transport" in flags)
+    write_config(config_dir, port, "--transport" in flags, access_config(values))
     RNS.Reticulum(
         configdir=config_dir,
         logdest=RNS.LOG_FILE,
