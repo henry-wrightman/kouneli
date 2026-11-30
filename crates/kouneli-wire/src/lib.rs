@@ -11,6 +11,7 @@
 //! parser for that payload accepts it: those parsers reject trailing bytes,
 //! and announces must pass verification before routing sees them (§8).
 
+mod access;
 mod announce;
 mod emission;
 mod flags;
@@ -20,6 +21,7 @@ mod naming;
 mod packet;
 mod path_request;
 
+pub use access::{ACCESS_CODE_MAX, ACCESS_FLAG, AccessCode, AccessCodeError, AccessError};
 pub use announce::{
     ANNOUNCE_MIN_LEN, Announce, AnnounceError, RANDOM_HASH_LEN, RATCHET_LEN, SignedAnnounce,
     VerifiedAnnounce, sign_announce,
