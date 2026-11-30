@@ -30,6 +30,11 @@ impl Engine {
         let Some(signed) = self.sign_announce(name, now) else {
             return;
         };
+        // Every open interface gets it, so no change to its data waits. With
+        // none open, opening one announces it anyway.
+        if interfaces.len() == self.interfaces.len() {
+            self.announce_data.changed.retain(|n| n != name.as_bytes());
+        }
         for interface in interfaces {
             self.announced
                 .insert((signed.destination(), *interface), signed.clone());
@@ -71,7 +76,22 @@ impl Engine {
         // Kouneli mode's field while the node offers it (ADR 0013), then the
         // application's data (ADR 0018).
         let app_data = self.app_data_for(&name);
-        sign_announce(&self.keys, &name, &random, None, &app_data).ok()
+        let signed = sign_announce(&self.keys, &name, &random, None, &app_data).ok()?;
+        self.announce_data.pace.spend(now);
+        Some(signed)
+    }
+
+    /// Announces every destination but `ami.node` on every interface when
+    /// the periodic announce is due, then whatever changes the pace allows.
+    pub(super) fn tick_announces(&mut self, now: Millis) {
+        if now >= self.next_announce {
+            self.next_announce = now.saturating_add(super::ANNOUNCE_INTERVAL);
+            let interfaces: Vec<InterfaceId> = self.interfaces.iter().copied().collect();
+            for name in self.timed_names() {
+                self.announce_fresh(name, &interfaces, now);
+            }
+        }
+        self.announce_changes(now);
     }
 
     /// Unix time is `unix_secs` at `now`, for announces' emission times

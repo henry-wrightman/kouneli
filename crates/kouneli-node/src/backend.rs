@@ -71,7 +71,10 @@ impl<C: Fn() -> Millis + Send + Sync> Backend for NodeBackend<C> {
     }
 
     fn set_announce_data(&self, aspect: &Aspect, data: Bytes) -> Result<(), AnnounceDataError> {
-        self.engine().set_announce_data(aspect, data)
+        let now = (self.clock)();
+        let set = self.engine().set_announce_data(aspect, data, now);
+        self.notify();
+        set
     }
 
     fn hears_announces(&self, aspect: &Aspect) -> Result<(), AnnounceDataError> {

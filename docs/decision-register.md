@@ -2266,6 +2266,18 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **announce a change at once:** decision 4.
 - **Revisit when:** decision 4 lands.
 
+### D126. Announcing a change at once, within the node's pace (ADR 0018 decision 4)
+
+- **Why:** D123; a validator's new binding should reach peers without waiting up to 10 minutes, but receivers charge one routing change a minute per identity, with a burst of 5, so changes paced only per destination would be refused far away.
+- **Choice:**
+  - **A change to a registered destination's data signs a fresh announce of it on every open interface,** at once if the pace allows, otherwise once it does. Setting the data it already has, clearing data it doesn't have, or setting data before the destination is registered signs nothing; the destination's first announce carries the data.
+  - **The pace is per identity:** a burst of 5 signatures, then one a minute, kept as the time its bucket is next full. Every announce the node signs takes from it, when it is signed: registering, the 10-minute timer, an interface opening, a fresh path-request answer and `ami.node`'s. Only a change waits for it, and signatures made while it is empty run up no debt.
+  - **A destination's changes while it waits go out as one announce,** with whatever data is held when it goes. Destinations go in the order they first changed, so one changed often can't starve another. Any announce of the destination signed for every open interface, such as the periodic one, ends its wait; one for a single new interface doesn't.
+  - **With no interface open, a change waits for one,** since opening an interface announces every destination anyway. The node's other announces still sign with none open, as before, and spend the pace.
+  - **`Engine::set_announce_data` takes the time,** as `register` does, and the backend tells its driver frames are queued. `Engine::next_wake` includes when a waiting change can go.
+- **What it doesn't cover,** as ADR 0018 says: a node with more than 5 destinations already exceeds receivers' burst on each 10-minute round, and a peer that reconnects makes the node sign again (D33), which spends the pace. So anyone who can reconnect to one of the node's listeners about once a minute can hold a change back until the next periodic announce, at most 10 minutes. Until a waiting change goes out, a path request is answered with the announce last sent on its interface, with the old data.
+- **Revisit when:** item 16's radio measurements show the pace or the airtime of announces with data needs changing.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

@@ -161,7 +161,7 @@ A group is a fixed list of destinations, such as a Kizuna zone's validators.
 
 `set_announce_data(&aspect, data)` puts up to 256 bytes in the announces of your destination for `aspect`, so nodes that hear them learn something before they ever reach you (ADR 0018). Ithrane puts a validator's signed binding there.
 
-- **Set it before `subscribe`** when you have it at start: the data then goes in the destination's first announce. A change after that goes out with the destination's next periodic announce, normally within 10 minutes, and path-request answers carry the old data until then. Empty data clears it.
+- **Set it before `subscribe`** when you have it at start: the data then goes in the destination's first announce. A change after that goes out at once on every interface, within the node's pace: 5 fresh announces at once, then one a minute, shared by every announce the node signs. Several changes to one destination while it waits go out as one announce, and path-request answers carry the old data until then. Peers reconnecting often spend the same pace, so a change can still take up to the next periodic announce, 10 minutes. Empty data clears it the same way.
 - **It is public and signed only by your node's identity.** Anyone can copy it into an announce of their own, so readers check that it names the identity that announced it. Make it self-delimiting: a reader may find bytes after it.
 - **Refused, never cut short:** more than 256 bytes, data opening with `0x00 a m i` (Kouneli mode's field), the aspect `ami.node`, and data for more than 16 aspects at once.
 - **It isn't kept across restarts.** Set it again after starting.
