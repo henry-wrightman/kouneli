@@ -141,7 +141,10 @@ async fn redial(addr: SocketAddr, config: TcpConfig, tasks: Tasks) {
     let mut wait = REDIAL_MIN;
     loop {
         let id = tasks.shared.next_id();
-        match tasks.unless_stopped(connect_tcp(id, addr, config)).await {
+        match tasks
+            .unless_stopped(connect_tcp(id, addr, config.clone()))
+            .await
+        {
             None => return,
             Some(Ok(interface)) => {
                 let since = Instant::now();

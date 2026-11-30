@@ -2290,6 +2290,23 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 - **What it doesn't cover:** the Android library (`android/kouneli`) adds nothing over the generated Kotlin.
 - **Revisit when:** §12 adds an announce data error.
 
+### D128. Room kept for listed peers (ADR 0017 decision 3)
+
+- **Why:** a listener under attack evicts from its most crowded network group (D122), so validators in a crowded cloud range went first, and one waiting to be dialled had no slot it could count on.
+- **Choice:**
+  - **`TcpConfig::peers`,** a `PeerList` of at most 256 address blocks (`PEERS_MAX`), and **`TcpConfig::kept_slots`,** how many of `max_connections` only listed peers may use. Kept slots are part of the total, not added to it, so D120's count of the interface table is unchanged. With every slot kept, or more, the listener takes listed peers only.
+  - **Others never use a kept slot.** An unlisted newcomer that finds the others' slots full evicts as D122 says, among unlisted connections only.
+  - **A listed peer's connection is never evicted,** whether it holds a kept slot or a shared one. A listed newcomer that finds every slot full evicts an unlisted connection by D122's rule, counting unlisted connections only, as a newcomer from a group of its own: it gets in whenever any group holds 2 or more, so strangers in its /16 can't keep it out, and it is never worse off than any stranger. Listed peers among themselves are first come, first served.
+  - **Listed peers are still within the address and site limits** (D119).
+  - **The list's text:** one block per line, `address/prefix` or a bare address for itself, with `#` comments and blank lines skipped. A prefix is 1 to 3 digits and no longer than the address. An address with bits set past its prefix is refused as a likely typo, not masked. Errors name the line. An IPv4 block holds its addresses whether the peer comes as IPv4 or IPv4-mapped IPv6, and no other IPv6 address; `::/0` holds everything.
+  - **`TcpConfig` is no longer `Copy`,** since the list is shared behind an `Arc`. The runner and `kounelid` clone it where they reused it, and `kounelid`'s `RunConfig::listen_config` is boxed, as `rnode` is (D121), to keep Clippy's `large_enum_variant` quiet.
+  - **A fuzz target,** `peers`, for the parser.
+  - **The budget:** the human raised `kouneli-iface`'s §3 budget to 10,000.
+- **What it doesn't do:**
+  - **`kounelid`'s flags,** `--listen-peers FILE` and `--listen-kept N` (ADR 0017 decision 6), which come in their own change;
+  - **protect peers behind a proxy** or other tenants of a listed cloud range, as ADR 0017 says.
+- **Revisit when:** `kounelid`'s flags land, or field data shows listed peers crowding each other out.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

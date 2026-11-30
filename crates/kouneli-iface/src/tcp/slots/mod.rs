@@ -9,6 +9,11 @@
 //! crowded network group, an IPv4 /16 or IPv6 /32, when the newcomer's group,
 //! with it, would hold fewer than that group holds now (ADR 0017 decision 2, D122). It doesn't look
 //! at what connections send, which junk can fake.
+//!
+//! Of the total, a number of slots may be kept for listed peers (ADR 0017
+//! decision 3). Others never use them, and a listed peer's connection is
+//! never evicted. A listed newcomer evicts others as a newcomer from a
+//! group of its own would, counting only others' connections.
 
 use std::collections::BTreeMap;
 use std::net::IpAddr;
@@ -16,12 +21,16 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tokio::task::AbortHandle;
 
+use super::PeerList;
+
 #[derive(Debug)]
 pub(super) struct Slots {
     counts: Arc<Mutex<Counts>>,
     max_total: usize,
     max_per_address: usize,
     max_per_site: usize,
+    kept: usize,
+    peers: Arc<PeerList>,
 }
 
 /// Where a connection comes from, as the limits count it.
@@ -65,16 +74,25 @@ enum Group {
     V6(u32),
 }
 
-/// Connections held: in all, by address block, by site, and each one by the
-/// order it came in. Each map holds at most one entry per connection held,
-/// so all are bounded by the total.
+/// Connections held: in all, from listed peers, by address block, by site,
+/// and each one by the order it came in. Each map holds at most one entry
+/// per connection held, so all are bounded by the total.
 #[derive(Debug, Default)]
 struct Counts {
     total: usize,
+    listed: usize,
     by_address: BTreeMap<Block, usize>,
     by_site: BTreeMap<u64, usize>,
-    held: BTreeMap<u64, (Block, Arc<Closer>)>,
+    held: BTreeMap<u64, Held>,
     next: u64,
+}
+
+/// One connection held: where it comes from, and whether that is listed.
+#[derive(Debug)]
+struct Held {
+    block: Block,
+    listed: bool,
+    closer: Arc<Closer>,
 }
 
 /// One connection's slot, given back when dropped unless it was evicted.
@@ -97,13 +115,27 @@ impl Slots {
             max_total,
             max_per_address,
             max_per_site,
+            kept: 0,
+            peers: Arc::default(),
+        }
+    }
+
+    /// The same slots with `kept` of the total, or all of it if more, only
+    /// for connections from `peers`.
+    pub(super) fn keeping(self, kept: usize, peers: Arc<PeerList>) -> Self {
+        Self {
+            kept,
+            peers,
+            ..self
         }
     }
 
     /// A slot for a connection from `address`, if every limit allows one,
-    /// evicting another connection when only the total is reached.
+    /// evicting another connection when only the total, or for an unlisted
+    /// peer the slots not kept, are full.
     pub(super) fn reserve(&self, address: IpAddr) -> Option<Slot> {
         let block = Block::of(address);
+        let listed = self.peers.contains(address);
         let mut counts = lock(&self.counts);
         let from_address = count(&counts.by_address, &block);
         let from_site = block.site().map_or(0, |site| count(&counts.by_site, &site));
@@ -111,16 +143,24 @@ impl Slots {
             return None;
         }
         // Another group's connection, so the newcomer's counts are as read.
-        let evicted = if counts.total >= self.max_total {
-            Some(counts.evict_for(block.group())?)
+        let others = counts.total.saturating_sub(counts.listed);
+        let shared = self.max_total.saturating_sub(self.kept);
+        let evicted = if counts.total >= self.max_total || (!listed && others >= shared) {
+            Some(counts.evict_for((!listed).then_some(block.group()))?)
         } else {
             None
         };
         let id = counts.next;
         counts.next = id.saturating_add(1);
         let closer = Arc::new(Closer::default());
-        counts.held.insert(id, (block, Arc::clone(&closer)));
+        let held = Held {
+            block,
+            listed,
+            closer: Arc::clone(&closer),
+        };
+        counts.held.insert(id, held);
         counts.total = counts.total.saturating_add(1);
+        counts.listed = counts.listed.saturating_add(usize::from(listed));
         counts
             .by_address
             .insert(block, from_address.saturating_add(1));
@@ -141,30 +181,36 @@ impl Slots {
 }
 
 impl Counts {
-    /// Forgets the newest connection of the most crowded group, if
-    /// `group`'s, with the newcomer, would hold fewer than it holds now, and
-    /// returns its closer.
-    fn evict_for(&mut self, group: Group) -> Option<Arc<Closer>> {
+    /// Forgets the newest connection of the most crowded group, if the
+    /// newcomer's `group`, with it, would hold fewer than it holds now, and
+    /// returns its closer. Listed peers' connections aren't counted or
+    /// evicted, and a listed newcomer, with no `group`, counts as one alone.
+    fn evict_for(&mut self, group: Option<Group>) -> Option<Arc<Closer>> {
         let mut sizes = BTreeMap::new();
-        for (block, _) in self.held.values() {
-            let size: &mut usize = sizes.entry(block.group()).or_default();
+        for held in self.held.values().filter(|held| !held.listed) {
+            let size: &mut usize = sizes.entry(held.block.group()).or_default();
             *size = size.saturating_add(1);
         }
         let most = sizes.values().copied().max()?;
-        if count(&sizes, &group).saturating_add(1) >= most {
+        if group
+            .map_or(0, |group| count(&sizes, &group))
+            .saturating_add(1)
+            >= most
+        {
             return None;
         }
         let (&id, _) = (self.held.iter().rev())
-            .find(|(_, (block, _))| count(&sizes, &block.group()) == most)?;
-        let (block, closer) = self.held.remove(&id)?;
-        self.forget(block);
-        Some(closer)
+            .find(|(_, held)| !held.listed && count(&sizes, &held.block.group()) == most)?;
+        let held = self.held.remove(&id)?;
+        self.forget(&held);
+        Some(held.closer)
     }
 
-    fn forget(&mut self, block: Block) {
+    fn forget(&mut self, held: &Held) {
         self.total = self.total.saturating_sub(1);
-        give_back(&mut self.by_address, block);
-        if let Some(site) = block.site() {
+        self.listed = self.listed.saturating_sub(usize::from(held.listed));
+        give_back(&mut self.by_address, held.block);
+        if let Some(site) = held.block.site() {
             give_back(&mut self.by_site, site);
         }
     }
@@ -180,8 +226,8 @@ impl Slot {
 impl Drop for Slot {
     fn drop(&mut self) {
         let mut counts = lock(&self.counts);
-        if let Some((block, _)) = counts.held.remove(&self.id) {
-            counts.forget(block);
+        if let Some(held) = counts.held.remove(&self.id) {
+            counts.forget(&held);
         }
     }
 }

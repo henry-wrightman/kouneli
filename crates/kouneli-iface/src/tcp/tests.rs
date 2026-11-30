@@ -27,7 +27,7 @@ fn an_evicted_connection_is_closed() {
             let (server, _) = listener.accept().await.unwrap();
             let slot = slots.reserve(address.parse().unwrap());
             let id = InterfaceId::new(u32::try_from(n).unwrap());
-            interfaces.push(start(id, server, TcpConfig::default(), None, slot));
+            interfaces.push(start(id, server, &TcpConfig::default(), None, slot));
         }
         let _newcomer = slots.reserve("10.1.0.1".parse().unwrap()).unwrap();
         let wait = Duration::from_secs(5);

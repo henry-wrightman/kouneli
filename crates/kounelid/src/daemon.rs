@@ -150,7 +150,7 @@ async fn open_interfaces(
 ) -> Result<(), RunError> {
     for addr in &config.listen {
         let bound = node
-            .listen(*addr, config.listen_config)
+            .listen(*addr, (*config.listen_config).clone())
             .await
             .map_err(|error| RunError::Interface(*addr, error))?;
         log(&format!("listening on {bound}"));

@@ -66,8 +66,9 @@ pub struct RunConfig {
     /// D120). Accepted connections must leave room for the daemon's own.
     pub interfaces: Option<u16>,
     /// Each `--listen`'s settings: `TcpConfig`'s defaults unless the
-    /// listener flags say otherwise (ADR 0017, D121).
-    pub listen_config: kouneli_iface::TcpConfig,
+    /// listener flags say otherwise (ADR 0017, D121). Boxed, as `rnode` is,
+    /// since a peer list made it large.
+    pub listen_config: Box<kouneli_iface::TcpConfig>,
 }
 
 pub use crate::usage::USAGE;
@@ -145,7 +146,7 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunConfig, ArgsEr
     config.inbound = inbound.config();
     let identification = callsign.finish()?;
     config.rnode = rnode.finish(identification)?.map(Box::new);
-    config.listen_config = listening.finish(!config.listen.is_empty())?;
+    config.listen_config = Box::new(listening.finish(!config.listen.is_empty())?);
     config.kiss = kiss.finish(identification)?.map(Box::new);
     config.gateway = gateway.finish(config.transport)?.map(Box::new);
     callsign_args::check_taken(&config, identification)?;
