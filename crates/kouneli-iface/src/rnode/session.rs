@@ -12,6 +12,8 @@ use core::mem::discriminant;
 use core::time::Duration;
 
 use super::{Command, DeviceFrame, RnodeError, encode_command, parse};
+use kouneli_types::limits::MTU;
+
 use crate::framing::{FrameDecoder, Framing};
 use crate::radio::{
     Channel, CodingRate, Identification, LimitError, RadioRules, Region, RegionError,
@@ -241,7 +243,8 @@ impl Session {
         Ok(Self {
             settings,
             rules,
-            decoder: FrameDecoder::with_framing(Framing::Kiss, usize::MAX),
+            // A packet and the command byte: no access codes on radios yet.
+            decoder: FrameDecoder::with_framing(Framing::Kiss, MTU.saturating_add(1)),
             state: State::Starting,
             bad_frames: 0,
         })

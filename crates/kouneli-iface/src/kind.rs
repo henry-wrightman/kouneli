@@ -79,6 +79,8 @@ pub enum IfaceError {
     QueueFull,
     /// The interface has closed.
     Closed,
+    /// A packet to seal with an access code that already has the flag.
+    Flagged,
 }
 
 impl fmt::Display for IfaceError {
@@ -88,6 +90,7 @@ impl fmt::Display for IfaceError {
             Self::TooShort => "shorter than a packet header",
             Self::QueueFull => "the interface's outbound queue is full",
             Self::Closed => "the interface has closed",
+            Self::Flagged => "the packet already has the access code flag",
         })
     }
 }

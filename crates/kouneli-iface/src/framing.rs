@@ -11,6 +11,7 @@
 //! drops so the interface's score can fall (spec §8).
 
 use kouneli_types::limits::MTU;
+use kouneli_wire::ACCESS_CODE_MAX;
 use kouneli_wire::HEADER_1_LEN;
 
 /// How frames are delimited and escaped on a byte stream.
@@ -68,11 +69,13 @@ impl Framing {
         }
     }
 
-    /// The longest frame kept: a packet, plus the command byte on serial.
+    /// The longest frame kept: a packet and the longest access code, plus
+    /// the command byte on serial (D132).
     const fn max_len(self) -> usize {
+        let coded = MTU.saturating_add(ACCESS_CODE_MAX);
         match self {
-            Self::Hdlc => MTU,
-            Self::Kiss => MTU.saturating_add(1),
+            Self::Hdlc => coded,
+            Self::Kiss => coded.saturating_add(1),
         }
     }
 
@@ -124,7 +127,8 @@ enum State {
 
 impl FrameDecoder {
     /// A TCP decoder for frames of at most `max_len` bytes once unescaped:
-    /// never more than the MTU, and never less than a header.
+    /// never more than the MTU and the longest access code, and never less
+    /// than a header.
     #[must_use]
     pub fn new(max_len: usize) -> Self {
         Self::with_framing(Framing::Hdlc, max_len)

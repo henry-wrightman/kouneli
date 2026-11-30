@@ -10,11 +10,12 @@ use std::time::Instant;
 
 use kouneli_types::InterfaceId;
 use kouneli_types::limits::MTU;
+use kouneli_wire::{ACCESS_FLAG, AccessError};
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 
 use crate::radio::{AirtimeLimit, LoraParams};
-use crate::{IfaceError, InterfaceKind};
+use crate::{Access, IfaceError, InterfaceKind};
 
 /// Packets each queue holds (*provisional*).
 pub const QUEUE_LEN: usize = 64;
@@ -39,6 +40,8 @@ pub struct Interface {
     /// A radio's LoRa settings and airtime limit, for its timing (D90),
     /// boxed so an interface handed back in an error stays small.
     air: Option<Box<(LoraParams, Option<AirtimeLimit>)>>,
+    /// The access code what it sends is sealed with (D132).
+    access: Option<Access>,
 }
 
 /// What an interface has dropped so far.
@@ -55,6 +58,11 @@ pub struct InterfaceStats {
     /// an amateur channel, that it couldn't read or encode, or while a KISS
     /// TNC is held (D64, D66, D104).
     pub refused_radio: u64,
+    /// Frames dropped for their access code: one that doesn't check, none
+    /// on an interface that needs one, or one on an interface without
+    /// (spec §13, D132). A frame too long for the interface counts as a bad
+    /// frame instead, whatever it carries.
+    pub refused_access: u64,
 }
 
 /// Counters the driver's tasks share with the interface.
@@ -64,6 +72,7 @@ struct Counters {
     refused_outgoing: AtomicU64,
     bad_frames: AtomicU64,
     refused_radio: AtomicU64,
+    refused_access: AtomicU64,
 }
 
 /// The reader's end of an interface: where received packets go, and the
@@ -74,6 +83,8 @@ pub struct Uplink {
     counters: Arc<Counters>,
     /// Packets that went on the air, and when each ended.
     sent: mpsc::Sender<(Vec<u8>, Instant)>,
+    /// The access code what it receives must carry (D132).
+    access: Option<Access>,
 }
 
 impl Uplink {
@@ -101,9 +112,33 @@ impl Uplink {
         let _ = self.sent.try_send((packet, ended));
     }
 
-    /// Hands a received packet up, or drops it, counted, while the inbound
-    /// queue is full. Returns false once the interface is gone.
-    pub fn deliver(&self, packet: Vec<u8>) -> bool {
+    /// The packet in a received `frame` once its access code checks, or
+    /// `None`, counted, for one dropped for its code (spec §13). Without a
+    /// code, a frame with the flag is dropped and any other passes as it is.
+    pub(crate) fn open(&self, frame: Vec<u8>) -> Option<Vec<u8>> {
+        let opened = match &self.access {
+            Some(access) => access.code().open(&frame).ok(),
+            None => frame
+                .first()
+                .is_none_or(|byte| byte & ACCESS_FLAG == 0)
+                .then_some(frame),
+        };
+        if opened.is_none() {
+            self.counters.refused_access.fetch_add(1, Ordering::Relaxed);
+        }
+        opened
+    }
+
+    /// Hands a received frame up once its access code checks, or drops it,
+    /// counted, while the inbound queue is full. Returns false once the
+    /// interface is gone.
+    pub fn deliver(&self, frame: Vec<u8>) -> bool {
+        self.open(frame).is_none_or(|packet| self.hand_up(packet))
+    }
+
+    /// Hands a packet up, or drops it, counted, while the inbound queue is
+    /// full. Returns false once the interface is gone.
+    pub(crate) fn hand_up(&self, packet: Vec<u8>) -> bool {
         match self.incoming.try_send(packet) {
             Ok(()) => true,
             Err(mpsc::error::TrySendError::Full(_)) => {
@@ -124,6 +159,18 @@ impl Interface {
         kind: InterfaceKind,
         local: Option<std::net::SocketAddr>,
     ) -> (Self, Uplink, mpsc::Receiver<Vec<u8>>) {
+        Self::with_access(id, kind, local, None)
+    }
+
+    /// As [`Interface::new`], sealing what it sends and opening what it
+    /// receives with `access`, if given (D132). Not for radios, whose
+    /// drivers report what they sent as it was queued.
+    pub(crate) fn with_access(
+        id: InterfaceId,
+        kind: InterfaceKind,
+        local: Option<std::net::SocketAddr>,
+        access: Option<Access>,
+    ) -> (Self, Uplink, mpsc::Receiver<Vec<u8>>) {
         let (incoming_tx, incoming) = mpsc::channel(QUEUE_LEN);
         let (outgoing, outgoing_rx) = mpsc::channel(QUEUE_LEN);
         let counters = Arc::new(Counters::default());
@@ -140,11 +187,13 @@ impl Interface {
             bitrate_bps: kind.default_bitrate_bps(),
             air: None,
             sent,
+            access: access.clone(),
         };
         let uplink = Uplink {
             incoming: incoming_tx,
             counters,
             sent: sent_tx,
+            access,
         };
         (interface, uplink, outgoing_rx)
     }
@@ -223,16 +272,27 @@ impl Interface {
         self.local
     }
 
-    /// Queues `packet` to send, without waiting.
+    /// Queues `packet` to send, without waiting, sealed with the interface's
+    /// access code if it has one.
     ///
     /// # Errors
     ///
     /// [`IfaceError::TooLarge`] over the MTU, [`IfaceError::QueueFull`] when
-    /// the outbound queue is full, or [`IfaceError::Closed`].
+    /// the outbound queue is full, or [`IfaceError::Closed`]. With an access
+    /// code, [`IfaceError::TooShort`] for a packet no code can seal, and
+    /// [`IfaceError::Flagged`] for one that already has the flag.
     pub fn send(&self, packet: Vec<u8>) -> Result<(), IfaceError> {
         if packet.len() > MTU {
             return Err(IfaceError::TooLarge);
         }
+        let packet = match &self.access {
+            Some(access) => access.code().seal(&packet).map_err(|error| match error {
+                AccessError::Flagged => IfaceError::Flagged,
+                // Past the MTU check, only a packet too short is left.
+                _ => IfaceError::TooShort,
+            })?,
+            None => packet,
+        };
         self.outgoing.try_send(packet).map_err(|error| match error {
             mpsc::error::TrySendError::Full(_) => {
                 self.counters
@@ -291,6 +351,7 @@ impl Interface {
             refused_outgoing: self.counters.refused_outgoing.load(Ordering::Relaxed),
             bad_frames: self.counters.bad_frames.load(Ordering::Relaxed),
             refused_radio: self.counters.refused_radio.load(Ordering::Relaxed),
+            refused_access: self.counters.refused_access.load(Ordering::Relaxed),
         }
     }
 }
@@ -304,21 +365,4 @@ impl Drop for Interface {
 }
 
 #[cfg(test)]
-mod tests {
-    use kouneli_types::InterfaceId;
-
-    use super::{Interface, QUEUE_LEN};
-    use crate::{IfaceError, InterfaceKind};
-
-    #[test]
-    fn res_1_has_room_until_the_outbound_queue_is_full() {
-        let (interface, _uplink, _outgoing) =
-            Interface::new(InterfaceId::new(1), InterfaceKind::Tcp, None);
-        for _ in 0..QUEUE_LEN {
-            assert!(interface.has_room());
-            interface.send(vec![0; 20]).unwrap();
-        }
-        assert!(!interface.has_room());
-        assert_eq!(interface.send(vec![0; 20]), Err(IfaceError::QueueFull));
-    }
-}
+mod tests;

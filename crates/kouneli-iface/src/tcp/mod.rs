@@ -33,7 +33,7 @@ use tokio::task::AbortHandle;
 use tokio::time::{Instant, timeout};
 
 use crate::driver::Uplink;
-use crate::{FrameDecoder, Interface, InterfaceKind, encode_frame};
+use crate::{Access, FrameDecoder, Interface, InterfaceKind, encode_frame};
 pub use peers::{PEERS_MAX, PeerList, PeerListError};
 use slots::{Slot, Slots};
 
@@ -66,6 +66,10 @@ pub struct TcpConfig {
     /// Of `max_connections`, the slots only `peers` may use. With all of
     /// them kept, an acceptor takes listed peers only.
     pub kept_slots: usize,
+    /// The access code every connection seals and opens with, dialled or
+    /// accepted (spec §6, D132). A frame whose code doesn't check is
+    /// dropped, counted, and doesn't keep an accepted connection from idling.
+    pub access: Option<Access>,
 }
 
 impl Default for TcpConfig {
@@ -79,6 +83,7 @@ impl Default for TcpConfig {
             max_per_site: 8,
             peers: Arc::default(),
             kept_slots: 0,
+            access: None,
         }
     }
 }
@@ -186,7 +191,9 @@ fn start(
     slot: Option<Slot>,
 ) -> Interface {
     let (read, write) = stream.into_split();
-    let (mut interface, uplink, outgoing) = Interface::new(id, InterfaceKind::Tcp, None);
+    let (mut interface, uplink, outgoing) =
+        Interface::with_access(id, InterfaceKind::Tcp, None, config.access.clone());
+    let max_frame = MTU.saturating_add(config.access.as_ref().map_or(0, |a| a.code().code_len()));
     let closer = slot.as_ref().map(Slot::closer);
     let (reader_tx, reader_rx) = oneshot::channel();
     let writer = tokio::spawn(write_frames(
@@ -197,6 +204,7 @@ fn start(
     ));
     let reader = Reader {
         uplink,
+        max_frame,
         idle,
         writer: writer.abort_handle(),
         _slot: slot,
@@ -233,6 +241,8 @@ async fn write_frames(
 
 struct Reader {
     uplink: Uplink,
+    /// The longest frame: the MTU and the access code, if any.
+    max_frame: usize,
     idle: Option<Duration>,
     writer: AbortHandle,
     _slot: Option<Slot>,
@@ -240,9 +250,10 @@ struct Reader {
 
 impl Reader {
     /// Reads frames until the peer closes, errs, or (if accepted) sends no
-    /// valid frame for the idle time; then stops the writer.
+    /// valid frame, with its access code checked, for the idle time; then
+    /// stops the writer.
     async fn run(self, mut read: OwnedReadHalf) {
-        let mut decoder = FrameDecoder::new(MTU);
+        let mut decoder = FrameDecoder::new(self.max_frame);
         let mut buf = vec![0_u8; READ_LEN];
         let idle = self.idle.map(|idle| idle.min(MAX_WAIT));
         let mut deadline = idle.map(after);
@@ -257,10 +268,17 @@ impl Reader {
             let frames = decoder.push(bytes);
             self.uplink
                 .bad_frames(decoder.dropped().saturating_sub(dropped));
-            if !frames.is_empty() {
+            let packets: Vec<_> = frames
+                .into_iter()
+                .filter_map(|frame| self.uplink.open(frame))
+                .collect();
+            if !packets.is_empty() {
                 deadline = idle.map(after);
             }
-            if !frames.into_iter().all(|frame| self.uplink.deliver(frame)) {
+            if !packets
+                .into_iter()
+                .all(|packet| self.uplink.hand_up(packet))
+            {
                 break;
             }
         }

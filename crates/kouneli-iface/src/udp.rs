@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use kouneli_types::InterfaceId;
 use kouneli_types::limits::MTU;
+use kouneli_wire::ACCESS_CODE_MAX;
 use std::time::Duration;
 
 use tokio::net::UdpSocket;
@@ -19,7 +20,7 @@ use tokio::sync::mpsc;
 use tokio::time::sleep;
 
 use crate::driver::Uplink;
-use crate::{Interface, InterfaceKind, datagram};
+use crate::{Access, Interface, InterfaceKind, datagram};
 
 /// Opens a UDP socket on `bind`, sending to `broadcast`, as interface `id`.
 ///
@@ -31,11 +32,27 @@ pub async fn open_udp(
     bind: SocketAddr,
     broadcast: SocketAddr,
 ) -> io::Result<Interface> {
+    open_udp_with(id, bind, broadcast, None).await
+}
+
+/// As [`open_udp`], sealing every datagram sent and opening every one
+/// received with `access`, if given (spec §6, D132).
+///
+/// # Errors
+///
+/// Whatever binding or enabling broadcast returns.
+pub async fn open_udp_with(
+    id: InterfaceId,
+    bind: SocketAddr,
+    broadcast: SocketAddr,
+    access: Option<Access>,
+) -> io::Result<Interface> {
     let socket = UdpSocket::bind(bind).await?;
     socket.set_broadcast(true)?;
     let socket = Arc::new(socket);
     let local = socket.local_addr()?;
-    let (mut interface, uplink, outgoing) = Interface::new(id, InterfaceKind::Udp, Some(local));
+    let (mut interface, uplink, outgoing) =
+        Interface::with_access(id, InterfaceKind::Udp, Some(local), access);
     let writer = tokio::spawn(send_datagrams(Arc::clone(&socket), broadcast, outgoing));
     let reader = tokio::spawn(read_datagrams(socket, uplink));
     interface.hold([writer.abort_handle(), reader.abort_handle()]);
@@ -79,7 +96,8 @@ impl Backoff {
 /// Reads datagrams until the interface is dropped or the socket fails
 /// [`MAX_ERRORS`] times in a row, waiting a little longer after each.
 async fn read_datagrams(socket: Arc<UdpSocket>, uplink: Uplink) {
-    let mut buf = vec![0_u8; MTU.saturating_add(1)];
+    // One byte past the longest coded datagram, so an oversized one shows.
+    let mut buf = vec![0_u8; MTU.saturating_add(ACCESS_CODE_MAX).saturating_add(1)];
     let mut backoff = Backoff::default();
     loop {
         let Ok((len, _)) = socket.recv_from(&mut buf).await else {
@@ -94,13 +112,13 @@ async fn read_datagrams(socket: Arc<UdpSocket>, uplink: Uplink) {
         let Some(bytes) = buf.get(..len) else {
             continue;
         };
-        match datagram(bytes) {
-            Ok(packet) => {
-                if !uplink.deliver(packet.to_vec()) {
-                    return;
-                }
-            }
-            Err(_) => uplink.bad_frames(1),
+        let Some(packet) = uplink.open(bytes.to_vec()) else {
+            continue;
+        };
+        if datagram(&packet).is_err() {
+            uplink.bad_frames(1);
+        } else if !uplink.hand_up(packet) {
+            return;
         }
     }
 }

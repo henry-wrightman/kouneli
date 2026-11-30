@@ -319,3 +319,13 @@ fn errors_say_what_went_wrong() {
         assert!(text.contains(word), "{text}");
     }
 }
+
+#[test]
+fn a_data_frame_is_at_most_a_packet_with_no_access_code() {
+    let mut session = detecting();
+    echo_all(&mut session, OPEN_DELAY);
+    let frame = |len: usize| [&[0xc0, 0x00][..], &vec![0x41; len], &[0xc0]].concat();
+    let events = session.on_read(&frame(500), OPEN_DELAY).events;
+    assert_eq!(events, [Event::Packet(vec![0x41; 500])]);
+    assert!(session.on_read(&frame(501), OPEN_DELAY).events.is_empty());
+}
