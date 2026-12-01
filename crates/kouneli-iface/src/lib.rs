@@ -40,6 +40,7 @@ pub use kouneli_radio as radio;
 pub use kouneli_types::InterfaceId;
 pub use on_air::Drivers;
 pub use tcp::{
-    PEERS_MAX, PeerList, PeerListError, TcpAcceptor, TcpConfig, connect_tcp, listen_tcp,
+    FAILED_CODES_BURST, PEERS_MAX, PeerList, PeerListError, TcpAcceptor, TcpConfig, connect_tcp,
+    listen_tcp,
 };
 pub use udp::{open_udp, open_udp_with};
