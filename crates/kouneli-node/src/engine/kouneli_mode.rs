@@ -118,6 +118,10 @@ impl Engine {
         let Some((destination, name)) = self.kouneli_mode.node else {
             return;
         };
+        // Every announce carries the field, so none signed is sent again (D133).
+        if offered != self.kouneli_mode.offered {
+            self.latest.clear();
+        }
         if offered.is_empty() {
             if self.kouneli_mode.on {
                 self.kouneli_mode_off(destination, now);

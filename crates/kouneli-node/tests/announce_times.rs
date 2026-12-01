@@ -12,9 +12,13 @@
 )]
 mod common;
 
+use bytes::Bytes;
 use common::{LINK, NOW, aspect, engine, keys};
 use kouneli_core::{InboundConfig, Inboxes};
-use kouneli_node::{ANNOUNCE_INTERVAL, EMISSION_RESERVE as RESERVE, Engine};
+use kouneli_mode::Capabilities;
+use kouneli_node::{
+    ANNOUNCE_INTERVAL, EMISSION_RESERVE as RESERVE, Engine, OPEN_ANNOUNCE_BURST as BURST,
+};
 use kouneli_route::Millis;
 use kouneli_route::RouterConfig;
 use kouneli_types::InterfaceId;
@@ -107,6 +111,109 @@ fn route_2_a_clock_behind_the_stored_time_still_counts_on() {
     full.register(&aspect(), NOW);
     assert_eq!(store(&mut full), None);
     assert!(times(&mut full, NOW).is_empty());
+}
+
+/// Opens interface `id` at `now`, stores what the node asks, and returns
+/// the times of the announces it then sends.
+fn open(node: &mut Engine, id: u32, now: Millis) -> (bool, Vec<u64>) {
+    assert!(node.open_interface(InterfaceId::new(id), 10_000_000, false, now));
+    let stored = store(node).is_some();
+    (stored, times(node, now))
+}
+
+#[test]
+fn interfaces_opening_fast_dont_run_emission_times_ahead() {
+    let mut node = restarted(Some(UNIX), 0);
+    node.register(&aspect(), NOW);
+    let mut stores = usize::from(store(&mut node).is_some());
+    assert_eq!(times(&mut node, NOW), [UNIX]);
+    // A peer connects and leaves 1,000 times within one second (D133).
+    let mut last = UNIX;
+    for id in 10..1_010 {
+        let (stored, sent) = open(&mut node, id, NOW);
+        stores += usize::from(stored);
+        assert_eq!(sent.len(), 1, "each interface still gets an announce");
+        assert!(sent[0] >= last && sent[0] <= UNIX + BURST, "{sent:?}");
+        last = sent[0];
+        node.close_interface(InterfaceId::new(id));
+    }
+    assert_eq!(last, UNIX + BURST, "the burst signs fresh, then none");
+    assert!(stores <= 2, "{stores} stores");
+    // A second on, one more interface gets a fresh announce.
+    let later = Millis(NOW.0 + 1_000);
+    assert_eq!(open(&mut node, 5, later).1, [UNIX + BURST + 1]);
+    assert_eq!(open(&mut node, 6, later).1, [UNIX + BURST + 1]);
+}
+
+#[test]
+fn a_clock_behind_the_stored_time_still_signs_for_interfaces_that_open() {
+    let mut node = restarted(Some(UNIX), UNIX + 100_000);
+    node.register(&aspect(), NOW);
+    let _ = store(&mut node);
+    assert_eq!(times(&mut node, NOW), [UNIX + 100_001]);
+    assert_eq!(open(&mut node, 10, NOW).1, [UNIX + 100_002]);
+}
+
+#[test]
+fn an_interface_that_opens_never_gets_data_since_changed() {
+    let mut node = restarted(Some(UNIX), 0);
+    node.register(&aspect(), NOW);
+    let _ = store(&mut node);
+    for id in 10..80 {
+        let _ = open(&mut node, id, NOW);
+        node.close_interface(InterfaceId::new(id));
+    }
+    // The pace for data is spent too, so the change waits; an interface
+    // that opens meanwhile gets it freshly signed, not the old announce.
+    node.set_announce_data(&aspect(), Bytes::from_static(b"new"), NOW)
+        .unwrap();
+    assert!(times(&mut node, NOW).is_empty(), "the change waits");
+    assert!(node.open_interface(InterfaceId::new(5), 10_000_000, false, NOW));
+    let _ = store(&mut node);
+    let (_, bytes) = node.next_frame(NOW).unwrap();
+    let packet = Packet::parse(&bytes, MTU).unwrap();
+    let announce = Announce::parse(&packet).unwrap().verify().unwrap();
+    assert_eq!(announce.app_data(), b"new");
+    assert_eq!(announce.emission_time(), UNIX + BURST + 1);
+}
+
+#[test]
+fn an_interface_that_opens_never_gets_an_old_kouneli_mode_field() {
+    let mut node = restarted(Some(UNIX), 0);
+    let to = node.register(&aspect(), NOW);
+    let _ = store(&mut node);
+    for id in 10..80 {
+        let _ = open(&mut node, id, NOW);
+        node.close_interface(InterfaceId::new(id));
+    }
+    let _ = times(&mut node, NOW);
+    // The field goes on every announce, so an interface that opens signs
+    // afresh with it, past the pace (D133).
+    node.set_kouneli_mode(Capabilities::GROUPS, NOW);
+    let _ = store(&mut node);
+    let _ = times(&mut node, NOW);
+    let field = |node: &mut Engine, id| {
+        assert!(node.open_interface(InterfaceId::new(id), 10_000_000, false, NOW));
+        let _ = store(node);
+        std::iter::from_fn(|| node.next_frame(NOW))
+            .filter_map(|(_, bytes)| {
+                let packet = Packet::parse(&bytes, MTU).unwrap();
+                let announce = Announce::parse(&packet).unwrap().verify().unwrap();
+                (announce.destination() == to).then(|| {
+                    let field = announce.app_data().starts_with(b"\0ami");
+                    (announce.emission_time(), field)
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    let fresh = field(&mut node, 5);
+    assert!(
+        fresh.len() == 1 && fresh[0].0 > UNIX + BURST && fresh[0].1,
+        "{fresh:?}"
+    );
+    // Offering the same again forgets nothing, so the next is reused.
+    node.set_kouneli_mode(Capabilities::GROUPS, NOW);
+    assert_eq!(field(&mut node, 6), fresh);
 }
 
 #[test]

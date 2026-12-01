@@ -19,8 +19,8 @@ pub use backend::NodeBackend;
 pub use budget::INBOUND_PACKETS_PER_SECOND;
 pub use emission::EMISSION_RESERVE;
 pub use engine::{
-    ANNOUNCE_INTERVAL, EMISSION_RETRY, Engine, FORWARDED_MAX, NodeError, ROOM_RETRY,
-    SINGLE_PAYLOAD_MAX, SLOT_PROOFS_MAX,
+    ANNOUNCE_INTERVAL, EMISSION_RETRY, Engine, FORWARDED_MAX, NodeError, OPEN_ANNOUNCE_BURST,
+    ROOM_RETRY, SINGLE_PAYLOAD_MAX, SLOT_PROOFS_MAX,
 };
 pub use kouneli_crypto::Zeroizing;
 pub use kouneli_delivery::{PROOF_WAIT, QUEUE_WAIT_MAX, RECEIPTS_MAX};
