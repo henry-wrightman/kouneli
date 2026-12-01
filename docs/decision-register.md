@@ -723,7 +723,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **A send with no path asks for one.** When `send` returns `NoPath`, the node broadcasts a path request for that destination on every open interface, in the `control` class. `NoPath` still comes back at once, so the application retries as before, and a retry a moment later can succeed instead of waiting up to 10 minutes for the next announce. The backend's wake hook fires because a frame was queued, so the request goes out at once. A send to one of the node's own destinations asks nothing.
   - **The destination answers with the announce it last sent there.** A node that receives a request for one of its own destinations answers on the interface the request came in on with the announce it last sent for that destination on that interface, with context byte `0x0B` marking it as a path response (*observe*). The context isn't signed, so the answer verifies like any announce and goes through the same admission and replay rules (D20, D21).
   - **Why the latest, not a fresh one.** A neighbour charges each new announce against the destination's identity rate: 5 at once, then 1 a minute (D20). Fresh answers to a request every interval would use that up, and the destination's periodic announces would then be refused and never relayed. A neighbour that has heard the announce last sent on its interface takes a copy as a duplicate, which costs nothing there and needs no signature here. Only a node without it, such as the one asking, takes it as new. The node keeps one announce per destination for each open interface, and forgets an interface's when it closes.
-  - **One announce per round.** The periodic announce and the announce at registration are now signed once and sent on every interface, rather than signed for each. An interface that opens still gets a fresh one, kept for that interface only: a neighbour that heard an earlier announce over a connection that has since closed would take a copy as a duplicate and keep its path through the closed interface. Keeping it for that interface alone means a peer that connects can't make the answers on other interfaces new to the neighbours there. Signing is driven by registration, the 10-minute round and interfaces opening, never by requests.
+  - **One announce per round.** The periodic announce and the announce at registration are now signed once and sent on every interface, rather than signed for each. An interface that opens still gets a fresh one, within a pace since D133, kept for that interface only: a neighbour that heard an earlier announce over a connection that has since closed would take a copy as a duplicate and keep its path through the closed interface. Keeping it for that interface alone means a peer that connects can't make the answers on other interfaces new to the neighbours there. Signing is driven by registration, the 10-minute round and interfaces opening, never by requests.
   - **Relays don't pass path responses on.** A path response answers one requester, so a transport node takes the path from it but doesn't rebroadcast it (*observe*). Setting or clearing `0x0B` on a copy gives an attacker nothing new: a copy that reaches a relay first with `0x0B` set is recorded without being relayed, as a copy with its unsigned hops raised to 128 already is, and one with `0x0B` cleared is relayed under the D21 share like any announce.
   - **Requests for others are ignored.** Only transport nodes will answer for destinations they know (see below).
   - **Wire format (*observe*):** a request is a data packet to the plain destination named `rnstransport.path.request`, whose address is the truncated hash of its name hash alone. Its payload is the destination wanted, then the requester's transport ID if it is a transport node, then a tag of 1 to 16 bytes; a payload over 32 bytes carries a transport ID. `kouneli-wire` reads a request only from a plain data packet to that destination with no transport ID and context 0, and refuses a payload with no tag or over 48 bytes. It doesn't check propagation, the context flag or hops, since requests are never forwarded. It has a fuzz target.
@@ -2386,6 +2386,31 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - the runner and `kounelid` flags;
   - a live check against the reference, which needs the flags.
 - **Revisit when:** the radios take codes.
+
+### D133. A pace for announces on interfaces that open
+
+- **Why:** the 2026-12-01 review found that each interface that opens signs a fresh announce of every destination (D44), and each takes an emission time at least one past the last (D58). A TCP listener or the gateway hands the node a connection before reading a byte, so a peer connecting and leaving a few hundred times a second ran the node's emission times days ahead of its clock. That forced the driver to store a time several times a second, holding every frame while it did, and kept a core signing.
+- **Choice:**
+  - **A pace for these signatures alone:** interfaces that open may sign `OPEN_ANNOUNCE_BURST` (60) fresh announces at once, then one a second. Past it, an interface that opens gets the announce signed last for that destination, from any interface, kept for this. With none kept, it signs anyway.
+  - **A pace, not a lead on the clock:** a node whose stored time is ahead of its clock, after a clock stepped back or the old churn, would otherwise reuse announces for as long as the gap lasts.
+  - **Cost to a churning peer:** at most a signature a second once the burst is spent. Emission times run at most about a minute ahead of what other announces take, and the driver stores about once a minute, as D58 meant.
+  - **Nothing kept goes out stale:**
+    - a change to a destination's announce data forgets its kept announce;
+    - turning Kouneli mode on or off forgets them all, since its field is in every announce.
+
+    An interface that opens meanwhile signs afresh with what is current.
+  - **Nothing else changes:**
+    - registering a destination, the periodic announce, Kouneli mode and announce data still sign fresh;
+    - every signature still takes from D126's pace;
+    - path requests are answered as before (D44), with what was last sent on the interface, so a reused announce answers them too.
+- **What it costs, deliberately:**
+  - **Reconnecting neighbours can stall.** A peer connecting about once a second keeps the pace spent. Meanwhile a neighbour whose connection dropped and came back gets an announce it may have heard on the old connection. It takes that as a duplicate and keeps its path through the closed interface, so its path request on the new connection is answered with the same duplicate. It recovers at the next periodic announce, up to 10 minutes later.
+  - **The first destination gets the only fresh signature.** Past the burst, the destination that sorts first takes each second's signature.
+  - **Data changes still starve.** Signatures under churn keep D126's pace for data changes spent, as they did before.
+- **What it doesn't do:**
+  - read a byte before handing a gateway or listener connection to the node, which would cut what churn can cost;
+  - move a Kouneli neighbour's path off a closed interface when the same announce arrives on another. That would make the reused announce harmless to Kouneli neighbours, and is a routing change of its own.
+- **Revisit when:** routing moves paths off closed interfaces, or many destinations share one identity.
 
 ## Deferred past the MVP
 

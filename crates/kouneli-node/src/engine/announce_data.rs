@@ -20,7 +20,7 @@ use kouneli_wire::{
 };
 
 use super::Engine;
-use super::announce_pace::Pace;
+use super::announce_pace::DataPace;
 use super::kouneli_mode::node_name;
 
 /// The bytes the reference reads for a stamp, which Kouneli may add last.
@@ -39,7 +39,7 @@ const _: () = assert!(
 pub(super) struct AnnounceData {
     held: BTreeMap<[u8; NAME_HASH_LEN], Bytes>,
     pub(super) changed: VecDeque<[u8; NAME_HASH_LEN]>,
-    pub(super) pace: Pace,
+    pub(super) pace: DataPace,
 }
 
 impl Engine {
@@ -76,10 +76,11 @@ impl Engine {
             held.insert(*name.as_bytes(), Bytes::copy_from_slice(&data));
             true
         };
-        let registered = self
-            .destinations
-            .contains_key(&destination_hash(&name, &self.identity));
+        let destination = destination_hash(&name, &self.identity);
+        let registered = self.destinations.contains_key(&destination);
         if changed && registered {
+            // An interface that opens mustn't get the old data again (D133).
+            self.latest.remove(&destination);
             // A name already waiting keeps its place.
             if !self.announce_data.changed.contains(name.as_bytes()) {
                 self.announce_data.changed.push_back(*name.as_bytes());
