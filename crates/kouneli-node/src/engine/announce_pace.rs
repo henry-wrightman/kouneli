@@ -11,26 +11,38 @@ use kouneli_wire::NameHash;
 
 use super::Engine;
 
-/// Fresh signatures the pace allows at once.
+/// Fresh signatures announce data's pace allows at once.
 const BURST: u64 = 5;
 
-/// How often the pace allows one more.
-const EVERY: Millis = Millis(60_000);
+/// How often, in milliseconds, announce data's pace allows one more.
+const EVERY: u64 = 60_000;
 
-/// A token bucket kept as the time it is next full: each signature moves
-/// that a minute later, but never past `BURST` minutes from now, so
+/// Fresh announces interfaces that open may sign at once, after which they
+/// may sign one a second. Past that, an interface that opens gets the
+/// announce signed last (D133).
+pub const OPEN_ANNOUNCE_BURST: u64 = 60;
+
+/// The pace of fresh announces made for announce data's changes (D126).
+pub(super) type DataPace = Pace<BURST, EVERY>;
+
+/// The pace of fresh announces made for interfaces that open (D133).
+pub(super) type OpenPace = Pace<OPEN_ANNOUNCE_BURST, 1_000>;
+
+/// A token bucket of `BURST` signatures, one more every `EVERY`
+/// milliseconds, kept as the time it is next full: each signature moves
+/// that `EVERY` later, but never past `BURST` periods from now, so
 /// signatures made while it is empty run up no debt.
 #[derive(Debug, Default)]
-pub(super) struct Pace {
+pub(super) struct Pace<const BURST: u64, const EVERY: u64> {
     full_at: Millis,
 }
 
-impl Pace {
+impl<const BURST: u64, const EVERY: u64> Pace<BURST, EVERY> {
     /// The longest the bucket takes to fill from empty.
-    const SPAN: u64 = BURST.saturating_mul(EVERY.0);
+    const SPAN: u64 = BURST.saturating_mul(EVERY);
 
     /// Whether a signature fits at `now`.
-    fn allows(&self, now: Millis) -> bool {
+    pub(super) fn allows(&self, now: Millis) -> bool {
         self.ready_at() <= now
     }
 
@@ -39,13 +51,13 @@ impl Pace {
         Millis(
             self.full_at
                 .0
-                .saturating_sub(Self::SPAN.saturating_sub(EVERY.0)),
+                .saturating_sub(Self::SPAN.saturating_sub(EVERY)),
         )
     }
 
     /// Takes a signature at `now`, if there is one to take.
     pub(super) fn spend(&mut self, now: Millis) {
-        let next = self.full_at.max(now).saturating_add(EVERY);
+        let next = self.full_at.max(now).saturating_add(Millis(EVERY));
         self.full_at = next.min(now.saturating_add(Millis(Self::SPAN)));
     }
 }

@@ -18,9 +18,10 @@ use super::Engine;
 
 impl Engine {
     /// Signs a fresh announce for `name` and queues it on `interfaces`. An
-    /// interface that has just opened gets a fresh one too: a neighbour
-    /// that heard an earlier announce over a connection that has since
-    /// closed would take a copy of it as a duplicate and keep its old path.
+    /// interface that has just opened gets a fresh one too, within its pace
+    /// (D133): a neighbour that heard an earlier announce over a connection
+    /// that has since closed would take a copy of it as a duplicate and keep
+    /// its old path.
     pub(super) fn announce_fresh(
         &mut self,
         name: NameHash,
@@ -40,6 +41,26 @@ impl Engine {
                 .insert((signed.destination(), *interface), signed.clone());
             self.queue_announce(&signed, *interface, 0);
         }
+    }
+
+    /// Announces `name` on `interface`, which has just opened: freshly
+    /// signed while the pace for opening interfaces allows, otherwise the
+    /// one signed last goes out again. So peers connecting and leaving cost
+    /// at most a signature a second once the burst is spent, and can't run
+    /// the emission times ahead or make the driver store them often (D133).
+    pub(super) fn announce_opened(&mut self, name: NameHash, interface: InterfaceId, now: Millis) {
+        let destination = destination_hash(&name, &self.identity);
+        let latest = (!self.open_pace.allows(now))
+            .then(|| self.latest.get(&destination).cloned())
+            .flatten();
+        let Some(signed) = latest else {
+            self.open_pace.spend(now);
+            self.announce_fresh(name, &[interface], now);
+            return;
+        };
+        self.announced
+            .insert((destination, interface), signed.clone());
+        self.queue_announce(&signed, interface, 0);
     }
 
     /// Queues the announce for `name` last sent on `interface` again, with
@@ -78,6 +99,7 @@ impl Engine {
         let app_data = self.app_data_for(&name);
         let signed = sign_announce(&self.keys, &name, &random, None, &app_data).ok()?;
         self.announce_data.pace.spend(now);
+        self.latest.insert(signed.destination(), signed.clone());
         Some(signed)
     }
 

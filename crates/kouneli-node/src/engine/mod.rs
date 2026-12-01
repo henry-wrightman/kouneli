@@ -40,6 +40,7 @@ use crate::path_waits::PathWaits;
 use crate::relay_links::RelayLinks;
 use kouneli_delivery::{Holds, Receipts, SeenPackets};
 
+pub use announce_pace::OPEN_ANNOUNCE_BURST;
 pub use driver::{EMISSION_RETRY, ROOM_RETRY};
 pub use error::NodeError;
 pub use forward::FORWARDED_MAX;
@@ -65,6 +66,10 @@ pub struct Engine {
     announce_data: announce_data::AnnounceData,
     /// The announce last sent for each destination on each interface (D44).
     announced: BTreeMap<(Destination, InterfaceId), SignedAnnounce>,
+    /// The announce signed last for each destination, and the pace of fresh
+    /// ones for interfaces that open (D133).
+    latest: BTreeMap<Destination, SignedAnnounce>,
+    open_pace: announce_pace::OpenPace,
     interfaces: BTreeSet<InterfaceId>,
     next_announce: Millis,
     /// Emission times for its announces (D58).
@@ -109,6 +114,8 @@ impl Engine {
             destinations: BTreeMap::new(),
             announce_data: announce_data::AnnounceData::default(),
             announced: BTreeMap::new(),
+            latest: BTreeMap::new(),
+            open_pace: announce_pace::OpenPace::default(),
             interfaces: BTreeSet::new(),
             next_announce: Millis(0),
             emission: EmissionClock::default(),
@@ -183,9 +190,8 @@ impl Engine {
         // The periodic announce keeps its time: opening an interface, which
         // a peer can make happen by connecting, mustn't put it off for the
         // others (D33).
-        let names = self.timed_names();
-        for name in names {
-            self.announce_fresh(name, &[interface], now);
+        for name in self.timed_names() {
+            self.announce_opened(name, interface, now);
         }
         true
     }
