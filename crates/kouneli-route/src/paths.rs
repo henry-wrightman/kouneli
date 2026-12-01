@@ -17,6 +17,9 @@ pub struct Path {
     pub(crate) interface: InterfaceId,
     pub(crate) expires: Millis,
     pub(crate) random_hash: [u8; RANDOM_HASH_LEN],
+    /// Whether its announce came first from the browser gateway, so its
+    /// relay skipped radios until a copy arrives from elsewhere (D135).
+    pub(crate) radios_owed: bool,
 }
 
 impl Path {

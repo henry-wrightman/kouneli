@@ -32,6 +32,19 @@ pub enum Medium {
     PointToPoint,
 }
 
+/// Which interfaces a relay goes to, besides never back where it came from
+/// on a point-to-point interface (D135).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Onto {
+    /// Every open interface.
+    All,
+    /// All but radios: a browser's announce.
+    NotRadios,
+    /// Radios only: what a browser's announce skipped, once a copy arrives
+    /// from elsewhere.
+    Radios,
+}
+
 #[derive(Debug)]
 struct Queued {
     destination: Destination,
@@ -49,6 +62,8 @@ struct Outbound {
     rate: Rate,
     budget: TokenBucket,
     medium: Medium,
+    /// Whether it is a radio, which browsers' announces don't go to (D135).
+    radio: bool,
     queue: VecDeque<Queued>,
 }
 
@@ -97,10 +112,25 @@ impl Relays {
             rate,
             budget: TokenBucket::empty(now),
             medium,
+            radio: false,
             queue: VecDeque::new(),
         };
         self.interfaces.insert(id, outbound);
         true
+    }
+
+    /// Marks open interface `id` as a radio; false if it isn't open.
+    pub(crate) fn mark_radio(&mut self, id: InterfaceId) -> bool {
+        self.interfaces
+            .get_mut(&id)
+            .map(|outbound| outbound.radio = true)
+            .is_some()
+    }
+
+    pub(crate) fn is_radio(&self, id: InterfaceId) -> bool {
+        self.interfaces
+            .get(&id)
+            .is_some_and(|outbound| outbound.radio)
     }
 
     pub(crate) fn remove(&mut self, id: InterfaceId) {
@@ -121,19 +151,28 @@ impl Relays {
             .map_or(0, |outbound| outbound.queue.len())
     }
 
-    /// Queues a relay for `destination` on every open interface, except the
-    /// arrival interface when it is point-to-point. A queued relay for the
-    /// same destination is replaced in place. A full queue keeps what it has:
-    /// a newcomer, however few hops it claims, never pushes out a queued relay.
+    /// Queues a relay for `destination` on the open interfaces `onto` says,
+    /// except the arrival interface when it is point-to-point. A queued
+    /// relay for the same destination is replaced in place. A full queue
+    /// keeps what it has: a newcomer, however few hops it claims, never
+    /// pushes out a queued relay.
     pub(crate) fn enqueue(
         &mut self,
-        arrival: InterfaceId,
+        (arrival, onto): (InterfaceId, Onto),
         (destination, random_hash): (Destination, [u8; RANDOM_HASH_LEN]),
         bytes: &Arc<[u8]>,
         now: Millis,
     ) {
         for (id, outbound) in &mut self.interfaces {
             if *id == arrival && outbound.medium == Medium::PointToPoint {
+                continue;
+            }
+            let wanted = match onto {
+                Onto::All => true,
+                Onto::NotRadios => !outbound.radio,
+                Onto::Radios => outbound.radio,
+            };
+            if !wanted {
                 continue;
             }
             let existing = outbound
