@@ -19,11 +19,14 @@ const FAST: u64 = 1_000_000;
 /// A transport node with a browser's connection, a TCP peer and a radio,
 /// each marked as the runner marks them.
 fn gateway() -> Router {
-    let mut router = Router::new(RouterConfig {
+    gateway_of(RouterConfig {
         transport: Some([9; 16]),
         ..RouterConfig::default()
     })
-    .unwrap();
+}
+
+fn gateway_of(config: RouterConfig) -> Router {
+    let mut router = Router::new(config).unwrap();
     for (id, medium) in [
         (BROWSER, Medium::PointToPoint),
         (PEER, Medium::PointToPoint),
@@ -280,10 +283,9 @@ fn an_older_announce_replayed_by_a_peer_doesnt_pay_the_radios() {
 }
 
 #[test]
-fn a_browsers_path_response_owes_the_radios_nothing() {
-    // A path response isn't rebroadcast, so a later broadcast copy is a
-    // duplicate and isn't relayed either, from a browser or anyone else
-    // (D44). D135 leaves that as it is: the radios aren't paid with it.
+fn a_browsers_path_response_doesnt_keep_a_peers_copy_off_any_interface() {
+    // Its context isn't signed, so a browser could send another node's
+    // announce as a path response first (D136).
     let mut router = gateway();
     let bytes = fresh();
     let response = altered(&bytes, 0, CONTEXT_PATH_RESPONSE);
@@ -293,5 +295,66 @@ fn a_browsers_path_response_owes_the_radios_nothing() {
         hear_copy(&mut router, &bytes, PEER).1,
         AnnounceOutcome::Duplicate
     );
-    assert_eq!(queued(&router), (0, 0, 0));
+    assert_eq!(queued(&router), (1, 0, 1));
+}
+
+#[test]
+fn a_browsers_broadcast_copy_after_its_path_response_stays_off_radios() {
+    let mut router = gateway();
+    let bytes = fresh();
+    hear_copy(
+        &mut router,
+        &altered(&bytes, 0, CONTEXT_PATH_RESPONSE),
+        BROWSER,
+    );
+    hear_copy(&mut router, &bytes, BROWSER);
+    assert_eq!(queued(&router), (0, 1, 0));
+    // The radios are owed what the peer got.
+    hear_copy(&mut router, &bytes, PEER);
+    assert_eq!(queued(&router), (0, 1, 1));
+}
+
+#[test]
+fn a_shorter_path_response_from_a_peer_leaves_the_radios_owed() {
+    let mut router = gateway();
+    let bytes = altered(&fresh(), 3, 0);
+    hear_copy(&mut router, &bytes, BROWSER);
+    let response = altered(&bytes, 0, CONTEXT_PATH_RESPONSE);
+    assert_eq!(
+        hear_copy(&mut router, &response, PEER).1,
+        AnnounceOutcome::Shortened
+    );
+    assert_eq!(router.queued_announces(RADIO), 0);
+    hear_copy(&mut router, &altered(&bytes, 0, 0), PEER);
+    assert_eq!(router.queued_announces(RADIO), 1);
+}
+
+#[test]
+fn an_end_node_pays_the_radios_nothing() {
+    let mut router = gateway();
+    let bytes = fresh();
+    hear_copy(&mut router, &bytes, BROWSER);
+    router.set_transport(None);
+    hear_copy(&mut router, &bytes, PEER);
+    assert_eq!(queued(&router), (0, 0, 0), "an end node relays nothing");
+}
+
+#[test]
+fn the_radios_are_paid_once_the_kept_copy_is_pushed_out() {
+    // Answers forget the least recently kept copy, the path table the path
+    // that expires first with most hops: with both full, a browser's path
+    // can outlive its kept copy.
+    let mut router = gateway_of(RouterConfig {
+        transport: Some([9; 16]),
+        path_table_max: 2,
+        ..RouterConfig::default()
+    });
+    let bytes = fresh();
+    let (destination, _) = hear_copy(&mut router, &bytes, BROWSER);
+    hear_copy(&mut router, &altered(&fresh(), 5, 0), PEER);
+    hear_copy(&mut router, &fresh(), PEER);
+    assert!(router.path(&destination, Millis(0)).is_some());
+    drain_radio(&mut router);
+    hear_copy(&mut router, &bytes, PEER);
+    assert_eq!(router.queued_announces(RADIO), 1);
 }

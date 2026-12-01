@@ -126,7 +126,7 @@ impl Router {
         if outcome != AnnounceOutcome::Kept {
             self.seen.insert((destination, random_hash));
         }
-        self.pay_radios(announce, outcome, current, interface, now);
+        let current = self.pay_owed(announce, outcome, current, interface, now);
         let Some(path) = self.next_path(outcome, current, announce, interface, now) else {
             return outcome;
         };

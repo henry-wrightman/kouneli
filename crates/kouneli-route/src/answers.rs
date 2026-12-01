@@ -48,9 +48,6 @@ impl Answers {
         self.copies.insert(destination, kept, now);
     }
 
-    /// The kept copy of `destination`'s announce with `random_hash`, marked
-    /// as a path response. `None` if the copy kept is of another announce,
-    /// so an answer never gives an older route than the path holds.
     /// The relayed copy kept for `destination`'s announce with
     /// `random_hash`, as it was relayed.
     pub(crate) fn kept(
@@ -64,6 +61,9 @@ impl Answers {
             .map(|kept| Arc::clone(&kept.bytes))
     }
 
+    /// The kept copy of `destination`'s announce with `random_hash`, marked
+    /// as a path response. `None` if the copy kept is of another announce,
+    /// so an answer never gives an older route than the path holds.
     pub(crate) fn response(
         &self,
         destination: &Destination,

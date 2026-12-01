@@ -1,8 +1,10 @@
 //! Where an announce leads: the path it sets, and its relay onto the open
 //! interfaces (spec §8, decision register D21, D45). A browser's announce,
 //! one that came first from the gateway, isn't relayed onto radios (spec
-//! §7, D135). The radios get it once a copy arrives from elsewhere, so a
-//! gateway client replaying others' announces first can't keep them off.
+//! §7, D135). A path response or a copy at the hop limit isn't relayed at
+//! all (D44). Hops and context aren't signed, so anyone could send such a
+//! copy first: the path then owes the relay it skipped, paid by the first
+//! broadcast copy from elsewhere (D135, D136).
 
 use std::sync::Arc;
 
@@ -12,10 +14,12 @@ use kouneli_wire::{CONTEXT_PATH_RESPONSE, VerifiedAnnounce};
 
 use super::{AnnounceOutcome, Router};
 use crate::outbound::Onto;
+use crate::paths::Owed;
 use crate::{Millis, Path};
 
 impl Router {
     /// The path an outcome leads to, or `None` if the table doesn't change.
+    /// `current` is the path as it stands after [`Router::pay_owed`].
     pub(super) fn next_path(
         &self,
         outcome: AnnounceOutcome,
@@ -26,7 +30,6 @@ impl Router {
     ) -> Option<Path> {
         let hops = announce.hops();
         let next_hop = announce.transport_id();
-        let from_gateway = self.is_gateway(interface);
         match (outcome, current) {
             (AnnounceOutcome::New | AnnounceOutcome::Replaced, _) => Some(Path {
                 hops,
@@ -34,13 +37,12 @@ impl Router {
                 interface,
                 expires: now.saturating_add(self.config.path_expiry),
                 random_hash: announce.random_hash(),
-                radios_owed: from_gateway && self.relays_announces(announce),
+                owed: self.owed(announce, interface),
             }),
             (AnnounceOutcome::Shortened, Some(current)) => Some(Path {
                 hops,
                 next_hop,
                 interface,
-                radios_owed: current.radios_owed && from_gateway,
                 ..current
             }),
             _ => None,
@@ -82,55 +84,81 @@ impl Router {
         }
     }
 
-    /// Relays onto radios what a browser's announce skipped there, when a
-    /// copy of it arrives from outside the gateway while its path is live
-    /// (D135): another node made or relayed it too, so it isn't the
-    /// browser's alone. Once paid, the path owes nothing.
-    pub(super) fn pay_radios(
+    /// Pays what the current path's announce is owed, when a broadcast copy
+    /// of it arrives while the path is live (D135, D136), and returns the
+    /// path as it then stands. A copy from the gateway pays all but radios.
+    /// An end node pays nothing: it relays nothing (D21).
+    pub(super) fn pay_owed(
         &mut self,
         announce: &VerifiedAnnounce<'_>,
         outcome: AnnounceOutcome,
         current: Option<Path>,
         arrival: InterfaceId,
         now: Millis,
-    ) {
-        let Some(path) = current else {
-            return;
-        };
+    ) -> Option<Path> {
+        let path = current?;
         let copy = matches!(
             outcome,
             AnnounceOutcome::Duplicate | AnnounceOutcome::Shortened
         ) && path.random_hash == announce.random_hash();
-        // A path response answers one requester, so it isn't a copy others
-        // relay: it leaves the debt for the broadcast copy.
-        let response = announce.context() == CONTEXT_PATH_RESPONSE;
-        if !copy || response || !path.radios_owed || path.expires <= now {
-            return;
+        // A path response answers one requester, so it pays nothing.
+        let broadcast = announce.context() != CONTEXT_PATH_RESPONSE;
+        let relaying = self.config.transport.is_some();
+        if !copy || !broadcast || !relaying || path.expires <= now {
+            return current;
         }
-        if self.is_gateway(arrival) {
-            return;
-        }
+        let (onto, left) = match (path.owed, self.is_gateway(arrival)) {
+            (Owed::Nothing, _) | (Owed::Radios, true) => return current,
+            (Owed::Radios, false) => (Onto::Radios, Owed::Nothing),
+            (Owed::Everywhere, true) => (Onto::NotRadios, Owed::Radios),
+            (Owed::Everywhere, false) => (Onto::All, Owed::Nothing),
+        };
+        let Some(bytes) = self.owed_copy(announce, path, now) else {
+            return current;
+        };
         let destination = announce.destination();
-        self.paths.insert(
-            destination,
-            Path {
-                radios_owed: false,
-                ..path
-            },
-        );
-        // The copy kept to answer with, whose hops the path was set by: a
-        // shorter copy's are no one's to pass on (D21, D45).
-        if let Some(bytes) = self.answers.kept(&destination, path.random_hash) {
-            let key = (destination, path.random_hash);
-            self.relays
-                .enqueue((arrival, Onto::Radios), key, &bytes, now);
-        }
+        let key = (destination, path.random_hash);
+        self.relays.enqueue((arrival, onto), key, &bytes, now);
+        let paid = Path { owed: left, ..path };
+        self.paths.insert(destination, paid);
+        Some(paid)
     }
 
-    /// Whether `announce` is rebroadcast if it sets a path: by a transport
-    /// node, unless it is a path response.
-    fn relays_announces(&self, announce: &VerifiedAnnounce<'_>) -> bool {
-        self.config.transport.is_some() && announce.context() != CONTEXT_PATH_RESPONSE
+    /// The copy that pays what `path` is owed. Radios get the copy the
+    /// others got, kept to answer with (D45). Where nothing was relayed, or
+    /// that copy is no longer kept, `announce`'s relayed copy is, and is kept
+    /// in turn: it is what would have been relayed had it come first.
+    fn owed_copy(
+        &mut self,
+        announce: &VerifiedAnnounce<'_>,
+        path: Path,
+        now: Millis,
+    ) -> Option<Arc<[u8]>> {
+        let destination = announce.destination();
+        if path.owed == Owed::Radios
+            && let Some(bytes) = self.answers.kept(&destination, path.random_hash)
+        {
+            return Some(bytes);
+        }
+        let bytes = self.relayed(announce)?;
+        self.answers
+            .keep(destination, path.random_hash, &bytes, now);
+        Some(bytes)
+    }
+
+    /// Where a path set by `announce` is owed a relay: nowhere on a node
+    /// that doesn't relay; everywhere if this copy isn't relayed, being a
+    /// path response or at the hop limit; radios if a browser's.
+    fn owed(&self, announce: &VerifiedAnnounce<'_>, arrival: InterfaceId) -> Owed {
+        if self.config.transport.is_none() {
+            Owed::Nothing
+        } else if announce.context() == CONTEXT_PATH_RESPONSE || announce.hops() >= MAX_HOPS {
+            Owed::Everywhere
+        } else if self.is_gateway(arrival) {
+            Owed::Radios
+        } else {
+            Owed::Nothing
+        }
     }
 
     /// The copy of `announce` this node relays, if it is a transport node

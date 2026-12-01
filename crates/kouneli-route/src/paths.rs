@@ -17,9 +17,23 @@ pub struct Path {
     pub(crate) interface: InterfaceId,
     pub(crate) expires: Millis,
     pub(crate) random_hash: [u8; RANDOM_HASH_LEN],
-    /// Whether its announce came first from the browser gateway, so its
-    /// relay skipped radios until a copy arrives from elsewhere (D135).
-    pub(crate) radios_owed: bool,
+    /// Where its announce is still owed a relay (D135, D136).
+    pub(crate) owed: Owed,
+}
+
+/// Where a path's announce is still owed a relay, because the copy that set
+/// the path wasn't relayed there. The first broadcast copy of the same
+/// announce to arrive while the path is live pays it (D135, D136).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Owed {
+    /// Relayed wherever it goes, or never to be.
+    #[default]
+    Nothing,
+    /// Relayed but for radios: a browser's announce (D135).
+    Radios,
+    /// Relayed nowhere: it came first as a path response, or at the hop
+    /// limit (D136).
+    Everywhere,
 }
 
 impl Path {
