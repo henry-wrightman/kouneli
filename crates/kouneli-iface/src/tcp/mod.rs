@@ -13,6 +13,7 @@
 //! Every function here spawns tasks on the caller's Tokio runtime, and
 //! panics outside one, as Tokio does.
 
+mod checks;
 mod peers;
 mod slots;
 #[cfg(test)]
@@ -34,6 +35,8 @@ use tokio::time::{Instant, timeout};
 
 use crate::driver::Uplink;
 use crate::{Access, FrameDecoder, Interface, InterfaceKind, encode_frame};
+use checks::Checks;
+pub use checks::FAILED_CODES_BURST;
 pub use peers::{PEERS_MAX, PeerList, PeerListError};
 use slots::{Slot, Slots};
 
@@ -69,6 +72,8 @@ pub struct TcpConfig {
     /// The access code every connection seals and opens with, dialled or
     /// accepted (spec §6, D132). A frame whose code doesn't check is
     /// dropped, counted, and doesn't keep an accepted connection from idling.
+    /// Past [`FAILED_CODES_BURST`] such frames, then one a second, a
+    /// connection's frames are dropped unchecked (D134).
     pub access: Option<Access>,
 }
 
@@ -205,6 +210,7 @@ fn start(
     let reader = Reader {
         uplink,
         max_frame,
+        checks: config.access.as_ref().map(|_| Checks::new(Instant::now())),
         idle,
         writer: writer.abort_handle(),
         _slot: slot,
@@ -243,6 +249,8 @@ struct Reader {
     uplink: Uplink,
     /// The longest frame: the MTU and the access code, if any.
     max_frame: usize,
+    /// With an access code, what checking codes that fail may cost (D134).
+    checks: Option<Checks>,
     idle: Option<Duration>,
     writer: AbortHandle,
     _slot: Option<Slot>,
@@ -252,7 +260,7 @@ impl Reader {
     /// Reads frames until the peer closes, errs, or (if accepted) sends no
     /// valid frame, with its access code checked, for the idle time; then
     /// stops the writer.
-    async fn run(self, mut read: OwnedReadHalf) {
+    async fn run(mut self, mut read: OwnedReadHalf) {
         let mut decoder = FrameDecoder::new(self.max_frame);
         let mut buf = vec![0_u8; READ_LEN];
         let idle = self.idle.map(|idle| idle.min(MAX_WAIT));
@@ -270,7 +278,7 @@ impl Reader {
                 .bad_frames(decoder.dropped().saturating_sub(dropped));
             let packets: Vec<_> = frames
                 .into_iter()
-                .filter_map(|frame| self.uplink.open(frame))
+                .filter_map(|frame| self.open(frame))
                 .collect();
             if !packets.is_empty() {
                 deadline = idle.map(after);
@@ -283,6 +291,23 @@ impl Reader {
             }
         }
         self.writer.abort();
+    }
+
+    /// The packet in `frame` once its code checks, within what checking
+    /// codes that fail may cost; otherwise `None`, counted (D134).
+    fn open(&mut self, frame: Vec<u8>) -> Option<Vec<u8>> {
+        let Some(checks) = &mut self.checks else {
+            return self.uplink.open(frame);
+        };
+        if !checks.allow(Instant::now()) {
+            self.uplink.refused_access();
+            return None;
+        }
+        let opened = self.uplink.open(frame);
+        if opened.is_none() {
+            checks.failed();
+        }
+        opened
     }
 }
 

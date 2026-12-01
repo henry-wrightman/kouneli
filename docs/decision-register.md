@@ -2412,6 +2412,21 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - move a Kouneli neighbour's path off a closed interface when the same announce arrives on another. That would make the reused announce harmless to Kouneli neighbours, and is a routing change of its own.
 - **Revisit when:** routing moves paths off closed interfaces, or many destinations share one identity.
 
+### D134. A budget for access codes that fail, per TCP connection
+
+- **Why:** the 2026-12-01 review found that checking an access code costs a signature and a key derivation (D131), with no limit on how often. Anyone could connect to a listener with a code and stream short frames with the flag set, about 195 per 4 KiB read, each checked in turn before the reader yields. A few connections could keep the runtime's threads busy.
+- **Choice:**
+  - **Each TCP connection with a code,** dialled or accepted, may send `FAILED_CODES_BURST` (4) frames whose code fails at once, then one a second. Past that its frames are dropped unchecked and counted in `refused_access`, as frames whose code fails are. This is one of §13's per-interface rate limits on packets, since each TCP connection is an interface.
+  - **Only codes that fail spend it.** A peer on the network, whose codes check, is never held back.
+  - **Per connection, since a connection carries one peer:** a peer with junk on one connection costs no one else anything. A peer that reconnects for a fresh budget pays a TCP handshake for each 4 checks, and the listener's limits per address and site still hold.
+  - **Not UDP:** a broadcast domain is shared, and two networks with different codes may share it, which is what codes are for (ADR 0017). A budget there, shared or per source address, would let one network's traffic, or a forger spoofing addresses, starve the other's. A UDP reader checks one datagram per receive, and Tokio's cooperative budget makes it yield after at most 128, so other tasks keep getting turns. The node's runtime may have one thread (`NodeThread`), so a flood of sealed junk still costs that thread most of its time and slows the node, but it can't stall it.
+  - **The numbers are *provisional*.**
+- **What it doesn't do:**
+  - bound a UDP interface's checks, which can slow the node but not stall it;
+  - limit how often a peer reconnects for a fresh budget, which ADR 0017's listeners don't;
+  - close a connection whose codes keep failing. Spec §13 says the sender isn't told, so the connection stays until it idles out (an accepted one) or the peer closes it.
+- **Revisit when:** radios take codes, whose airtime already bounds how often a frame arrives, or a field test shows UDP checks costing too much.
+
 ### D135. Browsers' announces stay off radios (spec §7, ADR 0014)
 
 - **Why:** spec §7 says a gateway relays browsers' announces onto its IP interfaces, not its radio interfaces. D116 and D117 left this for later, and the 2026-12-01 review found it unbuilt while the gateway is: a gateway with a radio spent its airtime relaying every browser that came and went.

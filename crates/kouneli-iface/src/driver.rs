@@ -124,9 +124,14 @@ impl Uplink {
                 .then_some(frame),
         };
         if opened.is_none() {
-            self.counters.refused_access.fetch_add(1, Ordering::Relaxed);
+            self.refused_access();
         }
         opened
+    }
+
+    /// Counts a frame dropped for its access code.
+    pub(crate) fn refused_access(&self) {
+        self.counters.refused_access.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Hands a received frame up once its access code checks, or drops it,

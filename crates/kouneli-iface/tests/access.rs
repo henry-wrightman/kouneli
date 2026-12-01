@@ -10,8 +10,8 @@ use std::future::Future;
 use std::time::Duration;
 
 use kouneli_iface::{
-    ACCESS_CODE_LEN_IP, Access, FrameDecoder, IfaceError, Interface, TcpConfig, connect_tcp,
-    encode_frame, listen_tcp, open_udp, open_udp_with,
+    ACCESS_CODE_LEN_IP, Access, FAILED_CODES_BURST, FrameDecoder, IfaceError, Interface, TcpConfig,
+    connect_tcp, encode_frame, listen_tcp, open_udp, open_udp_with,
 };
 use kouneli_types::InterfaceId;
 use kouneli_types::limits::MTU;
@@ -160,6 +160,82 @@ fn frames_whose_code_fails_dont_keep_a_listener_s_connection_alive() {
         assert!(closed, "the junk kept the connection open");
         assert_eq!(recv(&mut b).await, None);
         assert!(b.stats().refused_access >= 2);
+    });
+}
+
+#[test]
+fn a_connection_whose_codes_keep_failing_is_checked_only_within_a_budget() {
+    run(async {
+        let code = access("s3cret", 16);
+        let config = TcpConfig {
+            access: Some(code.clone()),
+            ..TcpConfig::default()
+        };
+        let acceptor = listen_tcp("127.0.0.1:0".parse().unwrap(), config)
+            .await
+            .unwrap();
+        let mut raw = TcpStream::connect(acceptor.local_addr().unwrap())
+            .await
+            .unwrap();
+        let mut b = acceptor.accept(InterfaceId::new(2)).await.unwrap();
+        let junk = access("other", 16).code().seal(&packet(40, 12)).unwrap();
+        let good = code.code().seal(&packet(40, 13)).unwrap();
+        // The budget's worth of junk, then a frame that would check: it is
+        // dropped unchecked, as the junk spent what checking costs (D134).
+        let mut burst = Vec::new();
+        for _ in 0..FAILED_CODES_BURST {
+            burst.extend(encode_frame(&junk));
+        }
+        burst.extend(encode_frame(&good));
+        raw.write_all(&burst).await.unwrap();
+        let refused = u64::from(FAILED_CODES_BURST) + 1;
+        let counted = async {
+            while b.stats().refused_access < refused {
+                sleep(Duration::from_millis(10)).await;
+            }
+        };
+        timeout(WAIT, counted).await.unwrap();
+        assert!(b.try_recv().is_none());
+        // A second on, a frame is checked again.
+        sleep(Duration::from_millis(1_100)).await;
+        raw.write_all(&encode_frame(&good)).await.unwrap();
+        assert_eq!(recv(&mut b).await, Some(packet(40, 13)));
+        assert_eq!(b.stats().refused_access, refused);
+    });
+}
+
+#[test]
+fn codes_that_check_spend_none_of_the_budget() {
+    run(async {
+        let code = access("s3cret", 16);
+        let config = TcpConfig {
+            access: Some(code.clone()),
+            ..TcpConfig::default()
+        };
+        let acceptor = listen_tcp("127.0.0.1:0".parse().unwrap(), config)
+            .await
+            .unwrap();
+        let mut raw = TcpStream::connect(acceptor.local_addr().unwrap())
+            .await
+            .unwrap();
+        let mut b = acceptor.accept(InterfaceId::new(2)).await.unwrap();
+        let junk = access("other", 16).code().seal(&packet(40, 14)).unwrap();
+        let good = code.code().seal(&packet(40, 15)).unwrap();
+        // Many good frames, then one short of the budget's junk: the last
+        // good frame is still checked and delivered (D134).
+        let mut stream = Vec::new();
+        for _ in 0..20 {
+            stream.extend(encode_frame(&good));
+        }
+        for _ in 1..FAILED_CODES_BURST {
+            stream.extend(encode_frame(&junk));
+        }
+        stream.extend(encode_frame(&good));
+        raw.write_all(&stream).await.unwrap();
+        for _ in 0..21 {
+            assert_eq!(recv(&mut b).await, Some(packet(40, 15)));
+        }
+        assert_eq!(b.stats().refused_access, u64::from(FAILED_CODES_BURST) - 1);
     });
 }
 
