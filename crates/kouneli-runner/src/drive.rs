@@ -193,8 +193,9 @@ fn apply(
 
 /// Opens an added interface in the engine, marked before the driver takes
 /// any frame: only the node's own announces are queued by then (D65). A
-/// browser's connection shares the gateway's budgets (D117). Refused and
-/// counted if its ID is in use, routing has no room, or it can't be marked.
+/// browser's connection shares the gateway's budgets (D117), and a radio
+/// takes no browser's announces (D135). Refused and counted if its ID is in
+/// use, routing has no room, or it can't be marked.
 fn open(
     engine: &mut Engine,
     shared: &Shared,
@@ -214,8 +215,9 @@ fn open(
         return;
     }
     let gateway = kind != InterfaceKind::WebSocket || engine.mark_gateway(id, now);
+    let radio = !kind.is_radio() || engine.mark_radio(id);
     let plain = interface.encryption_allowed() || engine.set_encryption_allowed(id, false);
-    if !gateway || !plain {
+    if !gateway || !radio || !plain {
         engine.close_interface(id);
         shared.forget(id);
         shared.interfaces_refused.fetch_add(1, Ordering::Relaxed);

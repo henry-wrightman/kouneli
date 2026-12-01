@@ -2,14 +2,14 @@
 
 mod budgets;
 mod counts;
+mod relay;
 
 use core::fmt;
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
-use kouneli_types::limits::{MAX_HOPS, MTU};
+use kouneli_types::limits::MAX_HOPS;
 use kouneli_types::{Destination, InterfaceId};
-use kouneli_wire::{CONTEXT_PATH_RESPONSE, IdentityPublic, TransportId, VerifiedAnnounce};
+use kouneli_wire::{IdentityPublic, TransportId, VerifiedAnnounce};
 
 use crate::admission::Admission;
 use crate::answers::Answers;
@@ -126,81 +126,13 @@ impl Router {
         if outcome != AnnounceOutcome::Kept {
             self.seen.insert((destination, random_hash));
         }
+        self.pay_radios(announce, outcome, current, interface, now);
         let Some(path) = self.next_path(outcome, current, announce, interface, now) else {
             return outcome;
         };
         self.paths.insert(destination, path);
         self.relay(announce, interface, outcome, now);
         outcome
-    }
-
-    /// The path an outcome leads to, or `None` if the table doesn't change.
-    fn next_path(
-        &self,
-        outcome: AnnounceOutcome,
-        current: Option<Path>,
-        announce: &VerifiedAnnounce<'_>,
-        interface: InterfaceId,
-        now: Millis,
-    ) -> Option<Path> {
-        let hops = announce.hops();
-        let next_hop = announce.transport_id();
-        match (outcome, current) {
-            (AnnounceOutcome::New | AnnounceOutcome::Replaced, _) => Some(Path {
-                hops,
-                next_hop,
-                interface,
-                expires: now.saturating_add(self.config.path_expiry),
-                random_hash: announce.random_hash(),
-            }),
-            (AnnounceOutcome::Shortened, Some(current)) => Some(Path {
-                hops,
-                next_hop,
-                interface,
-                ..current
-            }),
-            _ => None,
-        }
-    }
-
-    /// Keeps the relayed copy of an announce that set a path, to answer
-    /// path requests with (D45), and queues a fresh one for rebroadcast on
-    /// the open interfaces, if this node is a transport node and the copy
-    /// stays within the hop limit (spec §8, decision register D21). The
-    /// context byte is copied as received (*observe*). A shorter copy of the
-    /// current announce moves the path but is neither kept nor rebroadcast:
-    /// its unsigned hop count is no one's to pass on, so answers keep the
-    /// copy rebroadcast. A path response is kept but not rebroadcast, as it
-    /// answers one requester (D44, *observe*).
-    fn relay(
-        &mut self,
-        announce: &VerifiedAnnounce<'_>,
-        arrival: InterfaceId,
-        outcome: AnnounceOutcome,
-        now: Millis,
-    ) {
-        let Some(transport_id) = self.config.transport else {
-            return;
-        };
-        if outcome == AnnounceOutcome::Shortened {
-            return;
-        }
-        let Some(packet) = announce.relay(transport_id) else {
-            return;
-        };
-        // Can't fail to encode: MAX_PAYLOAD leaves room for the transport ID.
-        let Some(bytes) = (packet.hops <= MAX_HOPS)
-            .then(|| packet.encode(MTU).ok())
-            .flatten()
-        else {
-            return;
-        };
-        let bytes: Arc<[u8]> = bytes.into();
-        let key = (announce.destination(), announce.random_hash());
-        self.answers.keep(key.0, key.1, &bytes, now);
-        if announce.context() != CONTEXT_PATH_RESPONSE {
-            self.relays.enqueue(arrival, key, &bytes, now);
-        }
     }
 
     /// Queues an answer to a path request for `destination` that arrived on
@@ -248,6 +180,21 @@ impl Router {
         self.admission.remove_interface(interface);
         self.relays.remove(interface);
         self.plain.remove(&interface);
+    }
+
+    /// Marks open `interface` as a radio, such as LoRa or Bluetooth, which
+    /// browsers' announces aren't relayed onto (spec §7, ADR 0014, D135).
+    /// Returns `false`, changing nothing, for an interface that isn't open.
+    /// `remove_interface` forgets the mark; reopening an open one keeps it.
+    #[must_use]
+    pub fn mark_radio(&mut self, interface: InterfaceId) -> bool {
+        self.relays.mark_radio(interface)
+    }
+
+    /// Whether `interface` is marked as a radio.
+    #[must_use]
+    pub fn is_radio(&self, interface: InterfaceId) -> bool {
+        self.relays.is_radio(interface)
     }
 
     /// Marks `interface` as one that refuses encryption, or allows it again

@@ -2412,6 +2412,23 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - move a Kouneli neighbour's path off a closed interface when the same announce arrives on another. That would make the reused announce harmless to Kouneli neighbours, and is a routing change of its own.
 - **Revisit when:** routing moves paths off closed interfaces, or many destinations share one identity.
 
+### D135. Browsers' announces stay off radios (spec §7, ADR 0014)
+
+- **Why:** spec §7 says a gateway relays browsers' announces onto its IP interfaces, not its radio interfaces. D116 and D117 left this for later, and the 2026-12-01 review found it unbuilt while the gateway is: a gateway with a radio spent its airtime relaying every browser that came and went.
+- **Choice:**
+  - **Routing knows which interfaces are radios.** `Router::mark_radio` and `Engine::mark_radio` mark an open interface, and closing it forgets the mark, as with the gateway's (D117). Reopening an open interface keeps it, as does switching relaying off and on.
+  - **A browser's announce is one whose first copy arrived on a gateway interface.** Its relay skips radios and still goes onto every other interface, browsers' included. Announces from anywhere else reach radios as before.
+  - **A browser can't keep others' announces off radios.** A gateway client could replay another node's announce before the real copy arrives, and the real copy would then be a duplicate, never relayed. So on a transport node, a path set by a browser's announce owes the radios a relay. The first copy of the same announce from outside the gateway, while the path is live, pays it: the copy kept to answer path requests with (D45) is relayed onto radios only, and the path owes nothing more. A path response from outside doesn't pay, since it answers one requester; the broadcast copy after it does. A shorter copy pays with the kept copy too, since its own hops are no one's to pass on (D21).
+  - **The runner marks radios as it opens them,** before they take a frame, and closes one it can't mark. `InterfaceKind::is_radio` says which kinds are: RNode, KISS and Bluetooth. ADR 0014 names LoRa and Bluetooth; KISS radios are packet radios too. Its match lists every kind, so a new one has to decide.
+- **Unchanged, though browsers drive them:**
+  - **Path requests for a browser's destination are still answered on any interface,** a radio's included, since one answer goes to one requester (§7). On a radio that answer is the first its neighbours hear of the browser's announce, so D45's reasoning, that a neighbour takes it as a duplicate, doesn't hold there. It takes from the browser identity's announce rate at those neighbours instead.
+  - **Browsers' path requests are still passed on, radios included** (D46). The spec limits only announces.
+- **What it doesn't do:**
+  - keep off radios a browser's announce that another gateway relayed to this node over IP. That arrives on an ordinary interface, and nothing in it says a browser made it;
+  - stop a copy sent first as a path response keeping an announce from being relayed. Its context byte isn't signed, so a browser, or any neighbour, can send another node's announce as a path response before the real copy arrives. The path response sets the path and isn't rebroadcast, and the broadcast copy after it is a duplicate, relayed nowhere. That holds for every neighbour since D44, so a browser's path response owes the radios nothing, and the fix belongs with how path responses set paths;
+  - observe the reference's access-point interface mode, which ADR 0014 lists to observe. This rule is Kouneli's own, from §7.
+- **Revisit when:** a radio interface kind is added, or gateways peer with each other.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

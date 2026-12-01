@@ -55,6 +55,15 @@ impl InterfaceKind {
         matches!(self, Self::Udp | Self::Rnode | Self::Kiss)
     }
 
+    /// Whether it is a radio, which browsers' announces skip (spec §7, D135).
+    #[must_use]
+    pub const fn is_radio(self) -> bool {
+        match self {
+            Self::Rnode | Self::Kiss | Self::Bluetooth => true,
+            Self::Tcp | Self::Udp | Self::WebSocket => false,
+        }
+    }
+
     /// The bitrate the announce budget assumes unless configured.
     #[must_use]
     pub const fn default_bitrate_bps(self) -> u64 {

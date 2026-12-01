@@ -51,6 +51,19 @@ impl Answers {
     /// The kept copy of `destination`'s announce with `random_hash`, marked
     /// as a path response. `None` if the copy kept is of another announce,
     /// so an answer never gives an older route than the path holds.
+    /// The relayed copy kept for `destination`'s announce with
+    /// `random_hash`, as it was relayed.
+    pub(crate) fn kept(
+        &self,
+        destination: &Destination,
+        random_hash: [u8; RANDOM_HASH_LEN],
+    ) -> Option<Arc<[u8]>> {
+        self.copies
+            .get(destination)
+            .filter(|kept| kept.random_hash == random_hash)
+            .map(|kept| Arc::clone(&kept.bytes))
+    }
+
     pub(crate) fn response(
         &self,
         destination: &Destination,
