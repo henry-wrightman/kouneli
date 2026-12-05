@@ -4,9 +4,10 @@ use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use bytes::Bytes;
+use kouneli_types::limits::TRANSFER_PAYLOAD_MAX;
 use kouneli_types::{
     AnnounceDataError, Aspect, Destination, GroupError, GroupId, GroupReceipt, IdentityHash,
-    LinkQuality, Priority, SendError, SendOptions, SendReceipt,
+    LinkQuality, Priority, SendError, SendOptions, SendReceipt, Urgency,
 };
 
 use crate::groups::{Groups, rotated};
@@ -41,6 +42,23 @@ pub trait Network: Send + Sync {
         payload: Bytes,
         options: &SendOptions,
     ) -> impl Future<Output = Result<SendReceipt, SendError>> + Send;
+
+    /// Sends `payload`, up to 8 MiB less one byte, to `to` in `class` as a
+    /// chunked transfer over a link; the destination's stream receives it
+    /// whole (spec §12, D137). Low-bandwidth interfaces carry it only if it
+    /// is [`Urgency::Necessary`] (spec §13). An implementation that doesn't
+    /// offer transfers needn't write this: it returns
+    /// [`SendError::Unsupported`].
+    fn send_transfer(
+        &self,
+        to: &Destination,
+        class: Priority,
+        payload: Bytes,
+        urgency: Urgency,
+    ) -> impl Future<Output = Result<SendReceipt, SendError>> + Send {
+        let _ = (to, class, payload, urgency);
+        std::future::ready(Err(SendError::Unsupported))
+    }
 
     /// Holds the group with `members` and returns its id, the same on every
     /// node (spec §12, ADR 0011). A group already held is returned as it is.
@@ -215,6 +233,24 @@ impl<B: Backend> Network for Kouneli<B> {
         }
         self.check(to, &payload)?;
         self.backend.send_held(to, class, payload, options)
+    }
+
+    async fn send_transfer(
+        &self,
+        to: &Destination,
+        class: Priority,
+        payload: Bytes,
+        urgency: Urgency,
+    ) -> Result<SendReceipt, SendError> {
+        if self.closed.load(Ordering::Acquire) {
+            return Err(SendError::Closed);
+        }
+        if payload.len() > TRANSFER_PAYLOAD_MAX {
+            return Err(SendError::PayloadTooLarge {
+                max: TRANSFER_PAYLOAD_MAX,
+            });
+        }
+        self.backend.send_transfer(to, class, payload, urgency)
     }
 
     fn define_group(&self, members: &[Destination]) -> Result<GroupId, GroupError> {

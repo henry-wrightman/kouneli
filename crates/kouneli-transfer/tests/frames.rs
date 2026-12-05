@@ -1,5 +1,6 @@
 //! Frames on an Kouneli link (decision register D26): one frame byte, then a
-//! message, a transfer's start, a chunk, an abort or a refusal. Parsing is
+//! message, a transfer's start, a chunk, an abort, a refusal or a receipt
+//! (D137). Parsing is
 //! strict and encoding reproduces the bytes (invariants WIRE-1, WIRE-3).
 
 // Marks this file as test code, so Clippy lets it unwrap and index.
@@ -11,7 +12,7 @@ use kouneli_types::limits::CHANNEL_MDU;
 #[test]
 fn every_frame_round_trips_with_its_layout() {
     let hash = [9; 32];
-    let cases: [(Frame<'_>, Vec<u8>); 5] = [
+    let cases: [(Frame<'_>, Vec<u8>); 6] = [
         (Frame::Message(b"hi"), vec![0, b'h', b'i']),
         (
             Frame::Start {
@@ -30,6 +31,7 @@ fn every_frame_round_trips_with_its_layout() {
         ),
         (Frame::Abort { id: 7 }, vec![3, 0, 0, 0, 7]),
         (Frame::Refuse { id: 7 }, vec![4, 0, 0, 0, 7]),
+        (Frame::Received { id: 7 }, vec![5, 0, 0, 0, 7]),
     ];
     for (frame, bytes) in cases {
         assert_eq!(frame.encode(), Ok(bytes.clone()), "{frame:?}");
@@ -60,7 +62,7 @@ fn badly_formed_frames_are_refused() {
     }
     .encode()
     .unwrap();
-    let bad: [&[u8]; 10] = [
+    let bad: [&[u8]; 13] = [
         &[],
         &[5],
         &[0xFF, 1, 2],
@@ -71,6 +73,9 @@ fn badly_formed_frames_are_refused() {
         &[3, 0, 0, 0],
         &[3, 0, 0, 0, 1, 0],
         &[4, 0, 0, 0, 1, 0],
+        &[5, 0, 0, 0],
+        &[5, 0, 0, 0, 1, 0],
+        &[6, 0, 0, 0, 1],
     ];
     for bytes in bad {
         assert_eq!(

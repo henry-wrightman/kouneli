@@ -125,3 +125,15 @@ fn an_abort_drops_a_transfer_and_a_refusal_is_reported() {
         Ok(Some(Delivered::Refused { id: 6 }))
     );
 }
+
+#[test]
+fn a_receipt_is_reported_and_changes_nothing() {
+    let mut table = Reassembly::new();
+    table.receive(1, &start(6, 10), 0).unwrap();
+    let received = Frame::Received { id: 6 }.encode().unwrap();
+    assert_eq!(
+        table.receive(1, &received, 0),
+        Ok(Some(Delivered::Received { id: 6 }))
+    );
+    assert_eq!(table.len(), 1);
+}

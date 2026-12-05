@@ -4,8 +4,8 @@
 
 use std::collections::BTreeMap;
 
-use kouneli_link::{KEEPALIVE_US, LinkError, LinkEvent, LinkId, LinkPacket, LinkTable, Output};
-use kouneli_transfer::{Frame, message};
+use kouneli_link::{KEEPALIVE_US, LinkError, LinkId, LinkPacket, LinkTable};
+use kouneli_transfer::{Frame, Reassembly, message};
 use kouneli_types::limits::LINK_TABLE_MAX;
 use kouneli_types::{Destination, IdentityHash, InterfaceId, Priority, ReceiptResolver};
 use kouneli_wire::{IdentityKeys, IdentityPublic, Packet, TransportId};
@@ -13,6 +13,11 @@ use kouneli_wire::{IdentityKeys, IdentityPublic, Packet, TransportId};
 use kouneli_delivery::LinkReceipts;
 
 mod quality;
+mod receive;
+mod transfer;
+
+pub(crate) use receive::Answer;
+pub(crate) use transfer::LinkState;
 
 /// How long a link this node opened may carry no message before the node
 /// closes it (D43, *provisional*): as long as it may stay quiet before its
@@ -52,6 +57,8 @@ pub(crate) enum LinkSend {
 pub(crate) struct Produced {
     pub(crate) frames: Vec<(InterfaceId, LinkPacket)>,
     pub(crate) deliveries: Vec<(Destination, Priority, Vec<u8>)>,
+    /// Answers to this node's transfers, by the link they came on (D137).
+    pub(crate) answers: Vec<(LinkId, Answer)>,
 }
 
 #[derive(Debug)]
@@ -63,15 +70,19 @@ pub(crate) struct Links {
     opened: BTreeMap<Destination, LinkId>,
     /// Receipts for messages sent on those links (D61).
     receipts: LinkReceipts,
+    /// Transfers arriving on links this node answered, keyed by the link
+    /// (D26, D137).
+    reassembly: Reassembly<Destination>,
 }
 
 impl Links {
     pub(crate) fn new() -> Self {
         Self {
-            table: LinkTable::new(LINK_TABLE_MAX).with_classifier(class_rank),
+            table: LinkTable::new(LINK_TABLE_MAX).with_classifier(receive::class_rank),
             info: BTreeMap::new(),
             opened: BTreeMap::new(),
             receipts: LinkReceipts::default(),
+            reassembly: Reassembly::new(),
         }
     }
 
@@ -166,7 +177,20 @@ impl Links {
             return LinkSend::Busy;
         };
         let sequence = self.table.next_sequence(id);
-        match (self.table.send(id, &frame, now_us), sequence) {
+        let sent = self.table.send(id, &frame, now_us);
+        self.sent(id, interface, sent, sequence, now_us)
+    }
+
+    /// What became of a message link `id` was given.
+    pub(super) fn sent(
+        &mut self,
+        id: LinkId,
+        interface: InterfaceId,
+        sent: Result<LinkPacket, LinkError>,
+        sequence: Option<u32>,
+        now_us: u64,
+    ) -> LinkSend {
+        match (sent, sequence) {
             (Ok(packet), Some(sequence)) => {
                 if let Some(info) = self.info.get_mut(&id.destination()) {
                     info.last_used_us = info.last_used_us.max(now_us);
@@ -195,7 +219,7 @@ impl Links {
     }
 
     /// Closes link `id` and forgets it.
-    fn close(&mut self, id: LinkId) -> Option<(InterfaceId, LinkPacket)> {
+    pub(crate) fn close(&mut self, id: LinkId) -> Option<(InterfaceId, LinkPacket)> {
         let interface = self.info.get(&id.destination()).map(|info| info.interface);
         let packet = self.table.close(id).ok().flatten();
         self.forget(id.destination());
@@ -229,7 +253,7 @@ impl Links {
             peer: None,
             last_used_us: now_us,
         });
-        self.process(output)
+        self.process(output, now_us)
     }
 
     /// Whether handing `packet` to the links would check a signature (D63).
@@ -240,7 +264,7 @@ impl Links {
     /// Takes a packet addressed to a link.
     pub(crate) fn handle(&mut self, packet: &Packet<'_>, now_us: u64) -> Produced {
         match self.table.handle(packet, now_us) {
-            Ok(output) => self.process(output),
+            Ok(output) => self.process(output, now_us),
             Err(_) => Produced::default(),
         }
     }
@@ -259,15 +283,32 @@ impl Links {
             closes.extend(self.close(id));
         }
         let output = self.table.poll(now_us);
-        let mut produced = self.process(output);
+        let mut produced = self.process(output, now_us);
+        // Transfers that stalled or ran out of time are refused (D26).
+        for (link, transfer) in self.reassembly.poll(now_us) {
+            if let Some(id) = self.info.get(&link).map(|info| info.id) {
+                self.reply(id, &Frame::Refuse { id: transfer }, now_us, &mut produced);
+            }
+        }
         closes.append(&mut produced.frames);
         produced.frames = closes;
         produced
     }
 
+    /// Transfers arriving, not yet whole.
+    pub(crate) fn transfers_receiving(&self) -> usize {
+        self.reassembly.len()
+    }
+
     pub(crate) fn next_deadline_us(&self) -> Option<u64> {
         let idle = self.idle_deadlines().map(|(_, deadline)| deadline).min();
-        self.table.next_deadline().into_iter().chain(idle).min()
+        let transfers = self.reassembly.next_deadline();
+        self.table
+            .next_deadline()
+            .into_iter()
+            .chain(idle)
+            .chain(transfers)
+            .min()
     }
 
     /// When each link this node opened goes idle. A link with a message
@@ -300,91 +341,14 @@ impl Links {
         }
     }
 
-    fn process(&mut self, output: Output) -> Produced {
-        let mut produced = Produced::default();
-        for packet in output.send {
-            let link = packet.packet().destination;
-            if let Some(info) = self.info.get(&link) {
-                produced.frames.push((info.interface, packet));
-            }
-        }
-        for event in output.events {
-            match event {
-                LinkEvent::Messages(id, messages) => self.deliver(id, messages, &mut produced),
-                LinkEvent::Closed(id, _) => self.forget(id.destination()),
-                LinkEvent::Acknowledged(id, sequence) => {
-                    self.receipts.acknowledged(id.destination(), sequence);
-                }
-                _ => {}
-            }
-        }
-        produced
-    }
-
-    /// Delivers a responder's messages to the destination its link serves.
-    /// An initiator delivers nothing from a link (D31).
-    fn deliver(&self, id: LinkId, messages: Vec<Vec<u8>>, produced: &mut Produced) {
-        let Some(info) = self.info.get(&id.destination()) else {
-            return;
-        };
-        if info.peer.is_some() {
-            return;
-        }
-        for bytes in messages {
-            let Ok(Frame::Message(body)) = Frame::parse(&bytes) else {
-                continue;
-            };
-            let Some((&rank, payload)) = body.split_first() else {
-                continue;
-            };
-            if let Some(&class) = Priority::ALL.get(usize::from(rank)) {
-                produced
-                    .deliveries
-                    .push((info.destination, class, payload.to_vec()));
-            }
-        }
-    }
-
     /// Drops a link's record, and its entry among those this node opened.
     fn forget(&mut self, link: Destination) {
         self.receipts.forget(link);
+        self.reassembly.drop_peer(link);
         if let Some(info) = self.info.remove(&link)
             && info.peer.is_some()
         {
             self.opened.remove(&info.destination);
         }
-    }
-}
-
-/// The rank of the class one of this node's link messages, and its
-/// retries, queue in (D60): an application message's class byte, or `bulk`
-/// for anything else.
-fn class_rank(message: &[u8]) -> Option<u8> {
-    let rank = match Frame::parse(message) {
-        Ok(Frame::Message(body)) => body
-            .first()
-            .copied()
-            .filter(|&rank| Priority::ALL.get(usize::from(rank)).is_some()),
-        _ => None,
-    };
-    Some(rank.unwrap_or(Priority::Bulk.rank()))
-}
-
-#[cfg(test)]
-mod tests {
-    use kouneli_transfer::message;
-    use kouneli_types::Priority;
-
-    use super::class_rank;
-
-    #[test]
-    fn a_message_has_its_class_and_anything_else_is_bulk() {
-        let bulk = Some(Priority::Bulk.rank());
-        assert_eq!(class_rank(&message(&[2, 9]).unwrap()), Some(2));
-        assert_eq!(class_rank(&message(&[0]).unwrap()), Some(0));
-        // A class byte past the last class, an empty message, and junk.
-        assert_eq!(class_rank(&message(&[5, 9]).unwrap()), bulk);
-        assert_eq!(class_rank(&message(&[]).unwrap()), bulk);
-        assert_eq!(class_rank(&[0xff, 1, 2]), bulk);
     }
 }

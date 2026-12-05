@@ -9,7 +9,7 @@ use kouneli_core::Backend;
 use kouneli_route::Millis;
 use kouneli_types::{
     AnnounceDataError, Aspect, Destination, GroupId, IdentityHash, LinkQuality, Priority,
-    SendError, SendOptions, SendReceipt,
+    SendError, SendOptions, SendReceipt, Urgency,
 };
 
 use crate::Engine;
@@ -127,6 +127,25 @@ impl<C: Fn() -> Millis + Send + Sync> Backend for NodeBackend<C> {
             self.notify();
         }
         held
+    }
+
+    fn send_transfer(
+        &self,
+        to: &Destination,
+        class: Priority,
+        payload: Bytes,
+        urgency: Urgency,
+    ) -> Result<SendReceipt, SendError> {
+        let now = (self.clock)();
+        let mut engine = self.engine();
+        let before = engine.queued();
+        let sent = engine.send_transfer(to, class, &payload, urgency, now);
+        let queued = engine.queued() != before;
+        drop(engine);
+        if queued {
+            self.notify();
+        }
+        sent
     }
 
     /// Held messages end unconfirmed when the node closes (spec §12).

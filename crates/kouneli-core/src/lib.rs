@@ -20,6 +20,6 @@ pub use inbound::{Inbound, InboundMessage, Inboxes};
 pub use kouneli_types::{
     AnnounceDataError, Aspect, Delivery, Destination, GroupDelivery, GroupError, GroupId,
     GroupReceipt, IdentityHash, LinkQuality, Priority, ReceiptResolver, SendError, SendOptions,
-    SendReceipt,
+    SendReceipt, Urgency,
 };
 pub use network::{Kouneli, Network};

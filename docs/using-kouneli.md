@@ -82,7 +82,7 @@ A destination is reachable once its node's announce has arrived over an interfac
 let receipt = network.send(&to, Priority::Payment, payload).await?;
 ```
 
-- **Size:** `max_payload(&to)` is the largest payload, 382 bytes today. A larger one fails with `PayloadTooLarge`. Kouneli never splits a payload silently, and §12 has no chunked transfer yet, so an application splits its own.
+- **Size:** `max_payload(&to)` is the largest payload, 382 bytes today. A larger one fails with `PayloadTooLarge`. Kouneli never splits a payload silently: send a larger one with `send_transfer`.
 - **Size on LoRa:** losses rise sharply above about 124 bytes per frame (spec §11). That counts the whole frame, and encryption adds about 100 bytes to a single packet, so only payloads of a few bytes fit. Kouneli doesn't report each interface's single-frame payload yet.
 - **Classes:** `consensus`, `payment`, `sync` and `bulk`, from highest to lowest. They share each interface under sustained load by weight, 8 : 4 : 2 : 1, so lower classes still move (D70). Pick the class by how much it matters that the message goes first, not by its size.
   - `control` is above them all, always sent first and uncapped. It's for the node's own link traffic, so applications shouldn't use it.
@@ -111,6 +111,23 @@ A successful send returns a `SendReceipt`. It starts `Pending` and changes once,
 - **`Unconfirmed`:** no answer is coming. The wait ran out, the link closed, or the node stopped. It also comes when a frame never left the queue within 60 seconds, or when more than 1,024 receipts are waiting and this one is the oldest. The message may still have arrived, so an application that resends must cope with duplicates.
 
 A recipient that doesn't prove deliveries leaves single packets' receipts `Unconfirmed`, even when they arrived.
+
+## Transfers
+
+```rust
+let receipt = network
+    .send_transfer(&to, Priority::Sync, snapshot, Urgency::Normal)
+    .await?;
+```
+
+A transfer carries up to 8 MiB less one byte (`TRANSFER_PAYLOAD_MAX`) over the link the node opens to the destination, and the destination's stream receives it whole, in its class, as one message (spec §12, D137).
+
+- **Order:** transfers to one destination go one at a time, in the order sent. Messages to it still go meanwhile.
+- **Limits:** a node holds at most 4 transfers or 8 MiB per destination, and 32, or 32 MiB, in all, waiting or in progress. Past them the call returns `QueueFull`.
+- **Where it may go:** it needs a link, so a node with links turned off returns `NotPermitted`. An interface under 1 Mbit/s, such as LoRa, carries only transfers marked `Urgency::Necessary`; others return `NotPermitted`, also when the link already open to the destination is on such an interface.
+- **Receipt:** `Delivered` once the destination's node has the whole payload and has checked its hash. `Unconfirmed` if the destination refused it (its own limits, 8 MiB per sender and 32 MiB in all), the link closed, no answer came within 2 minutes of the last chunk, it took longer than 2 minutes plus its size at 512 bytes a second, or the node stopped.
+- **Room at the receiver:** a transfer counts against the receiver's inbound byte total like any message, so a busy receiver may drop a large one from its stream after it has all arrived. Its receipt still reads `Delivered`.
+- **Nothing is resumed:** a dropped transfer starts again only when the application sends it again. Transfers take no hold and aren't kept across restarts.
 
 ## Held sends
 

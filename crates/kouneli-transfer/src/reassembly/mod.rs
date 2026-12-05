@@ -45,6 +45,11 @@ pub enum Delivered {
         /// That transfer.
         id: u32,
     },
+    /// The peer has the whole of one of this end's transfers (D137).
+    Received {
+        /// That transfer.
+        id: u32,
+    },
 }
 
 /// Transfers in progress from every peer. `P` names a peer: for now, the
@@ -124,6 +129,7 @@ impl<P: Ord + Copy> Reassembly<P> {
                 Ok(None)
             }
             Frame::Refuse { id } => Ok(Some(Delivered::Refused { id })),
+            Frame::Received { id } => Ok(Some(Delivered::Received { id })),
         }
     }
 

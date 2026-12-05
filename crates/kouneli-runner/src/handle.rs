@@ -9,7 +9,7 @@ use bytes::Bytes;
 use kouneli_core::{
     AnnounceDataError, Announces, Aspect, Destination, GroupError, GroupId, GroupReceipt,
     IdentityHash, Inbound, Kouneli, LinkQuality, Network, Priority, SendError, SendOptions,
-    SendReceipt,
+    SendReceipt, Urgency,
 };
 
 use crate::Backend;
@@ -44,6 +44,16 @@ impl Network for NetworkHandle {
         options: &SendOptions,
     ) -> impl Future<Output = Result<SendReceipt, SendError>> + Send {
         self.0.send_with(to, class, payload, options)
+    }
+
+    fn send_transfer(
+        &self,
+        to: &Destination,
+        class: Priority,
+        payload: Bytes,
+        urgency: Urgency,
+    ) -> impl Future<Output = Result<SendReceipt, SendError>> + Send {
+        self.0.send_transfer(to, class, payload, urgency)
     }
 
     fn define_group(&self, members: &[Destination]) -> Result<GroupId, GroupError> {
