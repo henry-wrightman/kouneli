@@ -4,7 +4,7 @@
 use bytes::Bytes;
 use kouneli_types::{
     AnnounceDataError, Aspect, Destination, GroupId, IdentityHash, LinkQuality, Priority,
-    SendError, SendOptions, SendReceipt,
+    SendError, SendOptions, SendReceipt, Urgency,
 };
 
 /// What a node needs from the protocol underneath. A backend hands what it
@@ -56,6 +56,26 @@ pub trait Backend: Send + Sync {
         options: &SendOptions,
     ) -> Result<SendReceipt, SendError> {
         let _ = (to, class, payload, options);
+        Err(SendError::Unsupported)
+    }
+
+    /// Queues `payload`, already checked against
+    /// [`kouneli_types::limits::TRANSFER_PAYLOAD_MAX`], as a chunked
+    /// transfer to `to` in `class` (spec §12, D137). A backend without
+    /// transfers says so.
+    ///
+    /// # Errors
+    ///
+    /// The section 12 reasons it can't be sent, or
+    /// [`SendError::Unsupported`] if this backend doesn't offer transfers.
+    fn send_transfer(
+        &self,
+        to: &Destination,
+        class: Priority,
+        payload: Bytes,
+        urgency: Urgency,
+    ) -> Result<SendReceipt, SendError> {
+        let _ = (to, class, payload, urgency);
         Err(SendError::Unsupported)
     }
 

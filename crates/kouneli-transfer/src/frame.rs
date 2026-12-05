@@ -1,4 +1,4 @@
-//! Frames on an Kouneli link (decision register D26). Every link message starts
+//! Frames on an Kouneli link (decision register D26, D137). Every link message starts
 //! with a frame byte; the layout is Kouneli's own.
 //!
 //! | Byte | Frame | Then |
@@ -8,6 +8,7 @@
 //! | 0x02 | Chunk | 4-byte ID, then 1 to 404 bytes |
 //! | 0x03 | Abort, from the sender | 4-byte ID |
 //! | 0x04 | Refusal, from the receiver | 4-byte ID |
+//! | 0x05 | Receipt, from the receiver: the whole transfer arrived and checked (D137) | 4-byte ID |
 //!
 //! Numbers are big-endian. Parsing is exact: no trailing bytes, no empty
 //! chunks, nothing longer than a channel message allows.
@@ -32,6 +33,7 @@ const START: u8 = 0x01;
 const CHUNK: u8 = 0x02;
 const ABORT: u8 = 0x03;
 const REFUSE: u8 = 0x04;
+const RECEIVED: u8 = 0x05;
 
 /// One frame, borrowing its bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,6 +66,12 @@ pub enum Frame<'a> {
         /// The transfer.
         id: u32,
     },
+    /// The receiver has the whole transfer, checked against its hash
+    /// (D137).
+    Received {
+        /// The transfer.
+        id: u32,
+    },
 }
 
 impl<'a> Frame<'a> {
@@ -90,6 +98,7 @@ impl<'a> Frame<'a> {
             (CHUNK, 1..) => Ok(Self::Chunk { id, data: rest }),
             (ABORT, 0) => Ok(Self::Abort { id }),
             (REFUSE, 0) => Ok(Self::Refuse { id }),
+            (RECEIVED, 0) => Ok(Self::Received { id }),
             _ => Err(TransferError::Malformed),
         }
     }
@@ -134,6 +143,10 @@ impl<'a> Frame<'a> {
             }
             Self::Refuse { id } => {
                 out.push(REFUSE);
+                out.extend_from_slice(&id.to_be_bytes());
+            }
+            Self::Received { id } => {
+                out.push(RECEIVED);
                 out.extend_from_slice(&id.to_be_bytes());
             }
         }

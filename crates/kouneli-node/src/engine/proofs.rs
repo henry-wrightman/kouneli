@@ -125,6 +125,7 @@ impl Engine {
         // unconfirmed.
         self.kouneli_mode.group_waits.clear();
         self.links.abandon_receipts();
+        self.transfers.abandon();
         self.abandon_held();
     }
 

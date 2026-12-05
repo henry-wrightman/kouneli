@@ -17,6 +17,7 @@ mod options;
 mod priority;
 mod quality;
 mod receipt;
+mod urgency;
 
 pub use aspect::{ASPECT_MAX_LEN, Aspect, AspectError};
 pub use error::{AnnounceDataError, GroupError, SendError};
@@ -27,3 +28,4 @@ pub use options::SendOptions;
 pub use priority::Priority;
 pub use quality::{ALL_LOST_PPM, LinkQuality};
 pub use receipt::{Delivery, ReceiptResolver, SendReceipt};
+pub use urgency::Urgency;

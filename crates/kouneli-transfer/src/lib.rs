@@ -3,7 +3,7 @@
 //! reassembled with an integrity check.
 //!
 //! Every message on an Kouneli link is a [`Frame`]: an application message, or a
-//! transfer's start, chunk, abort or refusal. The link already delivers its
+//! transfer's start, chunk, abort, refusal or receipt (D137). The link already delivers its
 //! messages reliably, in order and authenticated (D24), so this crate only
 //! frames, splits, reassembles and limits.
 //!

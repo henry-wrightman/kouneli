@@ -473,6 +473,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **Refusals and closes.** A refusal drops the transfer. A closed link drops its transfer and the receiver's reassembly for it. The receiver refuses each stalled transfer.
   - **Low bandwidth (§13).** Interfaces under 1 Mbit/s refuse transfers not marked necessary.
 - **Revisit when:** Kizuna starts state sync (its D-14).
+- *Superseded by D137, which builds it with D42, D60, D61 and D86 applied.*
 
 ### D33. The node runner
 
@@ -2462,6 +2463,70 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **Match the reference,** which may never relay a copy after a path response (*observe*).
 - **Revisit when:** shorter copies are relayed or charged, or the interop rig shows how the reference's transport nodes treat copies after a path response.
 
+### D137. Transfers over links (D32 revisited)
+
+- **Why:** the user asked to wire up chunked transfers as D32 kept them. Later decisions changed D32's ground:
+  - links go anywhere a path goes (D42), and survive a path that moves (D86);
+  - receipts carry delivery status (D61);
+  - link retries go in their messages' class (D60).
+- **Choice:**
+  - **The API (§12, a protected change).**
+    - `Network::send_transfer(to, class, payload, urgency)` returns a `SendReceipt`. Its default body returns `Unsupported`, so other implementations of `Network` keep building.
+    - `Urgency` is `Normal` (the default) or `Necessary`, in `kouneli-types`, `#[non_exhaustive]`.
+    - A payload holds up to 8 MiB less one byte: on the link it opens with its class byte (D29), and `kouneli-transfer` takes at most 8 MiB. Above that the call returns `PayloadTooLarge { max }`. Any smaller payload is allowed too, so an application needn't pick a call by size.
+    - It arrives whole on the destination's stream, in its class, as one message.
+  - **Where it goes.**
+    - It travels on the link this node opens to the destination (D31), wherever a path leads (D42). If no link is open, the node starts one and the transfer waits for it.
+    - It returns `NoPath` without a path, as `send` does.
+    - It returns `NotPermitted` in three cases:
+      - the node doesn't open links (`open_links`);
+      - the path's interface may not carry encryption (§7);
+      - the interface's bitrate is under 1 Mbit/s and the urgency is `Normal` (§13), or a link already open to the destination is on such an interface. D86 leaves a link where it is when the path moves, and the transfer would go on it.
+    - A link that can't be started, or fails to open, settles the receipt `Unconfirmed`, and the destination's next transfer starts its own. One failure ends only the one transfer.
+    - A transfer waiting behind others is checked again when it starts. One whose link is on a slow interface, and isn't necessary, ends `Unconfirmed`.
+    - These are checked when the call is made. A path that moves during a transfer doesn't stop it.
+  - **Order and limits.**
+    - One transfer is in progress per link. Each destination's transfers go one at a time, in the order sent.
+    - The node holds, waiting or in progress, at most 4 transfers or 8 MiB per destination, and 32 or 32 MiB in all. These mirror the receiver's limits (D8). Past them the call returns `QueueFull` for the class.
+    - The node copies the payload behind its class byte, through fallible allocation, so it holds at most 32 MiB of transfers.
+  - **Frames.**
+    - A transfer's start and chunk frames go in its class.
+    - `kouneli-node`'s classifier can't read a chunk's class from its bytes, so `kouneli-link` gains a send that takes its tag from the caller (`LinkTable::send_tagged`). Retries then follow D60 unchanged.
+    - Frames go only when the class queue has room and the link's window (8) does. The node moves each transfer on whenever frames are taken, on each tick, and when it is sent. A frame the window refuses is held and sent first next time.
+    - Application messages to the same destination share the window, and go as single packets while it is full, as they do now.
+  - **Sequence numbers.**
+    - A transfer of n bytes takes 1 + ⌈n / 404⌉ of the link's numbers. A link carries 65,536, so a fresh one holds at least three of the largest transfers.
+    - A transfer starts only if the link has enough left, which `LinkTable::next_sequence` tells. Otherwise it waits until nothing on that link awaits an acknowledgement. The node then closes the link and opens another.
+    - Messages sent on the link meanwhile take numbers too. A link that runs out mid-transfer closes, and the transfer ends `Unconfirmed`.
+  - **Receiving.**
+    - The link's responder feeds start, chunk and abort frames to a `Reassembly` keyed by the link (D26).
+    - A finished transfer goes to the destination's stream like a message. Its bytes count against the inbound total (D8), so one larger than the room left there is dropped as a full stream would drop it. That room is 8 MiB at most, and is configured per node.
+    - The responder answers on the link with a refusal for each transfer refused or dropped, stalls included. The node calls `poll` on each tick and `drop_peer` when the link closes, and `Reassembly::next_deadline` joins the node's next wake.
+  - **A new frame, 0x05 *received*, by ID.**
+    - The responder sends it once a transfer's payload checks, whether or not a stream took it, as D61's acknowledgement does for a message.
+    - It, a refusal and an abort go untagged, in `control`. At most one goes back per frame received, never more. A peer sending chunks for IDs already refused or finished gets a refusal for each, within the link's window.
+    - It is needed because an acknowledgement of the last chunk can arrive before a refusal of the transfer's start, so acknowledgements alone would settle a refused transfer `Delivered`.
+  - **The initiator** delivers nothing from a link still (D31). It reads only *received* and refusals for its own transfers, and ignores anything else.
+  - **Receipts.**
+    - `Delivered` on *received*.
+    - `Unconfirmed` in four cases:
+      - on a refusal;
+      - when the link closes or fails to establish first;
+      - when no answer comes within 120 seconds (`STALL_US`) of the last frame going to the link, so a lost or unsent answer doesn't hold up the destination's next transfer;
+      - once started, when it has taken longer than a receiver allows (D26): 120 seconds plus its size at 512 bytes a second, so a receiver that trickles acknowledgements can't hold the node's transfers for ever;
+      - when the node stops.
+    - Only an answer naming the transfer in progress on that link counts.
+    - The resolver lives with the transfer, so dropping a transfer settles it (D61).
+  - **Aborts.** Nothing cancels a transfer yet, so the node sends none. A closed link drops the transfer at both ends.
+- **What it doesn't do:**
+  - **Hold or retry.** Transfers take no `SendOptions` and aren't kept across restarts. A dropped transfer goes again only if the application sends it again, from the start (D26).
+  - **Resume or interleave.** A long transfer holds up later ones to the same destination. Other destinations' transfers run on their own links, and other classes still go by their shares (D70).
+  - **Fairness at the receiver** beyond D26's per-link limits: a peer with several links can reserve more.
+  - **Groups.** There is no `send_group` for transfers.
+  - **Interop.** The reference's own transfer protocol isn't spoken (D26).
+  - **Spare the receiver's stream.** A transfer near 8 MiB needs nearly the whole inbound total free, so a busy receiver drops it after it has all arrived. The sender's receipt still reads `Delivered`, as for a message a full stream drops (D61).
+- **Revisit when:** Ithrane's state sync measures transfers; applications need cancelling or resuming; or links identify their initiator, which would key reassembly by peer (D25, D26).
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
@@ -2477,7 +2542,6 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 | Ratchets, if the pinned reference has them | After the MVP, unless interop needs them | Confirmed in ADR 0004 |
 | Persistent path tables | When restart convergence hurts | See D13 |
 | Producing stamps (the reference's proof of work) | Before the pin moves to `rns` 1.6.2, which drops traffic without them | Needs a spec §13 change; ADR 0004 |
-| Chunked transfers over links | Kizuna's state sync (its D-14) | See D32 |
 | Native mode | When Kizuna needs something compatibility mode can't carry | Spec §4; Kouneli's extensions travel in ordinary packets (D78) |
 | Announcement spam control beyond rate limits | After Phase 1 field data | Spec §17 default |
 

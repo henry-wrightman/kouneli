@@ -79,6 +79,10 @@ pub const TRANSFERS_TOTAL_MAX: usize = 32;
 /// before anything is allocated.
 pub const TRANSFER_BYTES_MAX: usize = 8_388_608;
 
+/// The largest payload an application may send as one chunked transfer: a
+/// transfer less the class byte it opens with (spec §12, D29, D137).
+pub const TRANSFER_PAYLOAD_MAX: usize = TRANSFER_BYTES_MAX - 1;
+
 /// Bytes held for incoming chunked transfers from one peer: 8 MiB, so no one
 /// peer can hold the whole budget (decision register D26).
 pub const TRANSFER_PEER_BYTES_MAX: usize = 8_388_608;

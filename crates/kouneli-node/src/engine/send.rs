@@ -172,7 +172,7 @@ impl Engine {
     /// path's next relay, which records the link (D42). A request that can't
     /// be queued is abandoned, or it would block another until the handshake
     /// timed out.
-    fn start_link(
+    pub(super) fn start_link(
         &mut self,
         to: &Destination,
         identity: &IdentityPublic,
@@ -195,7 +195,7 @@ impl Engine {
         }
     }
 
-    fn queue_control(&mut self, frame: Option<(InterfaceId, LinkPacket)>) {
+    pub(super) fn queue_control(&mut self, frame: Option<(InterfaceId, LinkPacket)>) {
         if let Some((on, packet)) = frame {
             self.queue_link(Priority::Control, on, &packet);
         }
@@ -274,6 +274,9 @@ impl Engine {
                 continue;
             }
             self.inboxes.deliver(&destination, None, class, &payload);
+        }
+        for (link, answer) in produced.answers {
+            self.transfers.answer(link, answer);
         }
     }
 }

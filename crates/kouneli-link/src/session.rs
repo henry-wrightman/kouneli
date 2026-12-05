@@ -161,10 +161,24 @@ impl Link {
     /// [`LinkError::Exhausted`] once 65,536 messages have been sent, or
     /// [`LinkError::Random`] or [`LinkError::Internal`].
     pub fn send(&mut self, message: &[u8], now_us: u64) -> Result<LinkPacket, LinkError> {
+        let tag = (self.classify)(message);
+        self.send_tagged(message, tag, now_us)
+    }
+
+    /// Sends `message` with `tag` in place of the classifier's (D60, D137).
+    ///
+    /// # Errors
+    ///
+    /// As [`Link::send`].
+    pub fn send_tagged(
+        &mut self,
+        message: &[u8],
+        tag: Option<u8>,
+        now_us: u64,
+    ) -> Result<LinkPacket, LinkError> {
         if !self.is_established() {
             return Err(LinkError::NotEstablished);
         }
-        let tag = (self.classify)(message);
         self.channel
             .send(&self.keys.token, self.id, message, tag, now_us)
     }

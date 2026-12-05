@@ -6,6 +6,7 @@
 //! [`LinkTable::poll`] when [`LinkTable::next_deadline`] passes.
 
 mod checks;
+mod output;
 mod timers;
 
 use std::collections::BTreeMap;
@@ -19,44 +20,8 @@ use crate::control::{CONTEXT_KEEPALIVE, CONTEXT_LINK_CLOSE};
 use crate::packet::{CONTEXT_LINK_RTT, CONTEXT_NONE};
 use crate::{Link, LinkError, LinkId, LinkPacket, PendingLink, respond};
 
+pub use output::{CloseReason, LinkEvent, Output};
 pub use timers::{HANDSHAKE_TIMEOUT_US, KEEPALIVE_US, STALE_US};
-
-/// What the table asks the caller to do: packets to send and things that
-/// happened.
-#[derive(Debug, Default)]
-pub struct Output {
-    /// Packets to send, in order.
-    pub send: Vec<LinkPacket>,
-    /// What happened to links.
-    pub events: Vec<LinkEvent>,
-}
-
-/// Something that happened to a link.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum LinkEvent {
-    /// The link can carry messages.
-    Established(LinkId),
-    /// Messages arrived, in order.
-    Messages(LinkId, Vec<Vec<u8>>),
-    /// The peer acknowledged the message with this sequence number, which
-    /// [`LinkTable::next_sequence`] gave before it was sent (D61).
-    Acknowledged(LinkId, u32),
-    /// The link is gone from the table.
-    Closed(LinkId, CloseReason),
-}
-
-/// Why a link closed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CloseReason {
-    /// The peer closed it.
-    Remote,
-    /// The handshake didn't finish in time, or the peer went quiet.
-    Timeout,
-    /// A message ran out of tries.
-    Unacknowledged,
-    /// Sealing failed here, such as the random number generator failing.
-    Failed,
-}
 
 /// Reads the tag of a link message (D60): the node's class for it, which
 /// the message and its retries carry. A lower tag is a higher class, and an
@@ -285,6 +250,27 @@ impl LinkTable {
         }
     }
 
+    /// Sends `message` on link `id` with `tag` in place of what the
+    /// classifier would read from it, for a message whose bytes don't name
+    /// its class, such as a transfer's chunk (D60, D137). Retries count it
+    /// as they count a classified message's tag.
+    ///
+    /// # Errors
+    ///
+    /// As [`LinkTable::send`].
+    pub fn send_tagged(
+        &mut self,
+        id: LinkId,
+        message: &[u8],
+        tag: Option<u8>,
+        now_us: u64,
+    ) -> Result<LinkPacket, LinkError> {
+        match self.entries.get_mut(&id).ok_or(LinkError::NoLink)? {
+            Entry::Open(open) => open.link.send_tagged(message, tag, now_us),
+            Entry::Pending { .. } => Err(LinkError::NotEstablished),
+        }
+    }
+
     /// Closes link `id` and returns the close to send, if the link has a
     /// key yet. No [`LinkEvent::Closed`] is reported: the caller asked.
     ///
@@ -320,15 +306,6 @@ impl LinkTable {
             return Err(LinkError::TableFull);
         }
         Ok(())
-    }
-}
-
-impl Output {
-    fn sending(packet: LinkPacket) -> Self {
-        Self {
-            send: vec![packet],
-            events: Vec::new(),
-        }
     }
 }
 

@@ -22,13 +22,15 @@ mod proofs;
 mod receive;
 mod relay_link;
 mod send;
+mod status;
+mod transfer;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use kouneli_core::Inboxes;
 use kouneli_route::{Medium, Millis, ReverseTable, Router, RouterConfig};
 use kouneli_types::limits::{ENCRYPTED_MDU, SEEN_PACKETS_MAX};
-use kouneli_types::{Aspect, Destination, IdentityHash, InterfaceId, LinkQuality};
+use kouneli_types::{Aspect, Destination, IdentityHash, InterfaceId};
 use kouneli_wire::{IdentityKeys, NameHash, SignedAnnounce, destination_hash};
 
 use crate::budget::InboundBudget;
@@ -38,6 +40,7 @@ use crate::outbound::Outbound;
 use crate::path_requests::PathRequests;
 use crate::path_waits::PathWaits;
 use crate::relay_links::RelayLinks;
+use crate::transfers::Transfers;
 use kouneli_delivery::{Holds, Receipts, SeenPackets};
 
 pub use announce_pace::OPEN_ANNOUNCE_BURST;
@@ -45,6 +48,7 @@ pub use driver::{EMISSION_RETRY, ROOM_RETRY};
 pub use error::NodeError;
 pub use forward::FORWARDED_MAX;
 pub use group_member::SLOT_PROOFS_MAX;
+pub use transfer::LOW_BANDWIDTH_BPS;
 
 /// How often the node announces each destination again (*provisional*).
 pub const ANNOUNCE_INTERVAL: Millis = Millis(10 * 60 * 1000);
@@ -80,6 +84,10 @@ pub struct Engine {
     announces_dropped: u64,
     links: Links,
     open_links: bool,
+    /// Transfers this node sends (D137).
+    transfers: Transfers,
+    /// Interfaces under [`LOW_BANDWIDTH_BPS`] (spec §13).
+    low_bandwidth: BTreeSet<InterfaceId>,
     forwarded: SeenPackets,
     relay_links: RelayLinks,
     reverses: ReverseTable,
@@ -125,6 +133,8 @@ impl Engine {
             announces_dropped: 0,
             links: Links::new(),
             open_links: true,
+            transfers: Transfers::default(),
+            low_bandwidth: BTreeSet::new(),
             forwarded: SeenPackets::new(FORWARDED_MAX),
             relay_links: RelayLinks::default(),
             reverses: ReverseTable::default(),
@@ -186,6 +196,11 @@ impl Engine {
             return false;
         }
         self.interfaces.insert(interface);
+        if bitrate_bps < LOW_BANDWIDTH_BPS {
+            self.low_bandwidth.insert(interface);
+        } else {
+            self.low_bandwidth.remove(&interface);
+        }
         self.outbound.set_shared(self.interfaces.len() > 1);
         // The periodic announce keeps its time: opening an interface, which
         // a peer can make happen by connecting, mustn't put it off for the
@@ -199,6 +214,7 @@ impl Engine {
     /// Forgets an interface that has closed, and anything queued for it.
     pub fn close_interface(&mut self, interface: InterfaceId) {
         self.interfaces.remove(&interface);
+        self.low_bandwidth.remove(&interface);
         self.outbound.set_shared(self.interfaces.len() > 1);
         self.router.remove_interface(interface);
         self.outbound.forget(interface);
@@ -215,39 +231,6 @@ impl Engine {
         self.open_links = open;
     }
 
-    /// Whether the node has a path to `to` on an open interface at `now`.
-    #[must_use]
-    pub fn knows_path(&self, to: &Destination, now: Millis) -> bool {
-        self.router
-            .path(to, now)
-            .is_some_and(|path| self.interfaces.contains(&path.interface()))
-    }
-
-    /// Links held, open or opening.
-    #[must_use]
-    pub fn links(&self) -> usize {
-        self.links.len()
-    }
-
-    /// Whether a link is still opening or has a message not yet
-    /// acknowledged, so the node's timers may still send something a peer is
-    /// waiting for. A simulator settles only once no node is busy (D37).
-    #[must_use]
-    pub fn links_busy(&self) -> bool {
-        self.links.is_busy()
-    }
-
-    /// The round-trip time of an open link this node started to `peer`
-    /// (D14, D31), while the link is on its destination's path (D86).
-    #[must_use]
-    pub fn link_quality(&self, peer: &IdentityHash) -> Option<LinkQuality> {
-        self.links.quality(peer, |to, route| {
-            self.router
-                .path(to, self.flushed_at)
-                .is_some_and(|path| (path.interface(), path.next_hop()) == route)
-        })
-    }
-
     /// The largest payload a destination accepts (D29).
     #[must_use]
     pub const fn max_payload(&self) -> usize {
@@ -262,6 +245,8 @@ impl Engine {
         self.relay_links.expire(now);
         let produced = self.links.poll(micros(now));
         self.apply(produced);
+        self.transfers.expire(micros(now));
+        self.pump_transfers(now);
         self.tick_holds(now);
         self.tick_kouneli_mode(now);
         self.tick_announces(now);
@@ -294,6 +279,11 @@ impl Engine {
         let receipts = self.receipts.next_expiry().map_or(u64::MAX, |at| at.0);
         // So is a hold that ends, and a held destination's path to ask for.
         let held = self.holds.next_wake().map_or(u64::MAX, |at| at.0);
+        // So is a transfer that waited too long for its answer.
+        let transfers = self
+            .transfers
+            .next_expiry_us()
+            .map_or(u64::MAX, |us| us.div_ceil(1_000));
         // `ami.node`'s announce, and a change waiting for the pace.
         let own = self.kouneli_mode_wake().min(self.announce_changes_wake());
         Millis(
@@ -302,6 +292,7 @@ impl Engine {
                 .min(relays)
                 .min(receipts)
                 .min(held)
+                .min(transfers)
                 .min(own),
         )
     }
@@ -324,69 +315,14 @@ impl Engine {
             self.router.drop_stale_relays(now);
         }
         self.flushed_at = now;
+        // Acknowledgements and taken frames make room for transfers.
+        self.pump_transfers(now);
         // An announce waits until the driver has stored its time (D58). The
         // frames held count as taken at `now`, so no wake falls before it.
         if self.emission.to_store().is_some() {
             return None;
         }
         self.next_queued(now, &ready)
-    }
-
-    /// Frames waiting to be sent.
-    #[must_use]
-    pub fn queued(&self) -> usize {
-        self.outbound.len()
-    }
-
-    /// The node's own announces dropped because too many were waiting.
-    #[must_use]
-    pub const fn announces_dropped(&self) -> u64 {
-        self.announces_dropped
-    }
-
-    /// `interface`'s score: lowered by announces that fail verification
-    /// (spec §8).
-    pub fn interface_score(&mut self, interface: InterfaceId, now: Millis) -> Option<u32> {
-        self.router.interface_score(interface, now)
-    }
-
-    /// Whether the node sends a delivery proof for each single packet it
-    /// delivers (D47), which settles the sender's receipt (spec §12, D61).
-    /// On by default; each proof costs a signature and a packet back.
-    pub fn set_prove_deliveries(&mut self, prove: bool) {
-        self.prove_deliveries = prove;
-    }
-
-    /// Single packets this node sent whose delivery proofs it awaits (D47).
-    #[must_use]
-    pub fn receipts_waiting(&self) -> usize {
-        self.receipts.len()
-    }
-
-    /// Single packets this node sent whose delivery has been proven (D47).
-    #[must_use]
-    pub const fn deliveries_proven(&self) -> u64 {
-        self.receipts.proven()
-    }
-
-    /// Destinations a transport node has passed on path requests for and
-    /// waits to answer (D46).
-    #[must_use]
-    pub fn path_requests_waiting(&self) -> usize {
-        self.path_waits.len()
-    }
-
-    /// The node's announces kept to answer path requests with: one for each
-    /// destination on each open interface (D44).
-    #[must_use]
-    pub fn announces_kept(&self) -> usize {
-        self.announced.len()
-    }
-
-    /// Packets remembered for duplicate suppression.
-    #[must_use]
-    pub fn seen(&self) -> usize {
-        self.seen.len()
     }
 }
 

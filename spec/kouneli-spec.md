@@ -65,7 +65,7 @@ Status: draft for Phase 0. Values marked *provisional* must be confirmed by meas
 | `kouneli-delivery` | What becomes of a sent message: single packets awaiting proofs, messages awaiting a link's acknowledgement, duplicate suppression, and messages held for a recipient (ADR 0012) | types, crypto, wire, route, link | 2,000 |
 | `kouneli-mode` | Kouneli mode (§11): the capability field in announces, `ami.node`'s messages, and the keys group delivery's stage 2 uses (ADR 0013, ADR 0016) | types, crypto, wire | 4,500 |
 | `kouneli-core` | Public API, wiring, backend trait, groups | all of the above | 3,000 |
-| `kouneli-node` | The Reticulum-compatible backend: a node engine with no I/O that wires routing, links, transfers and identity | types, crypto, wire, route, link, transfer, delivery, mode, core | 14,000 |
+| `kouneli-node` | The Reticulum-compatible backend: a node engine with no I/O that wires routing, links, transfers and identity | types, crypto, wire, route, link, transfer, delivery, mode, core | 15,000 |
 | `kouneli-sim` | Deterministic link simulator and simulator backend, dev-only | all | 8,000 |
 | `kouneli-ffi` | UniFFI bindings (Kotlin, Swift); the browser's come with their own crate (ADR 0014) | core, iface, runner | 1,800 |
 | `kouneli-runner` | Runs a node on Tokio over real interfaces: the driver, connections, the keys and emission-time files, the handle applications link in-process, and a node on a thread of its own for the bindings | core, iface, node | 6,500 |
@@ -295,6 +295,8 @@ pub trait Network: Send + Sync {
         -> Result<SendReceipt, SendError>;
     async fn send_with(&self, to: &Destination, class: Priority, payload: Bytes, options: &SendOptions)
         -> Result<SendReceipt, SendError>;
+    async fn send_transfer(&self, to: &Destination, class: Priority, payload: Bytes, urgency: Urgency)
+        -> Result<SendReceipt, SendError>; // by default Err(Unsupported)
     fn define_group(&self, members: &[Destination]) -> Result<GroupId, GroupError>;
     fn forget_group(&self, group: &GroupId);
     async fn send_group(&self, group: &GroupId, class: Priority, payload: Bytes)
@@ -328,6 +330,14 @@ impl SendOptions {
     pub fn new() -> Self;                            // as send
     pub fn hold(self, hold: Duration) -> Self;       // hold until delivered, at most 7 days
     pub fn held_for(&self) -> Duration;              // the hold; zero for a plain send
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Urgency {
+    #[default]
+    Normal,                         // refused on low-bandwidth interfaces (§13)
+    Necessary,                      // sent on them too
 }
 
 #[non_exhaustive]
@@ -400,7 +410,7 @@ pub enum Delivery {
 
 Rules:
 
-- `payload` above `max_payload` is rejected with `SendError::PayloadTooLarge`, never silently split. Applications ask for chunked transfer explicitly.
+- `payload` above `max_payload` is rejected with `SendError::PayloadTooLarge`, never silently split. Applications ask for chunked transfer explicitly, with `send_transfer`.
 - A `SendReceipt` starts `Pending` and changes once, to `Delivered` or `Unconfirmed`, never back. `Delivered` means the destination's node accepted the message for its application, not that the application has read it. `Unconfirmed` doesn't mean lost: the message may still have arrived. `delivered` needs no particular async runtime. Nodes prove the single packets they receive by default, and wait for a single packet's proof for a time set in node configuration, 10 seconds by default.
 - Every inbound stream is bounded. Its capacity comes from node configuration: a default per stream, optional overrides per aspect, and a total in bytes across all streams.
 - When a stream is full, the message to drop is chosen from the queued messages and the arriving one: the lowest priority class present, and within that class the oldest. Every drop is counted. A lower class never displaces a higher one.
@@ -412,6 +422,8 @@ Rules:
 - `GroupReceipt::delivered` with no members returns at once.
 - How a group send travels is internal and may change by interface (ADR 0011, ADR 0016): one copy per member, or on LoRa one transmission to the members that hear the sender directly (§11). The API and the receipt stay the same. A node that offers group delivery proves the group packets it takes whether or not it proves single packets, and the receipt of a member that a group packet covers waits for that packet's deadline (§11), not the single-packet proof wait. A group send's message may reach a member more than once.
 - `send` is `send_with` with `SendOptions::new()`.
+- `send_transfer` sends a payload of up to 8 MiB less one byte as a chunked transfer over a link, which the node opens if it has none to the destination; above that it returns `PayloadTooLarge`. The destination's stream receives it whole, in its class, as one message, and its bytes count against the stream total like any message. A node that doesn't open links, or whose path to the destination is on an interface that may not carry it (§7, §13), returns `NotPermitted`.
+- A transfer's receipt is `Delivered` once the destination's node has the whole payload and has checked it, and `Unconfirmed` if the destination refuses it, its link closes first, or the node stops. Transfers to one destination go one at a time, in the order sent. A node holds at most 4 transfers per destination and 32, or 32 MiB, in all, waiting or in progress; past them `send_transfer` returns `QueueFull`. Transfers take no hold, aren't kept across restarts, and a dropped transfer starts again only when the application sends it again.
 - A send with a hold keeps the message for up to that long, at most 7 days, and sends it again when its recipient appears, until the recipient's proof or its link's acknowledgement arrives, or the hold ends (ADR 0012). It never returns `NoPath`: with no path or no keys yet, the message waits for the recipient's announce. Each attempt is encrypted afresh, goes over an open link if there is one, never opens one, and attempts are spaced at least one proof wait apart, doubling, 16 at most. The receipt stays `Pending` while held, becomes `Delivered` on the proof or acknowledgement of any attempt, and `Unconfirmed` when the hold ends, the attempts run out or the node closes. A hold of zero is `send`.
 - A held message may arrive more than once, since a proof can be lost after its message arrived. Held messages aren't kept across restarts.
 - A node holds at most 32 messages for each destination and 512 in all; a send with a hold past either returns `HoldFull`.
@@ -428,7 +440,7 @@ Rules:
 - Per-identity and per-interface rate limits on announcements, packets and storage in relays.
 - Proof-of-work or membership tokens for announcements may be added if spam appears in testing; not in v0.
 - Store-and-forward caps what is held per destination and in total, and drops messages whose hold has ended: on the sending node, and per sender too on store nodes if they are added (ADR 0012).
-- Large transfers are refused on interfaces flagged as low bandwidth unless the application marks them as necessary.
+- Transfers are refused on low-bandwidth interfaces, those under 1 Mbit/s, unless the application marks them `Urgency::Necessary`.
 - On an interface with an access code, a packet is dropped before it is parsed if it lacks the flag, is no longer than its two header bytes and code, is longer than the maximum and its code, or carries a code that doesn't check. On an interface without one, a packet with the flag is dropped. Drops are counted, and the sender isn't told.
 
 ## 14. Platforms

@@ -125,3 +125,37 @@ fn without_a_classifier_nothing_is_tagged() {
     let deadline = p.a.next_deadline().unwrap();
     assert_eq!(only(&p.a.poll(deadline)).tag(), None);
 }
+
+#[test]
+fn a_message_sent_with_a_tag_carries_it_whatever_the_classifier_reads() {
+    let mut p = tagged_peers();
+    let id = open(&mut p);
+    let tagged = p.a.send_tagged(id, &[4, 9], Some(1), 3_000).unwrap();
+    assert_eq!(tagged.tag(), Some(1));
+    let untagged = p.a.send_tagged(id, &[4, 9], None, 3_000).unwrap();
+    assert_eq!(untagged.tag(), None);
+}
+
+#[test]
+fn a_retry_counts_the_tags_given_as_the_classifiers() {
+    let mut p = tagged_peers();
+    let id = open(&mut p);
+    p.a.send(id, &[4], 3_000).unwrap();
+    p.a.send_tagged(id, &[4], Some(2), 3_000).unwrap();
+    p.a.send_tagged(id, &[4], Some(3), 3_000).unwrap();
+    let deadline = p.a.next_deadline().unwrap();
+    let retries = p.a.poll(deadline).send;
+    assert_eq!(tags(&retries), [Some(2), Some(2), Some(3)]);
+}
+
+#[test]
+fn a_tagged_send_takes_the_next_sequence_number_and_needs_an_open_link() {
+    let mut p = tagged_peers();
+    let (id, _request) = p.a.initiate(dest(), &p.keys.public(), 0).unwrap();
+    assert!(p.a.send_tagged(id, &[1], Some(1), 0).is_err());
+    let mut p = tagged_peers();
+    let id = open(&mut p);
+    let before = p.a.next_sequence(id).unwrap();
+    p.a.send_tagged(id, &[1], Some(1), 3_000).unwrap();
+    assert_eq!(p.a.next_sequence(id), Some(before + 1));
+}
