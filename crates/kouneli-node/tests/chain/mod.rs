@@ -80,7 +80,7 @@ pub fn flood(line: &mut [Engine], now: Millis) {
 }
 
 pub fn aspect() -> Aspect {
-    Aspect::new("kizuna.zone").unwrap()
+    Aspect::new("ithrane.zone").unwrap()
 }
 
 /// A data packet to `to` through `via`, with an opaque payload: a relay

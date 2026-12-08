@@ -36,7 +36,7 @@ fn a_watch_sees_what_the_node_sees() {
             .await
             .unwrap();
         assert_eq!(watch.listening(), [bound]);
-        let aspect = Aspect::new("kizuna.zone").unwrap();
+        let aspect = Aspect::new("ithrane.zone").unwrap();
         assert_eq!(watch.register(&aspect), node.register(&aspect));
         assert_eq!(
             watch.network().local_identity(),
@@ -101,7 +101,7 @@ async fn until(done: impl Fn() -> bool) {
 fn a_watch_counts_refused_interfaces_and_dropped_frames() {
     run(async {
         let node = node();
-        node.register(&Aspect::new("kizuna.zone").unwrap());
+        node.register(&Aspect::new("ithrane.zone").unwrap());
         let watch = node.watch();
         assert_eq!((watch.interfaces(), watch.traffic()), (0, (0, 0)), "fresh");
         let any: std::net::SocketAddr = "127.0.0.1:0".parse().unwrap();

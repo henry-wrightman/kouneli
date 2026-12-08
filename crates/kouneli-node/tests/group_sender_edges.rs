@@ -62,9 +62,9 @@ fn crypto_1_no_group_packet_goes_on_an_interface_that_refuses_encryption() {
 
 #[test]
 fn a_node_with_two_destinations_is_expected_under_its_lowest_and_copied_at_the_other() {
-    let extra = Aspect::new("kizuna.other").unwrap();
+    let extra = Aspect::new("ithrane.other").unwrap();
     let mut bus = Bus::build(Options {
-        extra: Some("kizuna.other"),
+        extra: Some("ithrane.other"),
         ..Options::default()
     });
     // A resend round, so both of node 1's destinations have accepted.

@@ -25,7 +25,7 @@ fn a_relay_follows_a_destination_that_moved_and_so_does_the_sender() {
     for (x, y) in [(&a, &r1), (&r1, &b), (&r1, &r2), (&r2, &b)] {
         net.connect(x, y, LinkConfig::new(64, 500)).unwrap();
     }
-    let aspect = Aspect::new("kizuna.zone").unwrap();
+    let aspect = Aspect::new("ithrane.zone").unwrap();
     let at_b = b.network().subscribe(&aspect);
     let to = b.register(&aspect);
     assert!(net.settle());

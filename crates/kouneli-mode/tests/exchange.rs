@@ -72,7 +72,7 @@ fn answers(taken: Taken) -> Vec<ToPeer> {
 
 /// Two nodes in one group that both defined it.
 fn pair() -> (Node, Node, Vec<Destination>) {
-    let (mut a, mut b) = (Node::new(&["kizuna.zone"]), Node::new(&["kizuna.zone"]));
+    let (mut a, mut b) = (Node::new(&["ithrane.zone"]), Node::new(&["ithrane.zone"]));
     let members = vec![a.own[0].0, b.own[0].0];
     assert!(a.exchange.define(GROUP, &members));
     assert!(b.exchange.define(GROUP, &members));
@@ -141,8 +141,8 @@ fn mine(node: &Node) -> impl Fn(&Destination) -> Option<NameHash> + use<> {
 
 #[test]
 fn a_node_answers_once_for_each_of_its_destinations_in_the_group() {
-    let mut a = Node::new(&["kizuna.zone"]);
-    let mut b = Node::new(&["kizuna.zone", "kizuna.other"]);
+    let mut a = Node::new(&["ithrane.zone"]);
+    let mut b = Node::new(&["ithrane.zone", "ithrane.other"]);
     let members = vec![a.own[0].0, b.own[0].0, b.own[1].0];
     a.exchange.define(GROUP, &members);
     b.exchange.define(GROUP, &members);
@@ -161,7 +161,7 @@ fn a_node_answers_once_for_each_of_its_destinations_in_the_group() {
 #[test]
 fn nothing_is_keyed_or_answered_for_a_group_the_node_isnt_in_or_didnt_define() {
     let (mut a, mut b, _) = pair();
-    let mut stranger = Node::new(&["kizuna.zone"]);
+    let mut stranger = Node::new(&["ithrane.zone"]);
     let members = [a.own[0].0, b.own[0].0];
     stranger.exchange.define(GROUP, &members);
     stranger.make_keys(0);
@@ -173,7 +173,7 @@ fn nothing_is_keyed_or_answered_for_a_group_the_node_isnt_in_or_didnt_define() {
     assert!(answers(b.take(&key.message)).is_empty());
     assert_eq!(b.exchange.held(&GROUP), 0);
     // Alone in a group, there's no one to key.
-    let mut alone = Node::new(&["kizuna.zone"]);
+    let mut alone = Node::new(&["ithrane.zone"]);
     alone.exchange.define(GROUP, &[alone.own[0].0]);
     alone.make_keys(0);
     assert_eq!(alone.exchange.next_wake(), None);
@@ -226,7 +226,7 @@ fn admitted(node: &mut Node, message: &[u8]) -> bool {
 #[test]
 fn nothing_not_for_this_node_spends_a_signature_check() {
     let (mut a, mut b, _) = pair();
-    let mut c = Node::new(&["kizuna.zone"]);
+    let mut c = Node::new(&["ithrane.zone"]);
     a.make_keys(0);
     let key = a.key_for(&b, 0);
     // For another recipient, or a group c never defined.

@@ -75,7 +75,7 @@ fn the_same_data_again_or_no_destination_yet_signs_nothing() {
     announces(&mut a, NOW);
     a.set_announce_data(&aspect(), data(b"early"), NOW).unwrap();
     assert_eq!(announces(&mut a, NOW), [], "unchanged");
-    let other = Aspect::new("kizuna.other").unwrap();
+    let other = Aspect::new("ithrane.other").unwrap();
     a.set_announce_data(&other, Bytes::new(), NOW).unwrap();
     assert_eq!(announces(&mut a, NOW), [], "nothing held to clear");
 }
@@ -159,7 +159,7 @@ fn signing_while_the_pace_is_empty_runs_up_no_debt() {
     let (mut a, _) = engine(1);
     let to = a.register(&aspect(), NOW);
     for n in 0..7 {
-        a.register(&Aspect::new(&format!("kizuna.more{n}")).unwrap(), NOW);
+        a.register(&Aspect::new(&format!("ithrane.more{n}")).unwrap(), NOW);
     }
     announces(&mut a, NOW);
     a.set_announce_data(&aspect(), data(b"new"), NOW).unwrap();
@@ -190,8 +190,8 @@ fn after_an_idle_hour_the_burst_is_still_5() {
 #[test]
 fn waiting_changes_go_out_in_the_order_they_were_made() {
     let (mut a, _) = engine(1);
-    let first = Aspect::new("kizuna.first").unwrap();
-    let second = Aspect::new("kizuna.second").unwrap();
+    let first = Aspect::new("ithrane.first").unwrap();
+    let second = Aspect::new("ithrane.second").unwrap();
     let to_first = a.register(&first, NOW);
     let to_second = a.register(&second, NOW);
     for change in [b"1", b"2", b"3"] {

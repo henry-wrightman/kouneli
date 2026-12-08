@@ -124,7 +124,7 @@ fn a_node_hearing_its_own_announce_has_no_path_to_itself() {
 fn a_bad_announce_lowers_its_interfaces_score_and_makes_no_path() {
     let (mut a, _) = engine(1);
     let (mut b, _) = engine(10);
-    b.register(&Aspect::new("kizuna.first").unwrap(), NOW);
+    b.register(&Aspect::new("ithrane.first").unwrap(), NOW);
     pump(&mut b, &mut a);
     let to = b.register(&aspect(), NOW);
     let (_, mut announce) = b.next_frame(NOW).unwrap();
@@ -178,7 +178,7 @@ fn the_nodes_own_announces_leave_before_data() {
     pump(&mut b, &mut a);
     while a.next_frame(NOW).is_some() {}
     a.send(&to, Priority::Control, b"m", NOW).unwrap();
-    a.register(&Aspect::new("kizuna.other").unwrap(), NOW);
+    a.register(&Aspect::new("ithrane.other").unwrap(), NOW);
     let (_, first) = a.next_frame(NOW).unwrap();
     let first = Packet::parse(&first, 500).unwrap();
     assert_eq!(first.flags.packet_type, PacketType::Announce);
@@ -230,7 +230,7 @@ fn closing_one_interface_keeps_the_others_frames() {
 fn own_announces_past_the_queue_are_counted() {
     let (mut a, _) = engine(1);
     for i in 0..300 {
-        a.register(&Aspect::new(&format!("kizuna.n{i}")).unwrap(), NOW);
+        a.register(&Aspect::new(&format!("ithrane.n{i}")).unwrap(), NOW);
     }
     assert_eq!(a.announces_dropped(), 300 - 256);
     assert_eq!(a.queued(), 256);

@@ -1,4 +1,4 @@
-//! The section 12 conformance vectors, shared with Kizuna, against both
+//! The section 12 conformance vectors, shared with Ithrane, against both
 //! backends (invariant API-2): the simulator, and real nodes over TCP.
 //! They live here rather than in `kouneli-sim` because any crate may use the
 //! simulator in its tests, but the simulator may not depend on the runner.

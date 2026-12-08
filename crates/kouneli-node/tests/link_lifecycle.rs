@@ -198,7 +198,7 @@ fn res_1_a_send_refused_for_a_full_queue_never_arrives_later() {
     let (mut a, _) = engine(1);
     let (mut b, b_inboxes) = engine(10);
     let to = b.register(&aspect(), NOW);
-    let busy = b.register(&kouneli_types::Aspect::new("kizuna.busy").unwrap(), NOW);
+    let busy = b.register(&kouneli_types::Aspect::new("ithrane.busy").unwrap(), NOW);
     let stream = b_inboxes.stream(to, &aspect());
     pump(&mut b, &mut a);
     a.send(&to, Priority::Bulk, b"m", NOW).unwrap();

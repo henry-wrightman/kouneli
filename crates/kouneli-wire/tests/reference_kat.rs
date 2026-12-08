@@ -42,6 +42,8 @@ fn an_identity_from_the_references_secret_has_its_keys_and_hash() {
 
 #[test]
 fn name_and_destination_hashes_match_the_reference() {
+    // The fixture was made for this aspect before Kizuna became Ithrane. The
+    // name is only test data; renaming it means regenerating the fixture.
     let name = NameHash::of(&Aspect::new("kizuna.zone").unwrap());
     assert_eq!(name.as_bytes().to_vec(), value("name_hash"));
     let destination = destination_hash(&name, &keys().public().hash());

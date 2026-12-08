@@ -110,7 +110,7 @@ fn compat_1_a_link_from_the_reference_opens_with_ami() {
     let mut reference = Reference::start(kounelid.port);
     reference.hears(&kounelid);
     let link = format!(
-        r#"{{"cmd": "link", "to": "{}", "app": "kizuna", "aspects": ["zone"]}}"#,
+        r#"{{"cmd": "link", "to": "{}", "app": "ithrane", "aspects": ["zone"]}}"#,
         kounelid.destination
     );
     reference.command(&link);

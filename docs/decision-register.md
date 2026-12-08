@@ -6,7 +6,7 @@ Each entry says what was chosen, why, and when to revisit it. A decision that ne
 
 ## The MVP
 
-Two or more `kounelid` nodes on Linux exchange announces, single packets, links and chunked transfers with each other and with the pinned reference Reticulum, over TCP and UDP. Kizuna validators on one machine finalize transfers through Kouneli (Kizuna's milestone M2).
+Two or more `kounelid` nodes on Linux exchange announces, single packets, links and chunked transfers with each other and with the pinned reference Reticulum, over TCP and UDP. Ithrane validators on one machine finalize transfers through Kouneli (Ithrane's milestone M2).
 
 The MVP covers Phase 1 checklist items 4–14 without RNode. RNode and the real-radio measurements come straight after it, and Phase 1 still needs them to pass its gate.
 
@@ -18,7 +18,7 @@ Tokio, kept to the edges: its runtime runs only in `kouneli-iface` and `kounelid
 
 ### D2. Crypto libraries
 
-- **Choice:** RustCrypto and dalek crates, all from one release generation (since D35, the generation Kizuna uses):
+- **Choice:** RustCrypto and dalek crates, all from one release generation (since D35, the generation Ithrane uses):
   - `x25519-dalek` and `ed25519-dalek`
   - `aes` with `cbc`, `hmac`, `hkdf` and `sha2`
   - `getrandom`, for the operating system's random number generator. The curve crates use `rand_core` for traits only, without its `getrandom` feature.
@@ -57,19 +57,19 @@ Tokio, kept to the edges: its runtime runs only in `kouneli-iface` and `kounelid
   - `async fn recv`, which works on any executor. After the node closes, it still returns the messages already queued, then `None`.
   - the number of queued messages and the number of dropped messages
 - **Where:** `Inbound` and the message type it yields live in `kouneli-core`, which may use Tokio's `sync` primitives to wake `recv` (D1). `kouneli-types` keeps the plain types: hashes, destinations, priority classes, limits, `SendError` and receipts.
-- **Why:** these match Kizuna's placeholder, which already has `try_recv` and the counters, and they force no runtime on applications (D1).
+- **Why:** these match Ithrane's placeholder, which already has `try_recv` and the counters, and they force no runtime on applications (D1).
 - **Revisit when:** an application needs a `Stream`. One can be added later without breaking these methods.
 
 ### D6. Group delivery before Phase 3 (spec §12 patch)
 
-- **Choice:** `SendError` gains an `Unsupported` variant, meaning this node doesn't offer the operation. Until group delivery (§11) lands in Phase 3, `send_group` returns it. Kizuna's `kz-net` sends to each committee member with `send` and handles each member's result on its own.
+- **Choice:** `SendError` gains an `Unsupported` variant, meaning this node doesn't offer the operation. Until group delivery (§11) lands in Phase 3, `send_group` returns it. Ithrane's `kz-net` sends to each committee member with `send` and handles each member's result on its own.
 - **Why:**
   - `NoPath` would read as "retry after path discovery", and an application would retry forever.
   - `SendError` is `#[non_exhaustive]`, so a new variant breaks no caller.
   - This needs no API for group membership, which §12 doesn't define yet.
   - For a committee of 4 to about 20 validators over TCP and UDP, sending to each member costs little.
-- **Kizuna:** its spec §14 says validator traffic uses group delivery, so Kizuna needs a matching note until Phase 3.
-- **Revisit when:** Phase 3 starts, or Kizuna runs over LoRa. There, sending one copy per member multiplies the airtime used.
+- **Ithrane:** its spec §14 says validator traffic uses group delivery, so Ithrane needs a matching note until Phase 3.
+- **Revisit when:** Phase 3 starts, or Ithrane runs over LoRa. There, sending one copy per member multiplies the airtime used.
 - **Superseded by D76 (ADR 0011)** once its §12 patch lands: `send_group` delivers, one copy per member at first.
 
 ### D7. Facts the spec marks *verify*
@@ -117,7 +117,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 - **Deferred to Phase 2:** the capacity that §11 reserves for each class, which keeps lower classes moving under load. *Decided by D70: weighted shares, `control` strict.*
 - **Untrusted peers:** the class on an incoming packet is whatever the sender claimed, so a peer could flood `control` to starve everyone else. The per-identity and per-interface rate limits (§13) apply before a packet is queued, so one peer can't take more than its share in any class.
 - **Why:** this is simple and keeps consensus and payment traffic first. `bulk` can starve under sustained honest load, which is acceptable for the MVP.
-- **Revisit when:** Phase 2, or sooner if `sync` starvation delays Kizuna's catch-up.
+- **Revisit when:** Phase 2, or sooner if `sync` starvation delays Ithrane's catch-up.
 
 ### D10. Identity keys
 
@@ -133,10 +133,10 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 - **Why:** this meets spec §5 (keys never leave the device) with the least machinery.
 - **Revisit when:** the Android keystore arrives in Phase 2, or before any shared-machine deployment.
 
-### D11. Control interface and Kizuna integration
+### D11. Control interface and Ithrane integration
 
 - **Control interface:** `kounelid` is controlled over a Unix socket with mode 0600, using length-prefixed frames. There is no network control port.
-- **Kizuna integration:** for the MVP, Kizuna links `kouneli-core` in-process. `kounelid` serves relays and testing.
+- **Ithrane integration:** for the MVP, Ithrane links `kouneli-core` in-process. `kounelid` serves relays and testing.
 - **Why:** a local socket can't be reached from the network. Running in-process avoids an IPC protocol that nothing else needs yet.
 - **Revisit when:** several applications share one node on a device, which means `kounelid` takes clients over IPC.
 
@@ -159,7 +159,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 ### D14. Link quality
 
 - **Choice:** `link_quality` reports round-trip time and recent loss for peers with an open link, and `None` for every other peer.
-- **Revisit when:** Kizuna needs capacity estimates (§11).
+- **Revisit when:** Ithrane needs capacity estimates (§11).
 
 ### D15. Logging
 
@@ -252,10 +252,10 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **Errors.** Every failure to open returns the same error value. Timing shows how far a payload got, but only through checks on public data.
   - **Delivery proofs.** A proof is the 32-byte packet hash, then the recipient's Ed25519 signature over it (*observe*). It parses only at exactly 96 bytes. (Proof packets for single packets may also be implicit, the signature alone: D52.) Kouneli signs proofs only for packets it hashes itself, so the identity key never signs arbitrary 32 bytes on request.
 - **What it doesn't give:**
-  - **Sender authentication.** Anyone can seal to anyone, so Kizuna signs its own messages.
+  - **Sender authentication.** Anyone can seal to anyone, so Ithrane signs its own messages.
   - **Forward secrecy.** There is none if the recipient's identity key leaks, until ratchets (D19).
   - **Replay protection.** Only the receiver's duplicate suppression stops replays.
-  - **Key separation.** Kizuna must not sign 32-byte digests with an Kouneli identity key: its own keys are separate.
+  - **Key separation.** Ithrane must not sign 32-byte digests with an Kouneli identity key: its own keys are separate.
 - **Not yet:**
   - **Ratchets (D19).** A destination that requires them won't accept these packets.
   - **Proof packets.** How a proof is addressed on the wire: D47.
@@ -367,7 +367,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **Sequence numbers.** An 8 MiB transfer is about 20,800 link messages, and a link carries at most 65,536 (D24). `kouneli-core` checks a link has enough left before starting a transfer, or opens a new link.
   - **Bytes upward and outward.** A delivered transfer frees its reservation at once, so the inbound stream's 8 MiB byte limit (D8) must count it. The outbound queue counts messages, not bytes, so it needs a byte limit before it holds transfers.
   - **Refusals and stalls.** The caller sends `Refused::reply` and a refusal for each transfer `poll` drops, stops an `Outgoing` when its peer refuses it, and calls `drop_peer` when a link closes.
-- **Revisit when:** Kizuna or the interop suite needs the reference's transfer protocol, or field data shows the stall timeout or limits hurt.
+- **Revisit when:** Ithrane or the interop suite needs the reference's transfer protocol, or field data shows the stall timeout or limits hurt.
 
 ### D27. TCP and UDP interfaces
 
@@ -417,10 +417,10 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 
     `kouneli-core` stays within its 1,500 lines and holds no engine code, and the engine is tested without sockets. The human approved the split and its spec section 3 rows.
   - **The priority class travels with the payload.** Reticulum packets have no field for Kouneli's classes (§11), and the section 12 inbound rules need the sender's class. So every Kouneli application payload starts with one class byte inside the encryption: 0 for `control` up to 4 for `bulk`. Relays can't change it, and a payload with an unknown class byte is dropped. The class is whatever the sender claimed (D9).
-  - **Sizes.** The class byte costs one byte, so `max_payload` reports 382 bytes for a destination reached with single packets and 407 over a link (D24, D26). Kizuna's 380-byte cap still fits.
+  - **Sizes.** The class byte costs one byte, so `max_payload` reports 382 bytes for a destination reached with single packets and 407 over a link (D24, D26). Ithrane's 380-byte cap still fits.
   - **Destinations.** Each subscribed aspect is a destination of the node's identity (§5), announced once subscribed. Sending to a destination with no known path returns `NoPath`.
-  - **Who sent it.** An inbound message's sender is `from: Option<IdentityHash>`, set only when Kouneli has authenticated the sender. Single packets are anonymous (D22), so it is `None` until links can identify their initiator. Kizuna's placeholder has a plain `IdentityHash`, so Kizuna changes to read the sender from its own signed payloads.
-  - **`Inbound`.** Its methods take `&self`, and it reports `len`, `is_empty` and `dropped`, as Kizuna's placeholder does. A stream ends when its last handle is dropped, freeing what it holds. Streams are made only by local `subscribe` calls, never by the network.
+  - **Who sent it.** An inbound message's sender is `from: Option<IdentityHash>`, set only when Kouneli has authenticated the sender. Single packets are anonymous (D22), so it is `None` until links can identify their initiator. Ithrane's placeholder has a plain `IdentityHash`, so Ithrane changes to read the sender from its own signed payloads.
+  - **`Inbound`.** Its methods take `&self`, and it reports `len`, `is_empty` and `dropped`, as Ithrane's placeholder does. A stream ends when its last handle is dropped, freeing what it holds. Streams are made only by local `subscribe` calls, never by the network.
   - **The byte budget.** Messages are copied when delivered, so the budget counts what is held. When a message doesn't fit, nothing is evicted unless that makes room: the arrival alone is dropped. Eviction only takes from the arrival's own stream, so one busy stream can hold most of the budget; chunked transfers delivered through streams will need a share per stream.
   - **Sends are lazy.** A `send` future does nothing until awaited, like the `async fn` §12 writes. Closing, or dropping the node, refuses sends, ends streams and registers nothing more.
   - **Sends.** `send` checks the size and queues the payload in its class's outbound queue (D9), and its receipt means accepted. Delivery proofs reach receipts later.
@@ -428,7 +428,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 - **Not yet:**
   - **`kouneli-ffi`** will need `kouneli-node` too, a spec section 3 change for Phase 2.
   - **Interop with reference applications.** They don't speak Kouneli's class byte; the interop suite (item 14) covers announces, links and single packets.
-- **Revisit when:** native mode (§4) carries the class in a header, or Kizuna needs the extra byte.
+- **Revisit when:** native mode (§4) carries the class in a header, or Ithrane needs the extra byte.
 
 ### D30. The node engine, first part: single packets
 
@@ -443,7 +443,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **An inbound budget per interface.** At most 100 packets a second from each interface are opened (*provisional*), so one peer can't spend the node's CPU or flood a stream with a claimed class (D9). Duplicates are dropped before they spend it.
   - **Outbound priority.** One queue per class, 256 packets each (D8), drained strictly highest first (D9). A full queue returns `QueueFull`. Announces go out ahead of every class. If the driver can't take a frame, it is lost and the driver counts it (D28).
 - **Not yet:** links, chunked transfers and delivery proofs; forwarding packets for other nodes (the node is an end node, relaying only announces if given a transport ID); interface scoring beyond announces; the keys file (D10); stopping the announces for an aspect whose stream has ended. A transport node's driver calls `next_frame` whenever an interface can take a frame, since relays wait on budgets rather than the announce timer.
-- **Revisit when:** the simulator backend runs the conformance vectors, or Kizuna needs links.
+- **Revisit when:** the simulator backend runs the conformance vectors, or Ithrane needs links.
 
 ### D31. Links in the node engine
 
@@ -455,16 +455,16 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **Neighbours only** (lifted by D42, which lets links cross relays). A link starts only to a destination one hop away, until the node forwards for others; further destinations get single packets. A link whose destination's path moves to another interface or beyond a hop is closed at the next send, and a new one starts. *(Changed by D86: the link is left, and closes once idle.)* So is a link that has used up its sequence numbers (D24). A request that finds no room in the queue is abandoned, so it doesn't block another until the handshake times out.
   - **Interfaces.** A link's packets go out on the interface its path used (initiator) or its request arrived on (responder). Requests and packets for links the node holds count against the interface's inbound budget (D30) before any key work; packets for links it lacks are dropped without counting. A message goes in its own class. Handshake, acknowledgement and keepalive packets, and retries, queue in the `control` class, as the link table doesn't say which class a retry carries. *Changed by D60: a retry now goes in the highest class of the messages waiting on it. Acknowledgements stay in `control`.* A peer can make this node send acknowledgements in `control` at up to the inbound budget, and a replayed link packet spends budget before the link finds it a duplicate; both are bounded by the budget, like junk single packets, until reserved capacity per class (D9) arrives. A request repeated on another interface keeps the first interface, so a replay can't move a link.
   - **Link quality.** `link_quality` reports the smoothed round-trip time of an open link the node started to that peer's identity (D14). Loss isn't counted yet, and reads as 0 until it is. Once the link closes idle (D43) the peer reads `None`.
-  - **Losses.** Messages a link hasn't had acknowledged when it closes are lost, though `send` accepted them; applications that need certainty confirm end to end, as Kizuna does.
+  - **Losses.** Messages a link hasn't had acknowledged when it closes are lost, though `send` accepted them; applications that need certainty confirm end to end, as Ithrane does.
   - **Timers.** A send or a received packet can bring `next_wake` earlier, so a driver reads it again after each.
 - **Not yet:** chunked transfers over links; delivery proofs reaching receipts; identifying the initiator, so a responder learns who it talks to (D25).
-- **Revisit when:** Kizuna needs replies on the same link, or the simulator shows link handshakes cost more than they save.
+- **Revisit when:** Ithrane needs replies on the same link, or the simulator shows link handshakes cost more than they save.
 
 ### D32. Transfers over links: deferred
 
-- **Choice:** chunked transfers over links wait until after the MVP. Kizuna's M2 sends nothing over 380 bytes, and catch-up goes one block or transaction per message. Its first need is state sync after the MVP (Kizuna D-14), with snapshots of megabytes that Kizuna will chunk above 8 MiB itself. `kouneli-transfer` (D26) stays ready.
+- **Choice:** chunked transfers over links wait until after the MVP. Ithrane's M2 sends nothing over 380 bytes, and catch-up goes one block or transaction per message. Its first need is state sync after the MVP (Ithrane D-14), with snapshots of megabytes that Ithrane will chunk above 8 MiB itself. `kouneli-transfer` (D26) stays ready.
 - **Design kept for then:**
-  - **API.** A §12 `send_transfer(to, class, payload, urgency)` with a default body that returns `Unsupported`, so Kizuna's own `Network` implementations (its simulator and a test fake) don't break. `urgency` is an enum such as `Normal` or `Necessary`, which Kizuna prefers to a flag. This is a protected change.
+  - **API.** A §12 `send_transfer(to, class, payload, urgency)` with a default body that returns `Unsupported`, so Ithrane's own `Network` implementations (its simulator and a test fake) don't break. `urgency` is an enum such as `Normal` or `Necessary`, which Ithrane prefers to a flag. This is a protected change.
   - **Class.** The payload starts with the class byte (D29), so an application may send 8 MiB less 1 byte. It arrives whole on the destination's stream with its class.
   - **Neighbours only,** on the link this node opened (D31). It waits for the link if one is opening, and is dropped if the link fails.
   - **Outbound limits.** The receiver's D8 limits mirrored: 4 per destination, 32 in all and 32 MiB in all, else `QueueFull`. One transfer is in progress per link, and its frames go in its class.
@@ -472,13 +472,13 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **Sequence numbers.** A transfer starts only if the link has a sequence number left for every frame; otherwise a new link opens. This needs a small `kouneli-link` accessor for the sequence numbers left.
   - **Refusals and closes.** A refusal drops the transfer. A closed link drops its transfer and the receiver's reassembly for it. The receiver refuses each stalled transfer.
   - **Low bandwidth (§13).** Interfaces under 1 Mbit/s refuse transfers not marked necessary.
-- **Revisit when:** Kizuna starts state sync (its D-14).
+- **Revisit when:** Ithrane starts state sync (its D-14).
 - *Superseded by D137, which builds it with D42, D60, D61 and D86 applied.*
 
 ### D33. The node runner
 
 - **Choice:**
-  - **A library in `kounelid`.** Kizuna links Kouneli in-process (D11), so the code that drives the engine over real interfaces is a library that both Kizuna and the daemon use. It lives in `kounelid`, the only crate allowed both Tokio's runtime and `kouneli-iface` (§3, ADR 0003). `kounelid` reaches the types it names through re-exports from `kouneli-core`, `kouneli-iface` and `kouneli-node`, not new dependencies.
+  - **A library in `kounelid`.** Ithrane links Kouneli in-process (D11), so the code that drives the engine over real interfaces is a library that both Ithrane and the daemon use. It lives in `kounelid`, the only crate allowed both Tokio's runtime and `kouneli-iface` (§3, ADR 0003). `kounelid` reaches the types it names through re-exports from `kouneli-core`, `kouneli-iface` and `kouneli-node`, not new dependencies.
   - **`Node`.** `Node::start` builds the engine with the caller's keys and inbound settings and spawns one driver task on the caller's Tokio runtime. The node offers:
     - the §12 `Network`, as a `NetworkHandle` that exposes nothing else, so an application can't take the engine's lock and hold it across an await;
     - `inspect`, which runs a closure on the engine for status and tests, so the lock can't be held across an await;
@@ -523,7 +523,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 
       A read-only data directory with valid keys loads.
     - **The current user** is the owner of `/proc/self` where there is one, as on Linux. Elsewhere it is the owner of a probe file created and removed in the temporary directory. No `libc` dependency is needed.
-  - **Listening and dialling in the library.** `Node::listen` and `Node::dial` run on the caller's runtime, so Kizuna can use them too.
+  - **Listening and dialling in the library.** `Node::listen` and `Node::dial` run on the caller's runtime, so Ithrane can use them too.
     - `listen` binds only the address given and accepts in a loop. After an accept error it waits a second (D28), unless the error concerns only that connection, such as a client resetting before the accept.
     - `dial` connects, and connects again whenever the connection closes, waiting 1 s at first and doubling to at most 60 s. A connection that stays up for 60 s resets the wait.
     - Both stop when the node does, or when it is dropped. They hold only a weak handle to it.
@@ -539,9 +539,9 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - data directories whose path isn't UTF-8.
 - **Revisit when:** operators need a configuration file, or the control socket arrives.
 
-### D35. Crypto versions aligned with Kizuna
+### D35. Crypto versions aligned with Ithrane
 
-- **Choice:** Kouneli's crypto crates move to the versions Kizuna uses, so a Kizuna node binary has one copy of each crate. Both repositories deny duplicate versions. Kizuna can't move up: its Ed25519 is `ed25519-zebra` 4, for ZIP 215 rules (Kizuna D-1), and that is built on `curve25519-dalek` 4.
+- **Choice:** Kouneli's crypto crates move to the versions Ithrane uses, so a Ithrane node binary has one copy of each crate. Both repositories deny duplicate versions. Ithrane can't move up: its Ed25519 is `ed25519-zebra` 4, for ZIP 215 rules (Ithrane D-1), and that is built on `curve25519-dalek` 4.
   - **Versions:**
     - `ed25519-dalek` 2 and `x25519-dalek` 2, on `curve25519-dalek` 4;
     - `sha2` 0.10, `hmac` 0.12 and `hkdf` 0.12, on `digest` 0.10;
@@ -550,7 +550,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
     - `rand_core` 0.6 where the curve crates need it.
 
     These are the long-established lines. The ones they replace were recent major releases.
-  - **Features stay narrow:** no OS RNG and no `serde` in the curve crates, and no `getrandom` feature in `rand_core`. Kouneli draws randomness from `getrandom` itself, which matches Kizuna's graph.
+  - **Features stay narrow:** no OS RNG and no `serde` in the curve crates, and no `getrandom` feature in `rand_core`. Kouneli draws randomness from `getrandom` itself, which matches Ithrane's graph.
   - **Lost: wiping inside the hash crates.** `digest` 0.10, `block-buffer` 0.10, `sha2` 0.10, `hmac` 0.12 and `hkdf` 0.12 can't wipe their state. Copies equivalent to secrets are left in freed stack memory on every call:
     - **Ed25519 signing:** the 32-byte seed in SHA-512's block buffer, and the hash prefix in the nonce hasher. With the prefix and one signature, the secret scalar follows.
     - **HMAC:** the key XORed with the pads and the pad midstates, on every token MAC and check. Each is equivalent to the MAC key.
@@ -558,18 +558,18 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 
     Exploiting any of these needs a memory disclosure: a core dump, swap, or a memory-safety bug in foreign code. Kouneli's own buffers (`Zeroizing` key types, token keys, shared keys) and the dalek and AES key types are still wiped.
 
-    **This departs from spec §9, "secrets use zeroizing types". The human accepted it on 2026-11-14** rather than force Kizuna to replace its consensus-critical verifier. Kizuna's `ed25519-zebra` uses the same `sha2` 0.10, so a Kizuna binary has this exposure either way. Someone who can read the leftovers can usually read the node's long-lived keys too. The one real loss is past link keys, through HKDF's leftovers. `docs/running-kounelid.md` tells operators to keep the node out of core dumps and swap, which covers both.
+    **This departs from spec §9, "secrets use zeroizing types". The human accepted it on 2026-11-14** rather than force Ithrane to replace its consensus-critical verifier. Ithrane's `ed25519-zebra` uses the same `sha2` 0.10, so a Ithrane binary has this exposure either way. Someone who can read the leftovers can usually read the node's long-lived keys too. The one real loss is past link keys, through HKDF's leftovers. `docs/running-kounelid.md` tells operators to keep the node out of core dumps and swap, which covers both.
   - **Unchanged:** strict Ed25519 verification (D3) and the low-order X25519 check. Tests now also pin:
     - keys of order 8;
     - a key with x = 0 and the sign bit set;
     - a non-canonical R.
-  - **Guards, since these crates are shared with Kizuna's binary:**
+  - **Guards, since these crates are shared with Ithrane's binary:**
     - The allow list bans `ed25519-dalek`'s `legacy_compatibility` (which would accept S + L and break D3), `serde` in the curve crates, and `getrandom` in `rand_core`.
     - It also bans `curve25519-dalek` below 4.1.3, for RUSTSEC-2024-0344.
     - The workspace floors are `ed25519-dalek` 2.2, `x25519-dalek` 2.0.1 and `getrandom` 0.2.17.
-    - Kizuna should carry the same bans, since Cargo merges features across a binary.
-  - **New in the graph:** `generic-array` (with `version_check` at build time), and `zeroize_derive` at build time. Kizuna's graph already has both.
-- **Revisit when:** Kizuna can move to `curve25519-dalek` 5, or an advisory hits the older lines.
+    - Ithrane should carry the same bans, since Cargo merges features across a binary.
+  - **New in the graph:** `generic-array` (with `version_check` at build time), and `zeroize_derive` at build time. Ithrane's graph already has both.
+- **Revisit when:** Ithrane can move to `curve25519-dalek` 5, or an advisory hits the older lines.
 
 ### D36. The control socket
 
@@ -619,14 +619,14 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **Both backends, one interpreter.** `kounelid`'s `api_vectors` test reads every file under the shared vectors directory (Phase 0 item 13) and runs each case through one step interpreter against two harnesses (API-2):
     - **Simulator:** the simulator backend (D37), every pair of nodes joined by a lossless link, waiting with `settle`;
     - **Real nodes:** `kounelid` nodes on one Tokio runtime, every pair joined by a TCP connection on the loopback address.
-  - **Destinations exist before sends.** A vector names a destination by node and aspect, and its first send to it expects success. Before the first step that names it, the harness registers the destination and waits until every other node knows a path to it (`Engine::knows_path`, `Node::knows_path`). The simulator settles, then asserts each path; real nodes poll for them. Discovery is an announce's business, not the vector's. The vectors README is to say so, so that every runner, Kizuna's included, does the same. A vector therefore can't name a destination it expects to be unreachable.
+  - **Destinations exist before sends.** A vector names a destination by node and aspect, and its first send to it expects success. Before the first step that names it, the harness registers the destination and waits until every other node knows a path to it (`Engine::knows_path`, `Node::knows_path`). The simulator settles, then asserts each path; real nodes poll for them. Discovery is an announce's business, not the vector's. The vectors README is to say so, so that every runner, Ithrane's included, does the same. A vector therefore can't name a destination it expects to be unreachable.
   - **Max means the sender's.** A payload of length `max` in an expectation is the length its matching send used, worked out from the sender's `max_payload`.
   - **Settling on real nodes.** A real harness settles when no node has a frame queued or a link busy, and the frames handed to interfaces across all nodes equal the frames taken from them (`Node::traffic`), two checks in a row. Each pair shares one point-to-point connection, so the totals match exactly when nothing is in flight. The second check gives a frame just received the chance to cause a reply. It fails the test after 10 seconds.
   - **Strict reading.** A key the README doesn't define, a case with no steps, or a stream capacity above the default fails the test. So a misspelling can't make a case skip what it meant to test.
   - **Where it lives.** In `kounelid`'s tests, which may use `kouneli-sim` (§3 lets any crate use the simulator in tests). The simulator may not depend on `kounelid`, and a harness fixture deletes `kounelid` to check that a missing crate is reported.
   - **Reading.** The files are read with `toml`, already approved for xtask and now for these tests too, by walking its values. No `serde` derive is needed.
   - **A case that doesn't parse fails the test**, as does an empty vector directory. Each case's name is printed as it runs, so a failure inside a harness names its case.
-- **Not yet:** running the vectors from Kizuna's side, which Kizuna does with its own runner; vectors for link quality once a link is open, for receipts, and for errors other than `payload_too_large`.
+- **Not yet:** running the vectors from Ithrane's side, which Ithrane does with its own runner; vectors for link quality once a link is open, for receipts, and for errors other than `payload_too_large`.
 - **Revisit when:** a vector needs loss or timing, which only the simulator can give exactly.
 
 ### D39. Forwarding single packets
@@ -651,7 +651,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 ### D40. Relaying from `kounelid`
 
 - **Choice:**
-  - **A flag, off by default.** `kounelid run --transport` makes the node a transport node (D39), with its identity hash as its transport ID. In-process users, such as Kizuna, ask for it with `Node::start_with` and `NodeOptions::default().transport(true)`. `NodeOptions` is non-exhaustive, so options can be added without breaking callers. A relay spends its bandwidth on others, so the operator chooses it. Kizuna's validator boxes and fixed relays will usually turn it on; phones won't.
+  - **A flag, off by default.** `kounelid run --transport` makes the node a transport node (D39), with its identity hash as its transport ID. In-process users, such as Ithrane, ask for it with `Node::start_with` and `NodeOptions::default().transport(true)`. `NodeOptions` is non-exhaustive, so options can be added without breaking callers. A relay spends its bandwidth on others, so the operator chooses it. Ithrane's validator boxes and fixed relays will usually turn it on; phones won't.
   - **Held relays.** `Engine::relays_held` says when a relayed announce was ready the last time frames were taken but its interface had no room. `kounelid`'s driver then looks again after its 5 ms retry, as it does for any frame it holds. Otherwise the relay would wait for an unrelated event, possibly the 10-minute announce, and could go stale. Stale relays are dropped on every interface whenever frames are taken at a new time, so one held for an interface that never has room stops the polling once it is 10 minutes old. A slow interface on a busy relay may still keep the driver polling every 5 ms, as held frames already do (D33).
   - **Status.** `kounelid status` reports `transport on|off`, `forwarded_remembered` (the size of the forwarded cache, not a running total) and `relays_waiting`.
 - **Not yet:**
@@ -670,11 +670,11 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **The vector runner (D38) moved in a second change.** It runs real nodes, so it lives in `kouneli-runner`'s tests, and API-2 names it there. The harness counts a moved line twice, as a deletion and an addition, so moving everything at once would have exceeded the 5,000-line limit on a change.
   - **Budgets.** `kouneli-runner` gets 4,000 lines and `kounelid` drops from 5,000 to 3,500. After this change they use about 2,100 and 3,000; once the vector runner moves, about 2,800 and 2,300.
 - **Why:**
-  - **Kizuna compiles only what it uses.** No command-line parser, control socket or daemon code.
+  - **Ithrane compiles only what it uses.** No command-line parser, control socket or daemon code.
   - **Two crates with one job each,** so each has room for its next work (path requests and interface room signals in the runner; a config file in the daemon) without another budget raise.
-  - **Timing.** Kizuna isn't wired to Kouneli yet, so moving the crate costs it nothing now.
+  - **Timing.** Ithrane isn't wired to Kouneli yet, so moving the crate costs it nothing now.
 - **Behaviour:** none changes. The code moved as it was, with history kept (`git mv`). The public API changes in three ways: `NodeWatch` is new, `keys::current_user` is public, and `NetworkHandle` no longer has the crate-private `backend()` the control socket used. A closure given to `inspect` must not call back into the node, which would deadlock on the engine's lock; the docs say so.
-- **Kizuna:** depends on `kouneli-runner` instead of `kounelid` (its item 15).
+- **Ithrane:** depends on `kouneli-runner` instead of `kounelid` (its item 15).
 - **Revisit when:** several applications share one node on a device. That means IPC from `kounelid` (D11), whose client may be a third crate.
 
 ### D42. Links across relays
@@ -713,10 +713,10 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **The responder doesn't close idle links.** It waits for the close, or closes the link once it has heard nothing for 12 minutes (D25), as it did before.
   - **A close doesn't renew a relay's entry.** A relay passes the close on but doesn't count it as traffic, so its entry is forgotten 12 minutes after the link's last other packet rather than 12 minutes after the close. The relay can't authenticate a close, so it doesn't forget the link on one either: anyone could end others' links that way.
 - **What it doesn't do:**
-  - **Link quality reads `None` sooner.** `link_quality` reports only an open link this node started (D14, D31), so a peer the node has sent nothing to for 6 minutes now reads `None`, where a quiet link used to stay open on keepalives. Kizuna should treat `None` as unknown, not as gone.
+  - **Link quality reads `None` sooner.** `link_quality` reports only an open link this node started (D14, D31), so a peer the node has sent nothing to for 6 minutes now reads `None`, where a quiet link used to stay open on keepalives. Ithrane should treat `None` as unknown, not as gone.
   - **A sender with a message every few minutes keeps its link,** and so its relay slots, for as long as it sends.
   - **Junk renews a relay's entry.** After the proof a relay can't tell a link's real packets from forged ones with its ID, so a peer on the path can keep an entry alive. It could equally hold one with a real link of its own.
-- **Revisit when:** Kizuna's traffic or field data shows links reopening often enough that the handshakes cost more than keepalives would, or relays filling with links that carry little.
+- **Revisit when:** Ithrane's traffic or field data shows links reopening often enough that the handshakes cost more than keepalives would, or relays filling with links that carry little.
 
 ### D44. Path requests between neighbours
 
@@ -741,7 +741,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **Retries.** The node asks once per interval, and only when an application sends. A request lost on the way is asked again only when a send after the interval finds no path; an answer lost on the way is sent again only after a minute.
   - **Anyone can ask.** A request names no one and isn't signed, so any node can make the destination send its announce on an interface once a minute, outside the 2% announce share (D21), as the node's own announces are.
   - **Bandwidth on slow links.** An application sending to many unknown destinations can fill a slow interface's quarter of `control` with requests, about 51 bytes each.
-- **Kizuna:** `NoPath` now means "no path yet; one has been asked for". Retrying the send after a few seconds is enough between neighbours.
+- **Ithrane:** `NoPath` now means "no path yet; one has been asked for". Retrying the send after a few seconds is enough between neighbours.
 - **Revisit when:** the interop rig shows the reference's request format, its response context and whether it rebroadcasts path responses, or relays start answering requests.
 
 ### D45. Relays answer path requests
@@ -778,7 +778,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 ### D47. Delivery proofs between neighbours
 
 - **Choice:**
-  - **Plumbing before the API.** Proofs go on the wire, and senders check and count them, but no application can see them yet: `SendReceipt` still means "accepted". Exposing deliveries is a §12 change for the human and Kizuna to approve, proposed separately. Kizuna confirms delivery end to end itself (D31), so nothing waits on it.
+  - **Plumbing before the API.** Proofs go on the wire, and senders check and count them, but no application can see them yet: `SendReceipt` still means "accepted". Exposing deliveries is a §12 change for the human and Ithrane to approve, proposed separately. Ithrane confirms delivery end to end itself (D31), so nothing waits on it.
   - **A node proves deliveries only if set to.** `Engine::set_prove_deliveries`, off by default: each proof costs the receiver a signature and a packet back, about 115 bytes (83 since D52), and nothing reads them yet. *Changed by D61: on by default, as receipts now read them.* Set, the node signs a proof (D22) for each single packet that it hands to a stream, once, since duplicates are dropped before they open. A message for a destination with no stream gets none. A stream that is full may still drop the message under the §12 rule after it was proven. The proof goes back on the interface the packet came in on.
   - **In `bulk`, whatever the message's class.** The class byte is sealed by the sender, who can choose any, so a proof in the message's class would let anyone fill the receiver's `control` queue with proofs and crowd out its link handshakes. Proofs queue in `bulk`, like packets forwarded for others (D39). With no room there, nothing is signed; the message is delivered either way.
   - **Neighbours only, for now (lifted by D48).** Relays don't carry proofs back yet, so a node proves only packets that arrived with no hops, and a sender awaits proofs only of packets sent straight to the destination, not through a relay.
@@ -849,12 +849,12 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
       - a message Kouneli sends while the reference closes is lost;
       - the close packet itself isn't acknowledged. If it's lost, on UDP or LoRa, Kouneli sends on a dead link until its five tries fail, and those messages are lost too.
 
-      Kizuna confirms delivery end to end.
+      Ithrane confirms delivery end to end.
     - **On LoRa,** by the inferred interval, a round trip over about 1.45 seconds gives the reference longer than the 6 minutes Kouneli keeps an idle link (D43). Faster LoRa settings close sooner, as on a fast network.
   - **Why not adopt them now.**
     - **Unauthenticated traffic.** Answering the reference's clear asks, and sending them at its interval, adds a path in `kouneli-link` that answers unauthenticated packets.
     - **Activity.** Keeping D25's rule, that only authenticated packets count as activity, would still need care.
-    - **No caller needs it.** Kizuna's nodes all run Kouneli, so no MVP traffic crosses a reference link long enough to matter.
+    - **No caller needs it.** Ithrane's nodes all run Kouneli, so no MVP traffic crosses a reference link long enough to matter.
 - **Revisit when:** Kouneli nodes must keep links open with reference nodes on fast networks, for example a relay mesh mixing both.
 
 ### D52. Implicit delivery proofs
@@ -978,7 +978,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
     - a missing file means 0. As with the keys file, `kounelid` doesn't start, and the file isn't replaced, if it is a symlink or not a regular file, belongs to another user, can be written by others, or holds anything but a time. A time others could set to the largest would stop the node announcing.
     - While writes fail, frames wait, the driver tries again once a second, and `kounelid status` counts the failures as `emission_writes_failed`.
   - **Receiving.** An announce made no later than its destination's current path's is `Stale`: the path stays, whatever its hops, even if it has expired but hasn't been removed yet. Only a copy of the current path's own announce may shorten it (D21); a copy of any other announce already seen is a duplicate. Before, a relay's retry or an attacker's replay of an older announce, once seen, could move the path over fewer hops. Once a path is removed, any announce may start a new one, as before.
-  - **Without a store, for now.** `kouneli-sim` and in-process nodes started with `Node::start` or `Node::start_with` keep no file. With a clock set, a restart in the same second as the last announce, or after the clock was stepped back, repeats or lowers the time until the next periodic announce; with none, times start again at 1. That falls short of spec §8's "across restarts". The human chose to make the store required for every node `kouneli-runner` starts, which changes the call Kizuna makes, so it waits for Kizuna's next planned change.
+  - **Without a store, for now.** `kouneli-sim` and in-process nodes started with `Node::start` or `Node::start_with` keep no file. With a clock set, a restart in the same second as the last announce, or after the clock was stepped back, repeats or lowers the time until the next periodic announce; with none, times start again at 1. That falls short of spec §8's "across restarts". The human chose to make the store required for every node `kouneli-runner` starts, which changes the call Ithrane makes, so it waits for Ithrane's next planned change.
 - **What it doesn't do:**
   - **Correct a clock that was ahead.** A node whose clock once ran ahead keeps counting on from the time it used, so its announces stay ahead of real time until the clock catches up. That is what keeps them taken.
   - **Order an expired path's replacements.** A removed path keeps no time, so a replay of an older announce that has left the duplicate cache can start a path again, as before.
@@ -987,7 +987,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 
 ### D59. Inbound budget shared between flows
 
-- **Why:** Kizuna's state sync (its item 17d) asked for an inbound budget that a burst can't use to push out consensus. The 100 packets a second per interface (D30) was one counter, spent before decryption, so on a shared interface (behind a relay, on a shared medium, or under a flood aimed at a named victim) one sender's burst could take it all.
+- **Why:** Ithrane's state sync (its item 17d) asked for an inbound budget that a burst can't use to push out consensus. The 100 packets a second per interface (D30) was one counter, spent before decryption, so on a shared interface (behind a relay, on a shared medium, or under a flood aimed at a named victim) one sender's burst could take it all.
 - **What can't work:**
   - A packet's class is sealed inside it, and a link acknowledges a message in `kouneli-link` before `kouneli-node` sees its class.
   - So a reserve for `consensus` after decryption could only drop packets already paid for, and link messages already acknowledged. The human chose per-flow shares instead.
@@ -1009,11 +1009,11 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **Authenticate a flow.** A link's ID travels in clear, so a sender on the same interface can put junk in another link's flow and spend its share. Nothing can be checked before opening; links to the node's own peers over their own TCP connections aren't exposed.
   - **Protect opens.** Anyone can fill the anonymous flow with single packets, so link requests to this node, and proofs of its packets, can be refused during such a flood. Before, the same flood took the whole interface.
   - **Serve a flow at once after a quiet spell.** A link quiet for a second claims nothing, so in its first second back it gets only unclaimed capacity. Its retry gets its share a second later.
-- **Revisit when:** Kizuna's measurements (its PR 17d-3) show consensus refused on a busy link, or radios need shares weighted by airtime.
+- **Revisit when:** Ithrane's measurements (its PR 17d-3) show consensus refused on a busy link, or radios need shares weighted by airtime.
 
 ### D60. Link retries in the class of the messages waiting on them
 
-- **Why:** Kizuna's state sync (item 2 of its 17d requests) found that a link's retries went in `control`, ahead of `consensus` (D31). A burst of bulk or sync messages on a lossy link could then send its retries ahead of the node's consensus. D31 put them there because the link table didn't know which class a retry carries.
+- **Why:** Ithrane's state sync (item 2 of its 17d requests) found that a link's retries went in `control`, ahead of `consensus` (D31). A burst of bulk or sync messages on a lossy link could then send its retries ahead of the node's consensus. D31 put them there because the link table didn't know which class a retry carries.
 - **What reviews ruled out.** The first version also sent acknowledgements, and each retry, in its own message's class. Running it showed two failures:
   - **A starved bulk retry held up the payments behind it on the same link,** which the receiver delivers in order. The link then ran out of tries and closed, losing them.
   - **A bulk message's acknowledgement waited behind the receiver's own payments,** so the sender's link failed.
@@ -1034,11 +1034,11 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 - **What it doesn't do:**
   - **Count only tries that leave.** A retry counts when it is queued. If this node's own higher classes keep a lower-class retry from leaving, the link can run out of tries and close, losing its outstanding messages. Its first sends already wait the same way under strict priority (D9).
   - **Separate one link's classes on the receiving end.** They share the link's flow (D59).
-- **Revisit when:** Kizuna's measurements show links closing under its own load, which would call for counting a try only once it leaves; or transfers (D32) need their own class.
+- **Revisit when:** Ithrane's measurements show links closing under its own load, which would call for counting a try only once it leaves; or transfers (D32) need their own class.
 
 ### D61. Delivery status on send receipts, and a required emission-time store
 
-- **Why:** Kizuna's state sync (item 3 of its 17d requests) asked for delivery status on `SendReceipt` (deferred in the table below), so it can move a request to another member before its own timeout. The human approved the §12 change. D58's decision to require an emission-time store for every node `kouneli-runner` starts was held for this change, so Kizuna adapts once.
+- **Why:** Ithrane's state sync (item 3 of its 17d requests) asked for delivery status on `SendReceipt` (deferred in the table below), so it can move a request to another member before its own timeout. The human approved the §12 change. D58's decision to require an emission-time store for every node `kouneli-runner` starts was held for this change, so Ithrane adapts once.
 - **Choice:**
   - **The API (§12).**
     - `SendReceipt` has `delivery()`, which never waits and is cheap to poll (one short lock and a copy), and `delivered().await`, which waits on any async runtime or none.
@@ -1065,9 +1065,9 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **Spare relays' verification.** A transport node verifies each proof it passes back (spec §8, D48) from the same budget announces use: 20 a second per interface and 100 per node. With proving on by default, a relay forwarding many single packets spends that budget on proofs, and its announces can wait. *Resolved by D62: proofs have budgets of their own.*
   - **Time from transmission.** The proof wait counts from the send call, not from when the packet leaves. On a slow radio, a queued packet plus the proof's way back can take longer than 10 seconds, so its receipt reads `Unconfirmed` though it arrived; `proof_wait` can be raised. Relays remember packets for 60 seconds, so a wait set above that gets no proof through a relay. *Resolved on 2026-11-20: the wait starts when the packet's frame leaves the engine's queue. A packet that never leaves, its frame lost with its interface or never reached, is unconfirmed after `QUEUE_WAIT_MAX`, 60 seconds from when it was queued (provisional).*
   - **Say it was lost.** `Unconfirmed` means no answer is coming. The message may have arrived, for example at a node that doesn't prove.
-  - **Prove per send,** which needs a format change; Kizuna will measure the default's cost first.
+  - **Prove per send,** which needs a format change; Ithrane will measure the default's cost first.
   - **Track group sends,** which aren't supported yet.
-- **Revisit when:** Kizuna's measurements show proofs costing too much under its budgets; relays need proofs on a budget of their own; radios need the wait counted from transmission; or group delivery (§11) arrives.
+- **Revisit when:** Ithrane's measurements show proofs costing too much under its budgets; relays need proofs on a budget of their own; radios need the wait counted from transmission; or group delivery (§11) arrives.
 
 ### D62. A verification budget for proofs
 
@@ -1157,7 +1157,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **`kouneli_iface::rnode::Rnode`** holds a configuration, checked once, with one transmit gate and one clock for every time its port is opened. `Rnode::start(id, port)` starts the driver as D66's `start` does, sharing that gate, so a port reopened after a hangup keeps the airtime it already used. The plain `start` makes a fresh `Rnode` each time.
   - **Interfaces carry their bitrate.** `Interface::bitrate_bps` is the kind's default, or for an RNode the raw bit rate of its LoRa settings, and the runner opens the node's interface with it, so the announce budget (D21) fits the radio.
   - **Marked before any frame leaves.** When the runner opens an interface that may not carry encryption, it marks the node's interface (D65) in the same step, holding the engine, before the driver takes a frame. Only the node's own announces, which carry no ratchet, are queued by then.
-  - **`Node::open_rnode(rnode, open)`** opens the port with `open` on Tokio's blocking pool, starts the RNode on it, and hands the node the interface. When the interface closes, or the port won't open, it tries again, waiting as TCP dialling does: from a second, doubling to a minute, back to a second after an interface that held for a minute. It stops with the node, though an `open` already running on the blocking pool runs to its end, so `open` must return promptly, as opening a serial port does. `Node::open_rnode_at(rnode, path)` opens a serial port (Unix), behind a `serial` feature of the runner that forwards to `kouneli-iface`'s and that only `kounelid` turns on, so an application linking the runner, such as Kizuna, doesn't link `nix` (ADR 0003, D57).
+  - **`Node::open_rnode(rnode, open)`** opens the port with `open` on Tokio's blocking pool, starts the RNode on it, and hands the node the interface. When the interface closes, or the port won't open, it tries again, waiting as TCP dialling does: from a second, doubling to a minute, back to a second after an interface that held for a minute. It stops with the node, though an `open` already running on the blocking pool runs to its end, so `open` must return promptly, as opening a serial port does. `Node::open_rnode_at(rnode, path)` opens a serial port (Unix), behind a `serial` feature of the runner that forwards to `kouneli-iface`'s and that only `kounelid` turns on, so an application linking the runner, such as Ithrane, doesn't link `nix` (ADR 0003, D57).
   - **A poisoned gate stops every start.** If a thread ever panicked while holding the shared gate, every later start of the RNode stops at its first send, and the runner keeps reopening it: failing closed keeps RADIO-1. Nothing under the lock can panic today.
 - **What it doesn't do:**
   - **Keep airtime across restarts.** A new process starts with a full budget; persisting the history waits until the radio is on and measured.
@@ -1184,10 +1184,10 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 
 ### D69. Phase 1 closes without real radios
 
-- **Why:** most testing, Kizuna's devnet included, will run over Wi-Fi for a while, and real RNodes aren't at hand. Phase 1's gate (spec §16) asked for real-radio measurements, which would hold Phase 1 open on hardware that isn't needed to test the rest.
+- **Why:** most testing, Ithrane's devnet included, will run over Wi-Fi for a while, and real RNodes aren't at hand. Phase 1's gate (spec §16) asked for real-radio measurements, which would hold Phase 1 open on hardware that isn't needed to test the rest.
 - **Choice (the human's, 2026-11-18):**
   - **The gate is interop with the pinned reference** (COMPAT-1), with every invariant naming a passing test. Both hold.
-  - **Real-radio measurements move to before Phase 3's field test,** which needs LoRa anyway (spec §15, §16). They are published as soon as they exist, since Kizuna's design depends on them.
+  - **Real-radio measurements move to before Phase 3's field test,** which needs LoRa anyway (spec §15, §16). They are published as soon as they exist, since Ithrane's design depends on them.
   - **The RNode is built, with the radio off.** The transmit gate, the driver, the runner's reopening and `kounelid`'s flags are in (D64–D68). Turning the radio on is one step, after real hardware confirms ADR 0005's facts; the measurements follow.
   - **Moved with them:** the two relay behaviours ADR 0004 still lists to observe (Phase 1 item 5), which the passing interop suite doesn't need.
   - **`check-arch` for third-party crates** moves to when Phase 2 adds `kouneli-ffi` and its dependencies. ADR 0003's boundary holds today without it: on 2026-11-18 no protocol crate depended on Tokio, and `kouneli-core` and `kouneli-node` took only its `sync` feature.
@@ -1198,7 +1198,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 
 ### D70. Weighted shares for priority classes
 
-- **Why:** D9 sends the classes in strict priority, so under sustained `consensus` load `sync` and `bulk` never send, and Kizuna's catch-up rides on `sync`. Spec §11 said higher classes "keep reserved capacity under load", which the per-class queues already gave them; what was missing is a reserve that keeps lower classes moving (D9's reading, Phase 2 item 5).
+- **Why:** D9 sends the classes in strict priority, so under sustained `consensus` load `sync` and `bulk` never send, and Ithrane's catch-up rides on `sync`. Spec §11 said higher classes "keep reserved capacity under load", which the per-class queues already gave them; what was missing is a reserve that keeps lower classes moving (D9's reading, Phase 2 item 5).
 - **Choice (the human's, 2026-11-19):**
   - **`control` is strict.** It is always sent first, uncapped: link handshakes, acknowledgements and keepalives keep every other class moving, and the node makes them itself, in proportion to its links.
   - **The other classes share each interface's sending by weight,** in bytes, which tracks airtime on a radio: `consensus` 8, `payment` 4, `sync` 2, `bulk` 1. With all four waiting that is about 53%, 27%, 13% and 7%; `consensus` against `sync` alone gets 80%. A class with nothing waiting leaves its share to the others, so an idle link behaves as before.
@@ -1208,8 +1208,8 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 - **What it doesn't do:**
   - **Change the inbound streams.** They already drop the lowest class first and yield higher classes first (§12).
   - **Weigh across interfaces.** Each interface shares its own sending; the queues' per-interface cap (D33) still keeps one slow interface from filling a class's queue.
-  - **Tune per deployment.** The weights are the spec's; changing them is a spec change, informed by Kizuna's measured mix of votes, transactions and sync.
-- **Revisit when:** Kizuna measures its traffic mix under load, or LoRa airtime (Phase 3) shows the shares need to differ by interface.
+  - **Tune per deployment.** The weights are the spec's; changing them is a spec change, informed by Ithrane's measured mix of votes, transactions and sync.
+- **Revisit when:** Ithrane measures its traffic mix under load, or LoRa airtime (Phase 3) shows the shares need to differ by interface.
 
 ### D71. Phase 2's Bluetooth is phone to phone, between Kouneli nodes
 
@@ -1259,9 +1259,9 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 
 ### D75. Wi-Fi HaLow and long-range Wi-Fi are measured before Phase 3's field test
 
-- **Why:** spec §7 lists Wi-Fi HaLow and long-range Wi-Fi for Phase 2, as validator backhaul for Kizuna zones. They carry IP, so Kouneli's TCP and UDP interfaces already run over them; what's left is measuring real links (Phase 2 item 12). No such hardware is at hand, and §16's Phase 2 gate doesn't ask for it.
+- **Why:** spec §7 lists Wi-Fi HaLow and long-range Wi-Fi for Phase 2, as validator backhaul for Ithrane zones. They carry IP, so Kouneli's TCP and UDP interfaces already run over them; what's left is measuring real links (Phase 2 item 12). No such hardware is at hand, and §16's Phase 2 gate doesn't ask for it.
 - **Choice (the human's, 2026-11-20):**
-  - **Item 12 moves to before Phase 3's field test,** with the real-radio measurements D69 moved there. The field test is where Kizuna's zones first use the backhaul.
+  - **Item 12 moves to before Phase 3's field test,** with the real-radio measurements D69 moved there. The field test is where Ithrane's zones first use the backhaul.
   - **The measurements:** bitrate and round trip on a real link, delivery-proof times, each priority class's throughput under load, and whether UDP broadcast crosses the bridge. Fixes follow what they show, such as the bitrate the announce budget assumes (D21).
 - **What it doesn't do:**
   - **Change spec §7.** No new interface is needed: the links are IP, and TCP and UDP shipped in Phase 1.
@@ -1270,7 +1270,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 
 ### D76. Group delivery (ADR 0011)
 
-- **Why:** Phase 3 item 1. Kizuna's committees of 4 to 21 validators get proposals, TCs and forwarded transactions, and handle each member's result on their own (Kizuna D-19). On LoRa at 1% duty cycle, one copy per member carries only a couple of proposals an hour.
+- **Why:** Phase 3 item 1. Ithrane's committees of 4 to 21 validators get proposals, TCs and forwarded transactions, and handle each member's result on their own (Ithrane D-19). On LoRa at 1% duty cycle, one copy per member carries only a couple of proposals an hour.
 - **Choice (the human's, 2026-11-21):**
   - **Groups are defined by their members' destinations** (`define_group`, `forget_group`). The id, `group_id(members)`, is the same on every node, and a changed list is a new group. At most 64 members a group and 16 groups a node.
   - **`send_group` tries every member, and the receipt holds each member's result.** It fails as a whole only when the node is closed, the group is unknown (`SendError::UnknownGroup`), or the payload is too large for some member.
@@ -1280,14 +1280,14 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 
 ### D77. Store-and-forward, held by the sender's node first (ADR 0012)
 
-- **Why:** Phase 3 item 2, and the gate's "delivery to a node that was out of range". A path lasts days, so a recipient that has gone usually still has one and a send ends `Unconfirmed`; single packets carry no sender, so relays can't cap storage per sender. Kizuna's phones come and go, mostly talking to zone boxes that stay up, and its messages are idempotent.
+- **Why:** Phase 3 item 2, and the gate's "delivery to a node that was out of range". A path lasts days, so a recipient that has gone usually still has one and a send ends `Unconfirmed`; single packets carry no sender, so relays can't cap storage per sender. Ithrane's phones come and go, mostly talking to zone boxes that stay up, and its messages are idempotent.
 - **Choice (the human's, 2026-11-21):**
   - **The application asks per message:** `send_with(to, class, payload, &SendOptions)`, with `SendOptions::new().hold(duration)`. `send` is unchanged, so consensus traffic is never held.
   - **Stage 1: the sender's node holds the message** and sends it again, encrypted afresh, when the recipient appears, until its proof or its link's acknowledgement, or the hold ends. At most 7 days, 16 attempts spaced by a doubling proof wait, 32 held messages per destination and 512 a node (`SendError::HoldFull` past them). Not kept across restarts; a held message may arrive more than once.
   - **Stage 2: custody at store nodes,** only if two ends that are never up together need it, after Kouneli mode (Phase 3 item 3).
   - **Relays don't hold packets they can't forward:** they would hold the wrong ones.
 - **What it doesn't do:** fix stale paths for ordinary sends when a node moves (Phase 3 item 14), or keep held messages across restarts.
-- **Revisit when:** the field test shows how soon returning phones are heard, or Kizuna needs phone to phone.
+- **Revisit when:** the field test shows how soon returning phones are heard, or Ithrane needs phone to phone.
 
 ### D78. Kouneli mode: messages between Kouneli nodes, found from announces (ADR 0013)
 
@@ -1309,7 +1309,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **The gateway** is an `kounelid` listener: off by default, loopback unless configured, TLS by a web server in front, origins checked, 16 connections by default and 32 at most with shared budgets, pings every 30 s and a 600 s idle close. It relays, and relays browsers' announces onto IP interfaces but not radio ones.
   - **Browser keys** last for the page, or are kept in IndexedDB with strict durability, persistent storage and one tab at a time.
   - **Two new crates,** `kouneli-ws` and `kouneli-wasm`, whose §3 rows land with them; the rules both drivers apply move into `kouneli-node` first.
-- **What it doesn't do:** approve the dependencies (Phase 3 item 6), or settle whether kept browser keys are safe enough for Kizuna's light client.
+- **What it doesn't do:** approve the dependencies (Phase 3 item 6), or settle whether kept browser keys are safe enough for Ithrane's light client.
 - **Revisit when:** the WebAssembly build is tried, or the reference's access-point mode is observed.
 
 ### D80. Serial and packet radio: KISS, amateur only with identification (ADR 0015)
@@ -1327,7 +1327,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 
 - **Why:** Phase 3 item 6. ADR 0014's gateway and browser node need a WebSocket server, SHA-1 for its handshake, randomness in a browser, and JavaScript bindings. Tried on 2026-11-21 in a throwaway worktree with skeleton `kouneli-ws` and `kouneli-wasm` crates, against cargo-deny, `check-arch` and `check-release-deps`.
 - **Choice (the human's, 2026-11-21):**
-  - **No WebSocket library.** Every `tungstenite` release takes `rand` with its defaults, which turns on `rand_core`'s OS RNG, which the deny policy bans for the crypto crates and Kizuna's binary (D35); from 0.26.2 it is `rand` 0.9 and a third `getrandom` too. `kouneli-ws` writes the server side itself: a strict, bounded parser for the upgrade request and a frame codec, with a fuzz target.
+  - **No WebSocket library.** Every `tungstenite` release takes `rand` with its defaults, which turns on `rand_core`'s OS RNG, which the deny policy bans for the crypto crates and Ithrane's binary (D35); from 0.26.2 it is `rand` 0.9 and a third `getrandom` too. `kouneli-ws` writes the server side itself: a strict, bounded parser for the upgrade request and a frame codec, with a fuzz target.
   - **Approved, each pinned to its major version:**
     - `sha1` 0.10, in `kouneli-crypto` only, for the handshake's accept key. Not protocol crypto.
     - For the browser node, in `kouneli-wasm` only and for `wasm32` only: `wasm-bindgen` 0.2 (with `-macro`, `-macro-support` and `-shared`), `wasm-bindgen-futures` 0.4, `js-sys` 0.3, `web-sys` 0.3 with only the Web APIs it uses, and what they bring: `bumpalo`, `rustversion`, `futures-core`, `futures-task`, `futures-util` and `slab`.
@@ -1405,7 +1405,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **The 10 s proof wait is too short there.** With links on, 18 or 19 of 20 members got the message but only 1 to 4 receipts were `Delivered`; with a 120 s proof wait, 17 were. The proofs came late, behind the channel's backlog, rather than being lost.
   - **Twenty answers collide.** Members wait out the sender's back-to-back frames, then answer together; a backoff window of 1.6 s is narrow for 20 proofs of about 250 ms each, so many collide. That is what transmit slots (§11) are for.
   - **So one round isn't enough at 21.** The tests require the group send to reach at least three in four members in its first round, then send again to members not yet proven, up to three rounds in all, as an application would.
-- **What it doesn't do:** carry the packets as separate parts, model the device's real turnaround or splitting (both *Hardware*, ADR 0005), or change the engine's proof wait or link policy on LoRa. Those are for stage 2's ADR and Kizuna's settings, after item 16's measurements.
+- **What it doesn't do:** carry the packets as separate parts, model the device's real turnaround or splitting (both *Hardware*, ADR 0005), or change the engine's proof wait or link policy on LoRa. Those are for stage 2's ADR and Ithrane's settings, after item 16's measurements.
 - **Revisit when:** item 16 measures an RNode's turnaround, splitting and channel access, or stage 2's ADR is written.
 
 ### D86. A link whose path moves is left open, not closed
@@ -1472,7 +1472,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **Key messages go in `sync` for a group's first key, and in `bulk` for a rotation.** An acceptance goes in `sync` when it takes the first key the member holds from that sender, and in `bulk` otherwise.
 - **Left for later, and known:**
   - **Keys go to members over any path,** not only a direct one on LoRa (ADR 0016 decision 1). Which members are expected matters only once group packets go, in part 2, which restricts them.
-  - **Every member keys each group it is in,** whether or not it ever sends to it. In Kizuna every member sends.
+  - **Every member keys each group it is in,** whether or not it ever sends to it. In Ithrane every member sends.
   - **A member with several destinations in a group** gets a key message for each. It answers each message once per destination, and only one answer counts each time. If the messages cross, a destination can wait an hour for the resend. ADR 0016 expects a node to rank once.
   - **Staleness is judged from the peer table.** That table is emptied when Kouneli mode turns off, and forgets its oldest entries. A key replayed from a sender not in it is judged by counter and sequence alone.
   - **Any announce offering `groups` runs the send check:** at most 1,024 members due, with no signature.
@@ -1518,7 +1518,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   3. **Kouneli mode turns on outside tests** through a `NodeOptions` setting, `kounelid --kouneli-mode` and `KouneliOptions.kouneliMode`, off by default.
      - It is offered only by a node that stores its emission times, so key counters increase across restarts.
      - It comes after interop tests show that the reference takes an announce opening with the capability field, and ignores group packets and `ami.node` messages.
-     - Kizuna then opts in.
+     - Ithrane then opts in.
   4. **`kouneli-sim`'s budget is raised** before the committee tests that part 2 needs. The human runs that patch, as with D84 and D89.
 - **Built in:** part 2's PRs 1 (this) to 7, in the plan the human approved.
 - **Revisit when:** item 16 measures RNode's turnaround and backoff, or shows reply jitter beyond the slot guard (ADR 0016's spread replies).
@@ -1620,7 +1620,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 
       That is more than stage 1.
   - **Copies need a proof wait that covers the copies ahead of them.** A single packet's proof wait counts from when the engine hands it to the driver. The copies leave together, and at SF10 each is 4.3 s on the air. With the default 10 s, three copies at SF10 all ended unconfirmed although every member had the message: the third ends about 13 s after it left. This was seen while building the tests, not pinned by one. For 20 copies the last ends about 87 s later.
-- **For Kizuna:**
+- **For Ithrane:**
   - set a proof wait on LoRa that covers a copy per member: 120 s at SF10 for 21;
   - keep group sends on a channel within the proof budget's rate (about 10 an hour at SF10);
   - expect a new committee at SF10 to take hours before its sends are single transmissions.
@@ -1630,10 +1630,10 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **Contention:** busy channels, where listen-first backoff can push a proof towards the end of its slot.
   - **Real radios** (item 16).
 - **Follow-ups:**
-  - **Proof waits from the air report:** a single packet's proof wait could count from the driver's report that it ended on the air (D93's `frame_sent`), as a group packet's deadline does, so copies queued together don't time out. *Done in D97.* The advice for Kizuna above changes: at SF10 the default 10 s now covers copies to 7 members, 30 s to 13, and 60 s to 20, where this measured 120 s.
+  - **Proof waits from the air report:** a single packet's proof wait could count from the driver's report that it ended on the air (D93's `frame_sent`), as a group packet's deadline does, so copies queued together don't time out. *Done in D97.* The advice for Ithrane above changes: at SF10 the default 10 s now covers copies to 7 members, 30 s to 13, and 60 s to 20, where this measured 120 s.
   - **Budget-aware sending:** the sender could leave a member out of the expected map once that member's proof budget would be spent. The sender knows the member's timing and its own packets, but not other senders'.
   - **The budget's size:** whether 9 s an hour where there is no limit is enough for committee traffic. It is *provisional*, D92.
-- **Revisit when:** item 16 measures real radios, or Kizuna's committee rate is known.
+- **Revisit when:** item 16 measures real radios, or Ithrane's committee rate is known.
 
 ### D96. Kouneli mode as an option, and what the reference does with it (ADR 0016 part 2, PR 6)
 
@@ -1696,7 +1696,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - At 7, two were lost on 3 of 5 seeds; at 20, between 4 and 10.
 
   Those receipts end `Unconfirmed` although the message arrived.
-- **For Kizuna:**
+- **For Ithrane:**
   - at SF10 a proof wait of 60 s covers copies to 20 members, where D95 advised 120 s;
   - expect some proofs of copies sent together to be lost, so treat `Unconfirmed` as "not known";
   - for a member that must be confirmed, send again, as D85's committees did.
@@ -1706,7 +1706,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 - **Follow-ups:**
   - **Spreading proofs:** members proving copies sent together could spread their proofs, or a sender could space its copies, so their proofs don't collide.
   - **Reporting refusals:** the RNode's airtime gate and the simulator's channel know when they refuse a frame. Reporting that would let its wait fall back to D61's at once, rather than after the bound.
-- **Revisit when:** item 16 measures real radios, or Kizuna's committee rate is known.
+- **Revisit when:** item 16 measures real radios, or Ithrane's committee rate is known.
 
 ### D98. Line budgets for `kouneli-node` and `kounelid` raised
 
@@ -1858,7 +1858,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 
 ### D105. Ami is renamed Kouneli, with its wire names kept
 
-- **Why:** the human renamed the project, from Ami (網, "net") to Kouneli (κουνέλι, "rabbit"), before anything is published, the field test runs, or more of Kizuna depends on the old names.
+- **Why:** the human renamed the project, from Ami (網, "net") to Kouneli (κουνέλι, "rabbit"), before anything is published, the field test runs, or more of Ithrane depends on the old names.
 - **Choice (the human's, 2026-11-25):**
   - **Renamed:**
     - every crate, `ami-*` to `kouneli-*`;
@@ -1880,7 +1880,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
     A daemon's data directory has no name in it (`keys`, `emission-time`, `control/socket`), so nothing moves there.
   - **One pull request,** made by a script the human ran, since most of what it touches is protected. The size check counts a moved file's every line (`--no-renames`), so this PR is far over its 5,000 lines. The human waived the limit for it alone; the limit stands.
   - **Room made first:** the longer names wrap more lines. So three spots were split beforehand along seams of their own: the FFI tests' helpers, the runner driver's unit tests, and an interop test's setup.
-- **What it doesn't do:** rename the GitHub repository or the local folder, which are the human's; or rename Kizuna, which is its own repository's work.
+- **What it doesn't do:** rename the GitHub repository or the local folder, which are the human's; or rename Ithrane, which is its own repository's work.
 - **Revisit when:** a protocol change is wanted that would also rename the wire names.
 
 ### D106. Station identification in the transmit gate (ADR 0015 decision 4, first part)
@@ -2161,7 +2161,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 
 ### D118. Listeners open to the internet (ADR 0017)
 
-- **Why:** Kizuna (now Ithrane) is a public ledger whose validators reach each other over Kouneli, so its listeners face strangers. Today one host with an IPv6 block can fill a listener, junk holds a slot for 10 minutes, and accepted connections can take the interface table a validator's redial needs (ADR 0017's context).
+- **Why:** Ithrane (now Ithrane) is a public ledger whose validators reach each other over Kouneli, so its listeners face strangers. Today one host with an IPv6 block can fill a listener, junk holds a slot for 10 minutes, and accepted connections can take the interface table a validator's redial needs (ADR 0017's context).
 - **Choice (the human's, 2026-11-29):** ADR 0017's decisions 1 to 6, built in the order it gives, each in its own change:
   1. connections counted per IPv4 address or IPv6 /64, and per IPv6 /48;
   2. a full listener evicting from its most crowded network group;
@@ -2542,7 +2542,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 | Ratchets, if the pinned reference has them | After the MVP, unless interop needs them | Confirmed in ADR 0004 |
 | Persistent path tables | When restart convergence hurts | See D13 |
 | Producing stamps (the reference's proof of work) | Before the pin moves to `rns` 1.6.2, which drops traffic without them | Needs a spec §13 change; ADR 0004 |
-| Native mode | When Kizuna needs something compatibility mode can't carry | Spec §4; Kouneli's extensions travel in ordinary packets (D78) |
+| Native mode | When Ithrane needs something compatibility mode can't carry | Spec §4; Kouneli's extensions travel in ordinary packets (D78) |
 | Announcement spam control beyond rate limits | After Phase 1 field data | Spec §17 default |
 
 ## Left to the human

@@ -248,7 +248,7 @@ mod tests {
         let keys = IdentityKeys::generate().unwrap();
         let mut engine = Engine::new(keys, RouterConfig::default(), inboxes).unwrap();
         engine.keep_emission_times(store.last());
-        engine.register(&Aspect::new("kizuna.zone").unwrap(), Millis(0));
+        engine.register(&Aspect::new("ithrane.zone").unwrap(), Millis(0));
         // The pending file can't be created in a read-only directory.
         mode(0o500);
         store.store_for(&mut engine);

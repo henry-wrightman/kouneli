@@ -9,9 +9,9 @@ Phase 2 puts Kouneli on Android: a client, and a relay while charging (spec §14
 - **`kouneli-ffi` exists but is empty.** Spec §3 lets it depend on `kouneli-core` only, which holds the §12 API but runs nothing. A node needs a driver, interfaces, keys and an emission-time store, and those live in `kouneli-runner` (D41). D11 noted the gap.
 - **ADR 0003 keeps Tokio's runtime in `kouneli-iface`, `kouneli-runner` and `kounelid`.** The futures the §12 API returns need no runtime, so a foreign caller can poll them on its own executor. `Node::start` does need a Tokio runtime in the caller's context.
 - **There are two kinds of caller on a phone:**
-  - **Rust applications, such as Kizuna's ledger, compiled for Android.** These link `kouneli-runner` in-process, as on Linux (D11). They need Kouneli's crates to build for the Android targets, and nothing from `kouneli-ffi`.
+  - **Rust applications, such as Ithrane's ledger, compiled for Android.** These link `kouneli-runner` in-process, as on Linux (D11). They need Kouneli's crates to build for the Android targets, and nothing from `kouneli-ffi`.
   - **Kotlin code:** an Android app's UI and services, the interop tooling (item 11), and whatever starts the node and passes it the phone's state.
-- **The §12 API is shared with Kizuna and doesn't change for Android** (Phase 2 checklist, "Decided").
+- **The §12 API is shared with Ithrane and doesn't change for Android** (Phase 2 checklist, "Decided").
 - **UniFFI's MPL-2.0 licence exceptions are already approved** (2026-11-09), and the Android targets are in the cargo-deny graph. The crates themselves still need `[bans] allow` entries.
 
 ## Decision
@@ -49,7 +49,7 @@ Phase 2 puts Kouneli on Android: a client, and a relay while charging (spec §14
 - **The cargo-deny policy** approves UniFFI's crates and what they bring, each pinned to a major version with a reason. The generator, `uniffi_bindgen`, and its crates are approved for xtask only (D72).
 - **`check-arch` for third-party crates (D69)** landed with that approval. Tokio's runtime stays in `kouneli-iface`, `kouneli-runner` and `kounelid`, so `kouneli-ffi` can't pull it in itself, and UniFFI's own `tokio` feature is banned (D72).
 - **`kouneli-runner`** needs the own-thread start, and must build for the Android targets. Its `keys` and `emission` modules are Unix-only today (D10), and Android is a Unix.
-- **Kizuna on Android** links `kouneli-runner` directly and doesn't need this crate. It only needs the Android builds to keep passing.
+- **Ithrane on Android** links `kouneli-runner` directly and doesn't need this crate. It only needs the Android builds to keep passing.
 
 ## Not verified
 

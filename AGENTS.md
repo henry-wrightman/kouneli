@@ -1,6 +1,6 @@
 # Kouneli agent guide
 
-Kouneli (κουνέλι, "rabbit") is a network layer that works the same over LoRa, Wi-Fi, the internet and other links. Kizuna, a ledger in a separate repository, depends on Kouneli's public API.
+Kouneli (κουνέλι, "rabbit") is a network layer that works the same over LoRa, Wi-Fi, the internet and other links. Ithrane, a ledger in a separate repository, depends on Kouneli's public API.
 
 ## Read first, in order
 
@@ -21,7 +21,7 @@ If the spec and the code disagree, the spec wins. If the spec is wrong or unclea
 6. Never commit secrets, keys or `.env` files. Never commit to `main` directly; work on a branch.
 7. Do not push, publish crates, deploy, or transmit on real radios unless the human asked for that specific action.
 8. Keep files under 400 lines and functions under 50 lines. Split by responsibility, not by line count alone.
-9. The public API in spec §12 is shared with Kizuna. Changing it is a protected change.
+9. The public API in spec §12 is shared with Ithrane. Changing it is a protected change.
 
 ## Workflow for each change
 

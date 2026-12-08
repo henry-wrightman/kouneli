@@ -4,7 +4,7 @@ Status: accepted (2026-11-14) for the Phase 1 MVP. Each fact marked *observe* be
 
 ## Context
 
-Spec §4 and §15 pin compatibility mode to one version of the reference implementation and test against it (COMPAT-1). Spec §5, §6, §8 and §9 mark several facts *verify*, and Kizuna sizes its messages from §6.
+Spec §4 and §15 pin compatibility mode to one version of the reference implementation and test against it (COMPAT-1). Spec §5, §6, §8 and §9 mark several facts *verify*, and Ithrane sizes its messages from §6.
 
 **Sources.** These facts come only from public descriptions, as spec §4 requires:
 
@@ -114,7 +114,7 @@ Its declared dependencies are `cryptography` and `pyserial`. The rig pins those 
 ## Consequences
 
 - **Spec patch for the human.** These facts update spec §4 (no protocol version), §6 (the full flags byte and the payload limits) and §8 and §9 (relayed link proofs are verified; the token format). The facts marked *observe* keep their *verify* markers.
-- **Kizuna.** `max_payload` for an encrypted single packet is 383 bytes. Kizuna's 380-byte cap covers its whole payload, including its own message tag, so it fits with 3 bytes to spare.
+- **Ithrane.** `max_payload` for an encrypted single packet is 383 bytes. Ithrane's 380-byte cap covers its whole payload, including its own message tag, so it fits with 3 bytes to spare.
 - **Stamps.**
   - The release notes plan the rollout. Neither later release exists yet:
     - 1.6.1 sends stamps by default but doesn't require them.
@@ -212,7 +212,7 @@ The reference instance has two settings, `enable_stamping` and `enforce_stamps`,
 `interop/known_answers.py` calls the reference's library, run as a separate program, on fixed inputs, and Kouneli's tests check the values it writes (Phase 1 items 5, 7 and 8):
 
 - **`kouneli-crypto`:** SHA-256 and the truncated hash, HKDF-SHA256 (64 bytes, with salt and context, and with neither, as links and single packets use), X25519 public keys and agreement both ways, and an Ed25519 public key and signature. Kouneli produces each byte for byte; Ed25519 is deterministic, so Kouneli's signature is the reference's. Kouneli also opens the reference's token. *Confirmed*
-- **`kouneli-wire`:** a 64-byte secret gives the same public keys and identity hash in both, so the secret's layout matches (X25519, then Ed25519). The name hash of `kizuna.zone` and the destination hash match. The reference's signed announces, without and with app data, verify and re-encode to their exact bytes, and the app data reads back. The emission time reads as the time it was made. *Confirmed*
+- **`kouneli-wire`:** a 64-byte secret gives the same public keys and identity hash in both, so the secret's layout matches (X25519, then Ed25519). The name hash of `ithrane.zone` and the destination hash match. The reference's signed announces, without and with app data, verify and re-encode to their exact bytes, and the app data reads back. The emission time reads as the time it was made. *Confirmed*
 - **`kouneli-link`:** a single packet the reference sealed for that identity opens to its plaintext. *Confirmed*
 - A token, a sealed packet and an announce carry randomness or the time, so they are recorded once and checked by opening or verifying, not reproduced.
 

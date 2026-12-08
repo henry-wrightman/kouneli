@@ -100,7 +100,7 @@ fn compat_1_the_frames_have_the_sizes_adr_0004_records() {
     assert!(kounelid.send_when_known(&reference.destination, "sizes"));
     assert!(reference.wait("packet").is_some());
     let link = format!(
-        r#"{{"cmd": "link", "to": "{}", "app": "kizuna", "aspects": ["zone"]}}"#,
+        r#"{{"cmd": "link", "to": "{}", "app": "ithrane", "aspects": ["zone"]}}"#,
         kounelid.destination
     );
     reference.command(&link);

@@ -123,7 +123,7 @@ fn send_and_subscribe_carry_a_message_between_daemons() {
         let b = daemon(&data_b, "--listen 127.0.0.1:0").await;
         let addr = b.listening()[0];
         let _a = daemon(&data_a, &format!("--connect {addr}")).await;
-        let aspect = Aspect::new("kizuna.zone").unwrap();
+        let aspect = Aspect::new("ithrane.zone").unwrap();
         let mut subscription = control::subscribe(&data_b.0, &aspect).await.unwrap();
         let to = subscription.destination();
         let mut sent = Err(ControlError::Refused(String::new()));

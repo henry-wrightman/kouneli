@@ -82,7 +82,7 @@ Recommended answer to the spec §17 open decision: **do not use Reticulum-rs in 
 - **Kouneli must choose and pin its own Python Reticulum release for interop tests** (spec §4, §15).
 - **Reticulum-rs describes itself as a port of the reference implementation, so it is treated as possibly derived from it.** No code or text is adapted from it unless the spec §17 license review allows it. It may be run as a separate program to observe behavior, for example as an extra interop peer, but never added as a Cargo dependency.
 - **The spec §17 license review moves to before Phase 1,** because Kouneli's own implementation now starts then.
-- **Phase 1 grows by roughly the work Phase 2 had planned.** Kizuna's API (spec §12) is unaffected, but the real-radio measurements that Kizuna's design needs (spec §15) will come later.
+- **Phase 1 grows by roughly the work Phase 2 had planned.** Ithrane's API (spec §12) is unaffected, but the real-radio measurements that Ithrane's design needs (spec §15) will come later.
 - **Revisit this decision before Phase 1 work on `kouneli-route` starts,** if a tagged release meets all of these:
   - adds an RNode interface
   - adds encrypted single-packet delivery

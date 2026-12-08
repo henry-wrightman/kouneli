@@ -19,8 +19,8 @@ use std::time::{Duration, Instant};
 
 pub const KOUNELID: &str = env!("CARGO_BIN_EXE_kounelid");
 pub const NEEDS: &str = "needs the reference: KOUNELI_INTEROP_PYTHON=$(interop/setup.sh)";
-/// Kouneli's aspect, which the reference addresses as app `kizuna`, aspect `zone`.
-pub const ASPECT: &str = "kizuna.zone";
+/// Kouneli's aspect, which the reference addresses as app `ithrane`, aspect `zone`.
+pub const ASPECT: &str = "ithrane.zone";
 /// Long enough for either side to start, connect and announce.
 pub const WAIT: Duration = Duration::from_secs(15);
 
@@ -146,7 +146,7 @@ pub fn free_udp_ports() -> (u16, u16) {
 }
 
 /// The reference, as a TCP client of `kounelid`, a TCP server or on a UDP
-/// socket, with its own destination `kizuna.ref`, which proves every packet
+/// socket, with its own destination `ithrane.ref`, which proves every packet
 /// it receives.
 pub struct Reference {
     _process: Running,
@@ -190,7 +190,7 @@ impl Reference {
                 .arg(script)
                 .args(flags)
                 .arg(&config.0)
-                .args([interface, "kizuna", "ref"])
+                .args([interface, "ithrane", "ref"])
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .spawn()
@@ -238,7 +238,7 @@ impl Reference {
     /// Opens a link to `kounelid`'s destination.
     pub fn link_to(&mut self, kounelid: &Amid) {
         let command = format!(
-            r#"{{"cmd": "link", "to": "{}", "app": "kizuna", "aspects": ["zone"]}}"#,
+            r#"{{"cmd": "link", "to": "{}", "app": "ithrane", "aspects": ["zone"]}}"#,
             kounelid.destination
         );
         self.command(&command);
@@ -257,7 +257,7 @@ impl Reference {
     /// Sends `data` to `kounelid`'s destination as a single packet.
     pub fn send_to(&mut self, kounelid: &Amid, data: &[u8]) {
         let command = format!(
-            r#"{{"cmd": "send", "to": "{}", "app": "kizuna", "aspects": ["zone"], "data": "{}"}}"#,
+            r#"{{"cmd": "send", "to": "{}", "app": "ithrane", "aspects": ["zone"], "data": "{}"}}"#,
             kounelid.destination,
             hex(data),
         );

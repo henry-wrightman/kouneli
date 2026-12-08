@@ -1,5 +1,5 @@
 // One node the interop suite drives (ADR 0010), as one `kounelid` would be: its
-// own private data directory, Kouneli's aspect `kizuna.zone` registered, and one
+// own private data directory, Kouneli's aspect `ithrane.zone` registered, and one
 // TCP or UDP interface, or Bluetooth LE between phones.
 
 package kouneli.rig
@@ -16,8 +16,8 @@ import uniffi.kouneli_ffi.KouneliOptions
 import uniffi.kouneli_ffi.KouneliPriority
 import uniffi.kouneli_ffi.KouneliSendException
 
-/** Kouneli's aspect in the interop suite, which the reference addresses as `kizuna`, `zone`. */
-private const val ASPECT = "kizuna.zone"
+/** Kouneli's aspect in the interop suite, which the reference addresses as `ithrane`, `zone`. */
+private const val ASPECT = "ithrane.zone"
 
 class Session(val id: Int, private val context: Context) : AutoCloseable {
     private val dir = File(context.filesDir, "rig/$id")

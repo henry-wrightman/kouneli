@@ -1,6 +1,6 @@
 # ADR 0016: Group delivery's stage 2, one transmission to the members in range
 
-Status: accepted (2026-11-22, the human). ADR 0011's decision 3 left stage 2 for its own ADR. It takes effect with a spec §11 and §12 patch, a protected change shared with Kizuna (D87). §12's signatures don't change; its rule text does. The invariants come with the parts that test them, and the exact wire layouts with part 1.
+Status: accepted (2026-11-22, the human). ADR 0011's decision 3 left stage 2 for its own ADR. It takes effect with a spec §11 and §12 patch, a protected change shared with Ithrane (D87). §12's signatures don't change; its rule text does. The invariants come with the parts that test them, and the exact wire layouts with part 1.
 
 ## Context
 
@@ -9,9 +9,9 @@ Status: accepted (2026-11-22, the human). ADR 0011's decision 3 left stage 2 for
 - **Collisions in the simulator (item 11):** done, D82 and D85.
 - **An observation of the reference's group destinations by the interop rig:** not done. See *Not verified*.
 
-**What Kizuna sends to a committee** (ADR 0011): proposals, TCs and forwarded transactions, up to 380 bytes each, to 4 to 21 validators. Votes go only to the next leader, as single packets, so stage 2 is for the leader's messages to the committee.
+**What Ithrane sends to a committee** (ADR 0011): proposals, TCs and forwarded transactions, up to 380 bytes each, to 4 to 21 validators. Votes go only to the next leader, as single packets, so stage 2 is for the leader's messages to the committee.
 
-**What Kizuna does today.**
+**What Ithrane does today.**
 - Every node defines the committee itself, from its own peers file, so every member computes the same `GroupId` (ADR 0011).
 - It turns delivery proofs off for single packets (`kz-net`, `prove_deliveries(false)`).
 - Its messages carry their signers, so a copy that arrives twice is harmless to it.
@@ -59,7 +59,7 @@ What the numbers show:
 Each node that sends to a group makes its own key for it: 64 bytes, as a §9 token needs. It gives that key to each other member that offers the capability (decision 8) and has a direct path on a LoRa interface, since only those can be expected (decision 4). A member uses the keys it was given only to open that sender's group packets.
 
 The alternatives:
-- **One key per group, from the node that defined it.** That needs a single definer, but in Kizuna every member defines the group, so it would mean many keys or an election.
+- **One key per group, from the node that defined it.** That needs a single definer, but in Ithrane every member defines the group, so it would mean many keys or an election.
 - **A key derived without any exchange.** That needs group key agreement, which is far beyond stage 2.
 
 **How keys move.** The sender gives each member its key in a *key message* to that member's `ami.node`. The member answers with a *key-accepted* message, signed by the member over the `GroupId` and the key's id. Both go whatever `prove_deliveries` says.
@@ -72,7 +72,7 @@ The alternatives:
 - a key-accepted message is about 195 bytes, one frame, about 1.8 s;
 - one rotation costs the sender about 67 s, and each member about 1.8 s for its acceptance.
 
-In Kizuna every member sends to the committee, so each node both rotates its own key and accepts 20 others: about 4.3 s an hour spread over a day.
+In Ithrane every member sends to the committee, so each node both rotates its own key and accepts 20 others: about 4.3 s an hour spread over a day.
 - **Normally,** both kinds of message go in `bulk`, and a rotation spreads over hours.
 - **After a restart,** they go in `sync`, so the node is back on one transmission sooner.
 
@@ -118,7 +118,7 @@ The key travels encrypted to the member, as any single packet does. No list ever
 - **Size:** 467 bytes for a 380-byte message (a 19-byte header, 16-byte IV, 400 bytes of padded ciphertext and a 32-byte MAC). That's two LoRa frames.
 - **Replay:** a member keeps a window of the last 64 counters per key, as well as §8's duplicate cache, and drops a packet whose counter it has seen or that falls below the window. A recorded packet replayed after the cache has moved on is still refused.
 - **Delivery:** only an expected member delivers it, with its bit set in the map. A member that isn't expected drops it, since a stage-1 copy is coming. An expected member delivers it once per message, to the stream of each of the group's member destinations that it owns: the stream a stage-1 copy to that destination would reach.
-- **Who sent it is unknown to the recipient,** as with single packets (`from` is `None`). Any member holding a sender's key could forge a packet under it: the packet authenticates the group, not the sender. Kizuna's own messages carry their signers. Decision 5 bounds what a forger can make others spend.
+- **Who sent it is unknown to the recipient,** as with single packets (`from` is `None`). Any member holding a sender's key could forge a packet under it: the packet authenticates the group, not the sender. Ithrane's own messages carry their signers. Decision 5 bounds what a forger can make others spend.
 
 ### 4. Who the one transmission covers
 
@@ -165,7 +165,7 @@ So every member is still delivered to, at worst later than in stage 1. A member 
 ### 7. Duplicates
 
 A member whose proof was lost receives both the group packet and its fallback copy, which have different hashes. The alternatives:
-- **Allow it, and say so (recommended).** §12's rule text gains: a group send's message may reach a member more than once, as a held send's may. Kizuna's signed messages make that harmless.
+- **Allow it, and say so (recommended).** §12's rule text gains: a group send's message may reach a member more than once, as a held send's may. Ithrane's signed messages make that harmless.
 - **Deduplicate at the receiver,** with a message id in an Kouneli-mode header inside the stage-1 copy. That changes what a copy to a capable member carries, for little gain.
 
 ### 8. Kouneli mode
@@ -221,7 +221,7 @@ Decisions 1 to 9 as written: a key per sender with acceptance and retries, trust
   - **RES-1** gains tests for the key tables, the replay windows and the proof tracking.
   - **CRYPTO-1** gains a test that no group packet goes out on a plain interface.
 - **Fuzz targets:** the key message, the key-accepted message, the group packet's token contents, and Kouneli mode's app-data field and message header.
-- **Kizuna:**
+- **Ithrane:**
   - **Nothing in its code needs to change to benefit:** it already defines committees as groups and calls `send_group`.
   - **Its timeouts must allow the deadline and a fallback copy.** At SF10 with 21 members, a proposal's members are proven within about 26 s, and a straggler's copy takes about 4.4 s more, plus its own proof.
   - **Its `prove_deliveries(false)`** keeps applying to single packets. Its nodes do prove group packets while they offer the capability.

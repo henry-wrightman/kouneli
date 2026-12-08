@@ -74,6 +74,8 @@ def wire_values():
     out += line("identity_secret", IDENTITY_SECRET)
     out += line("identity_public", identity.get_public_key())
     out += line("identity_hash", identity.hash)
+    # `kizuna.zone` predates Ithrane's rename; the committed fixture and
+    # kouneli-wire's reference_kat.rs both use it. Change all three together.
     out += line("name_hash", RNS.Destination.name_hash("kizuna.zone"))
     out += line("destination", RNS.Destination.hash(identity, "kizuna", "zone"))
     out += line("sealed_plaintext", PLAINTEXT)

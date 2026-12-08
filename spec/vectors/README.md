@@ -1,6 +1,6 @@
 # API conformance vectors
 
-Vectors for the public API in spec §12. They are shared with Kizuna, and the
+Vectors for the public API in spec §12. They are shared with Ithrane, and the
 same files run against every backend and the simulator (invariant API-2).
 They describe behaviour only: no backend types, wire formats or timings.
 

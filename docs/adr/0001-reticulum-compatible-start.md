@@ -8,11 +8,11 @@ Reticulum already solves routing over very slow links, announcements under bandw
 
 ## Decision
 
-Kouneli exposes its own stable public API. Internally, Phase 1 uses Reticulum-rs, pinned to one version, behind a backend trait. Phase 2 replaces it with Kouneli's own implementation of the same wire protocol. Kouneli may later add its own extensions or format if Kizuna needs them.
+Kouneli exposes its own stable public API. Internally, Phase 1 uses Reticulum-rs, pinned to one version, behind a backend trait. Phase 2 replaces it with Kouneli's own implementation of the same wire protocol. Kouneli may later add its own extensions or format if Ithrane needs them.
 
 ## Consequences
 
-- Kizuna depends only on Kouneli's API, so backends can change without touching Kizuna.
+- Ithrane depends only on Kouneli's API, so backends can change without touching Ithrane.
 - Existing RNode radios and Reticulum networks work from the start.
 - Kouneli must not copy code or text from the reference implementation, and the license question needs review before Phase 2.
 - Reticulum-rs completeness must be checked in Phase 0. If it is missing links, announces or LoRa support, Kouneli implements those parts itself.

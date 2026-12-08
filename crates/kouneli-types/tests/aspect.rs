@@ -1,4 +1,4 @@
-//! Application names with aspects (spec §5), such as `kizuna.zone.ab12`.
+//! Application names with aspects (spec §5), such as `ithrane.zone.ab12`.
 
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
@@ -7,9 +7,9 @@ use kouneli_types::{ASPECT_MAX_LEN, Aspect, AspectError};
 
 #[test]
 fn accepts_an_app_name_with_aspects() {
-    let aspect = Aspect::new("kizuna.zone.ab12").unwrap();
-    assert_eq!(aspect.as_str(), "kizuna.zone.ab12");
-    assert_eq!(aspect.app_name(), "kizuna");
+    let aspect = Aspect::new("ithrane.zone.ab12").unwrap();
+    assert_eq!(aspect.as_str(), "ithrane.zone.ab12");
+    assert_eq!(aspect.app_name(), "ithrane");
     assert_eq!(aspect.aspects().collect::<Vec<_>>(), ["zone", "ab12"]);
 }
 

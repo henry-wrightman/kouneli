@@ -40,8 +40,8 @@ fn a_weak_signing_key_is_not_an_identity() {
 
 #[test]
 fn name_hash_is_the_first_ten_bytes_of_the_names_sha256() {
-    let aspect = Aspect::new("kizuna.zone.ab12").unwrap();
-    let full = sha256(b"kizuna.zone.ab12");
+    let aspect = Aspect::new("ithrane.zone.ab12").unwrap();
+    let full = sha256(b"ithrane.zone.ab12");
     assert_eq!(NAME_HASH_LEN, 10);
     assert_eq!(NameHash::of(&aspect).as_bytes(), &full[..10]);
 }

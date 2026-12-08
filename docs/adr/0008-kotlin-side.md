@@ -62,7 +62,7 @@ The host has neither a JDK nor the Android SDK today.
 
 - **The host needs a JDK 17 or later,** and the Android SDK for the AAR. Installing them is the human's.
 - **`KouneliOptions` gains each stream's inbound capacity,** since every vector case sets one. That is a change to `kouneli-ffi`, not to §12.
-- **Kizuna doesn't use any of this.** On Android it links `kouneli-runner` in Rust (ADR 0006).
+- **Ithrane doesn't use any of this.** On Android it links `kouneli-runner` in Rust (ADR 0006).
 - **iOS (Phase 4)** gets the same treatment for Swift, with its own ADR.
 - **The licence review** (before a public release) covers JNA's licence choice and the AAR's notices.
 

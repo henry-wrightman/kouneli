@@ -29,8 +29,8 @@ fn inbound_flags_parse_in_any_order_and_need_their_values() {
 #[test]
 fn run_takes_every_flag_and_repeats() {
     let line = "run --data /var/lib/kounelid --listen 0.0.0.0:4242 --connect 10.0.0.2:4242 \
-                --connect [::1]:4242 --udp 0.0.0.0:4243,10.0.0.255:4243 --aspect kizuna.zone \
-                --inbound-messages 32 --inbound-bytes 65536 --aspect-messages kizuna.zone=8";
+                --connect [::1]:4242 --udp 0.0.0.0:4243,10.0.0.255:4243 --aspect ithrane.zone \
+                --inbound-messages 32 --inbound-bytes 65536 --aspect-messages ithrane.zone=8";
     let Ok(Command::Run(config)) = parse(args(line)) else {
         panic!("should parse");
     };
@@ -44,7 +44,7 @@ fn run_takes_every_flag_and_repeats() {
             "10.0.0.255:4243".parse().unwrap()
         )]
     );
-    assert_eq!(config.aspects[0].to_string(), "kizuna.zone");
+    assert_eq!(config.aspects[0].to_string(), "ithrane.zone");
     assert_eq!(
         config.inbound,
         InboundConfig::new(32, 65_536).with_capacity(config.aspects[0].clone(), 8)

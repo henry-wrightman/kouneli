@@ -227,7 +227,7 @@ mod tests {
                 class: Priority::Bulk,
                 payload: Vec::new(),
             },
-            Request::Subscribe(Aspect::new("kizuna.zone").unwrap()),
+            Request::Subscribe(Aspect::new("ithrane.zone").unwrap()),
         ];
         for request in requests {
             assert_eq!(Request::decode(&request.encode()), Ok(request));

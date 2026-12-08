@@ -1,6 +1,6 @@
 # Changes for applications
 
-What changed in the public API (spec §12), in the vectors (`spec/vectors/`), and in the other Kouneli items an application such as Kizuna links in (`kouneli-runner`, `kouneli-iface`, `kouneli-wire`, `kouneli-types::limits`), between the commits an application pins. Newest first. An application pins Kouneli by commit; each section names the commit to move to.
+What changed in the public API (spec §12), in the vectors (`spec/vectors/`), and in the other Kouneli items an application such as Ithrane links in (`kouneli-runner`, `kouneli-iface`, `kouneli-wire`, `kouneli-types::limits`), between the commits an application pins. Newest first. An application pins Kouneli by commit; each section names the commit to move to.
 
 ## Since the rename
 
@@ -80,9 +80,9 @@ Ami is now Kouneli (D105). The commit to move to is named once this change merge
 - **The wire:** the `ami.node` destination and the group domains `ami.group`, `ami.group.key` and `ami.group.accepted`, and so every destination hash, group id and signature.
 - **Data:** a daemon's data directory (`keys`, `emission-time`, `control/socket`), and the Android library's `ami` directory, so phones keep their identity.
 
-### For Kizuna
+### For Ithrane
 
-Re-pin to the merge commit. Rename the dependencies in `Cargo.toml` (`ami-core` to `kouneli-core`, and so on). Then rename the paths in the code, `ami_core::` to `kouneli_core::`, and any use of Ami mode. The protocol is unchanged, so Kizuna nodes on the old pin and the new still talk.
+Re-pin to the merge commit. Rename the dependencies in `Cargo.toml` (`ami-core` to `kouneli-core`, and so on). Then rename the paths in the code, `ami_core::` to `kouneli_core::`, and any use of Ami mode. The protocol is unchanged, so Ithrane nodes on the old pin and the new still talk.
 
 
 ## Since `4d84530`
@@ -114,7 +114,7 @@ A single packet's proof wait on LoRa (D97), `kounelid` refusing amateur use (ADR
 
 ## From `fe86421` to `4d84530`
 
-`4d84530` is the merge of PR 149: group delivery's stage 2 (ADR 0016, D87 to D96), the option that turns it on, and the spec as built. An application pinned to `fcd8657`, as Kizuna is, applies this section and the three below it.
+`4d84530` is the merge of PR 149: group delivery's stage 2 (ADR 0016, D87 to D96), the option that turns it on, and the spec as built. An application pinned to `fcd8657`, as Ithrane is, applies this section and the three below it.
 
 The spec's §11 now gives the group packet's and group proof's layouts, and the invariants gain GROUP-2 to GROUP-5. Neither changes what an application calls.
 
@@ -166,7 +166,7 @@ From the simulator's committees (D95; *simulated, provisional* until real radios
 
 ## From `011926f` to `fe86421`
 
-`fe86421` is the merge of PR 134. An application pinned to `fcd8657`, as Kizuna is, applies this section and the two below it.
+`fe86421` is the merge of PR 134. An application pinned to `fcd8657`, as Ithrane is, applies this section and the two below it.
 
 ### What breaks the build
 
@@ -183,13 +183,13 @@ From the simulator's committees (D95; *simulated, provisional* until real radios
 
 ### Before turning links off
 
-- **Recipients must prove deliveries.** With links off, a message's receipt is settled only by the recipient's proof. A recipient running `prove_deliveries(false)` never sends one, so every receipt for it ends `Unconfirmed`, and a held send to it is retried up to 16 times. Kizuna's `kz-net` sets `prove_deliveries(false)` today. So either turn proofs on at every node, or rely on Kizuna's own confirmations rather than Kouneli's receipts, and don't hold sends.
+- **Recipients must prove deliveries.** With links off, a message's receipt is settled only by the recipient's proof. A recipient running `prove_deliveries(false)` never sends one, so every receipt for it ends `Unconfirmed`, and a held send to it is retried up to 16 times. Ithrane's `kz-net` sets `prove_deliveries(false)` today. So either turn proofs on at every node, or rely on Ithrane's own confirmations rather than Kouneli's receipts, and don't hold sends.
 - **`link_quality` reports nothing** with links off, since the node opens no links to report on.
 - **A longer proof wait** (`NodeOptions::proof_wait`) still applies on LoRa: under load, proofs came after the default 10 s in the simulator's tests.
 
 ## From `fc30185` to `011926f`
 
-`011926f` is the merge of PR 132 (links left open when a path moves, D86). An application pinned to `fcd8657`, as Kizuna is, applies this section and the one below it.
+`011926f` is the merge of PR 132 (links left open when a path moves, D86). An application pinned to `fcd8657`, as Ithrane is, applies this section and the one below it.
 
 ### What breaks the build
 
@@ -220,17 +220,17 @@ The simulator's committee tests (D85; *simulated, provisional* until real radios
 
 ## From `fcd8657` to `fc30185`
 
-`fcd8657` is the merge of PR 91 (Phase 2's checklist); `fc30185` is the merge of PR 124 (holding, Phase 3 item 10). Kizuna pins `fcd8657`.
+`fcd8657` is the merge of PR 91 (Phase 2's checklist); `fc30185` is the merge of PR 124 (holding, Phase 3 item 10). Ithrane pins `fcd8657`.
 
 ### What breaks the build
 
-- **`Network` has three more methods:** `send_with`, `define_group` and `forget_group`, with no defaults. Every implementation outside Kouneli adds them. In Kizuna those are `kz-sim`'s `SimNetwork`, `kz-net`'s test `Fake` and `kz-node`'s fault double `AnyNet`. Building Kizuna against `fc30185` breaks there and nowhere else.
+- **`Network` has three more methods:** `send_with`, `define_group` and `forget_group`, with no defaults. Every implementation outside Kouneli adds them. In Ithrane those are `kz-sim`'s `SimNetwork`, `kz-net`'s test `Fake` and `kz-node`'s fault double `AnyNet`. Building Ithrane against `fc30185` breaks there and nowhere else.
 - **`GroupReceipt` was rebuilt.** `GroupReceipt::accepted(n)` is gone. A receipt is now `GroupReceipt::new(results)`, one `(Destination, Result<SendReceipt, SendError>)` for each member tried, read with `members()`, `delivery()` and the async `delivered()`.
 - **`kouneli_core::Backend`,** for anyone implementing a backend outside Kouneli, gains `is_local` with no default, and `send_held` and `close` with defaults.
 
 ### A new dependency
 
-- **`kouneli-runner` always depends on `nix` 0.30, with only its `fs` feature,** for the lock that guards creating the keys file (D10). It used to come only with the `serial` feature. An application that approves its dependencies approves this one; Kizuna's lockfile has no `nix` yet.
+- **`kouneli-runner` always depends on `nix` 0.30, with only its `fs` feature,** for the lock that guards creating the keys file (D10). It used to come only with the `serial` feature. An application that approves its dependencies approves this one; Ithrane's lockfile has no `nix` yet.
 
 ### What's new in §12
 
@@ -251,7 +251,7 @@ The simulator's committee tests (D85; *simulated, provisional* until real radios
   - `delivered()` on a receipt with no members returns at once.
 - **A held send:**
   - It never returns `NoPath`. It is tried at once if a path is known. While it waits, the node asks for the recipient's path at most every 5 minutes. The recipient's next newer announce releases up to 4 of its messages, oldest first, each once its spacing allows. Spacing starts at one proof wait and doubles to an hour, and there are 16 attempts at most.
-  - An attempt goes over the recipient's open link if there is one, and the link's acknowledgement settles it. Otherwise it is a single packet, which only the recipient's delivery proof settles. A recipient that doesn't prove deliveries, or proves nothing because no stream takes the message, never settles those attempts: it gets up to 16 copies, and the receipt ends `Unconfirmed`. Proofs are made by the receiving node. Kizuna turns them off (`prove_deliveries(false)` in `kz-net`'s `live.rs`, from its notes on the re-pin to `f01c4ac` under D-30), so it has to turn them on at the nodes that receive held sends.
+  - An attempt goes over the recipient's open link if there is one, and the link's acknowledgement settles it. Otherwise it is a single packet, which only the recipient's delivery proof settles. A recipient that doesn't prove deliveries, or proves nothing because no stream takes the message, never settles those attempts: it gets up to 16 copies, and the receipt ends `Unconfirmed`. Proofs are made by the receiving node. Ithrane turns them off (`prove_deliveries(false)` in `kz-net`'s `live.rs`, from its notes on the re-pin to `f01c4ac` under D-30), so it has to turn them on at the nodes that receive held sends.
   - A held message may arrive more than once, and isn't kept across restarts.
   - Limits: 32 held for each destination and 512 in all; past either, the send returns `HoldFull`.
   - If the recipient is heard over a longer route while its old path lives, held sends follow the newer route. Ordinary sends still follow the old path until it expires, up to 7 days by default, as before (Phase 3 item 14 is open).
@@ -269,7 +269,7 @@ The simulator's committee tests (D85; *simulated, provisional* until real radios
   - `keys::load_or_create` creates the keys file under a lock, and creates and removes `keys.lock` in the keys directory as it does;
   - `NodeOptions`, `EmissionStore` and `NetworkHandle` are otherwise unchanged.
 - **`kouneli-iface`:** Bluetooth links and a chunker were added (`InterfaceKind` is `#[non_exhaustive]`). `TcpConfig` and `open_udp` are unchanged.
-- **`kouneli-wire`:** unchanged for `NameHash` and `destination_hash`. `ENCRYPTED_MDU` is still 383, so Kizuna's compile-time check holds.
+- **`kouneli-wire`:** unchanged for `NameHash` and `destination_hash`. `ENCRYPTED_MDU` is still 383, so Ithrane's compile-time check holds.
 - **Vectors:**
   - new files `groups.toml` and `hold.toml`;
   - new steps `define_group` (`node`, `group`, `aspect`, `members`, `expect`), `forget_group` (`node`, `group`) and `send_group` (`from`, `group`, `class`, `payload`, `tried`, `expect`);
@@ -278,5 +278,5 @@ The simulator's committee tests (D85; *simulated, provisional* until real radios
   - in a `send_group`, `"max"` is the smallest `max_payload` among the members other than the sender, or 0 if there are none;
   - a group name keeps the id its first successful `define_group` returned, and a later `define_group` with that name must return the same id.
 
-  A runner that rejects keys and steps it doesn't know needs all of these before it can read the new files. Kizuna's does (`kz-sim/tests/kouneli_vectors/run.rs`).
-- **Kizuna's simulator** still answers `send_group` with `Unsupported`, as Kouneli did at `fcd8657`, and its scenarios assert that. It needs groups and holds of its own before it can pass `groups.toml` and `hold.toml`.
+  A runner that rejects keys and steps it doesn't know needs all of these before it can read the new files. Ithrane's does (`kz-sim/tests/kouneli_vectors/run.rs`).
+- **Ithrane's simulator** still answers `send_group` with `Unsupported`, as Kouneli did at `fcd8657`, and its scenarios assert that. It needs groups and holds of its own before it can pass `groups.toml` and `hold.toml`.
