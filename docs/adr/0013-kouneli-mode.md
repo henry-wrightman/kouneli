@@ -6,7 +6,7 @@ Status: accepted (2026-11-21, the human), Phase 3 item 3. It takes effect with t
 
 **What the spec says.**
 - §11: extensions "are versioned and negotiated per peer. A peer that doesn't support them still interoperates in compatibility mode."
-- §4: a `native` mode with Kouneli's own wire format comes "later, if needed", only where Kizuna needs something the protocol can't carry.
+- §4: a `native` mode with Kouneli's own wire format comes "later, if needed", only where Ithrane needs something the protocol can't carry.
 
 Nothing says how a peer learns that another speaks Kouneli mode.
 
@@ -53,7 +53,7 @@ Both are messages between Kouneli nodes. Neither needs a new packet format.
    - **Trust.**
      - The field is signed with the announce, so a relay can't add or change it. §8's emission rule keeps an older announce from rolling it back.
      - A relay could hide it in one case only: if Kouneli ever adds ratchets, whose presence is flagged outside the signature. Ratchets are deferred, and their decision must close this.
-   - **Fingerprinting.** Every announce, Kizuna's among them, shows that the node runs Kouneli and what it offers. That is the price of finding peers without a round trip.
+   - **Fingerprinting.** Every announce, Ithrane's among them, shows that the node runs Kouneli and what it offers. That is the price of finding peers without a round trip.
 3. **Kouneli-mode messages go to `ami.node`.**
    - **The address.** Each node registers `ami.node`, a destination named `ami` with the aspect `node`, under its own identity. Its address follows from the identity's keys (§5), so any peer that heard one of the node's announces can compute it.
    - **Announcing.**
@@ -89,7 +89,7 @@ Both are messages between Kouneli nodes. Neither needs a new packet format.
 
   With enforcement on, the reference drops Kouneli's announces until Kouneli stamps, field or not, as today.
 - **A fuzz target** for the app-data reader and for `ami.node`'s message header (§15).
-- **Kizuna:** nothing to change. Kouneli mode is below the API.
+- **Ithrane:** nothing to change. Kouneli mode is below the API.
 - **The bindings:** nothing to change.
 
 ## Not verified

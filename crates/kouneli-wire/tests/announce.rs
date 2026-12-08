@@ -21,7 +21,7 @@ fn keys() -> IdentityKeys {
 }
 
 fn name() -> NameHash {
-    NameHash::of(&Aspect::new("kizuna.zone.ab12").unwrap())
+    NameHash::of(&Aspect::new("ithrane.zone.ab12").unwrap())
 }
 
 fn announce_flags(context_flag: bool) -> Flags {

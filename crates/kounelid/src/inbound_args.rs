@@ -96,7 +96,7 @@ mod tests {
     use crate::cli::{ArgsError, REPEAT_MAX};
 
     fn zone() -> Aspect {
-        Aspect::new("kizuna.zone").unwrap()
+        Aspect::new("ithrane.zone").unwrap()
     }
 
     #[test]
@@ -109,7 +109,7 @@ mod tests {
         let mut args = InboundArgs::default();
         args.take(MESSAGES, "32").unwrap();
         args.take(BYTES, "65536").unwrap();
-        args.take(ASPECT_MESSAGES, "kizuna.zone=8").unwrap();
+        args.take(ASPECT_MESSAGES, "ithrane.zone=8").unwrap();
         let config = args.config();
         assert_eq!(config.default_capacity(), 32);
         assert_eq!(config.total_bytes(), 65_536);
@@ -122,7 +122,7 @@ mod tests {
         let mut args = InboundArgs::default();
         args.take(MESSAGES, "256").unwrap();
         args.take(BYTES, "8388608").unwrap();
-        args.take(ASPECT_MESSAGES, "kizuna.zone=256").unwrap();
+        args.take(ASPECT_MESSAGES, "ithrane.zone=256").unwrap();
         assert_eq!(
             args.config(),
             InboundConfig::default().with_capacity(zone(), 256)
@@ -138,9 +138,9 @@ mod tests {
             (BYTES, "0"),
             (BYTES, "8388609"),
             (BYTES, "lots"),
-            (ASPECT_MESSAGES, "kizuna.zone"),
-            (ASPECT_MESSAGES, "kizuna.zone=0"),
-            (ASPECT_MESSAGES, "kizuna.zone=257"),
+            (ASPECT_MESSAGES, "ithrane.zone"),
+            (ASPECT_MESSAGES, "ithrane.zone=0"),
+            (ASPECT_MESSAGES, "ithrane.zone=257"),
             (ASPECT_MESSAGES, "=8"),
             (ASPECT_MESSAGES, "bad name=8"),
         ] {
@@ -160,9 +160,9 @@ mod tests {
         assert_eq!(args.take(MESSAGES, "9"), Err(ArgsError::Repeated(MESSAGES)));
         args.take(BYTES, "8").unwrap();
         assert_eq!(args.take(BYTES, "9"), Err(ArgsError::Repeated(BYTES)));
-        args.take(ASPECT_MESSAGES, "kizuna.zone=8").unwrap();
+        args.take(ASPECT_MESSAGES, "ithrane.zone=8").unwrap();
         assert_eq!(
-            args.take(ASPECT_MESSAGES, "kizuna.zone=9"),
+            args.take(ASPECT_MESSAGES, "ithrane.zone=9"),
             Err(ArgsError::Repeated(ASPECT_MESSAGES))
         );
     }

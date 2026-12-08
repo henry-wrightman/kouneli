@@ -69,7 +69,7 @@ fn stored_after_registering(dir: &Dir, before: Option<String>) -> u64 {
                 store,
             )
             .unwrap();
-            node.register(&Aspect::new("kizuna.zone").unwrap());
+            node.register(&Aspect::new("ithrane.zone").unwrap());
             let until = Instant::now().checked_add(Duration::from_secs(10)).unwrap();
             loop {
                 let now = fs::read_to_string(dir.file()).ok();

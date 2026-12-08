@@ -1,6 +1,6 @@
 # Kouneli
 
-Kouneli (κουνέλι, "rabbit") is a network layer that works the same over LoRa radio, local Wi-Fi, the internet and other links. Nodes are addressed by cryptographic keys, so identity and delivery don't depend on any one link or provider. It starts compatible with Reticulum's wire protocol, and its first user is the Kizuna ledger.
+Kouneli (κουνέλι, "rabbit") is a network layer that works the same over LoRa radio, local Wi-Fi, the internet and other links. Nodes are addressed by cryptographic keys, so identity and delivery don't depend on any one link or provider. It starts compatible with Reticulum's wire protocol, and its first user is the Ithrane ledger.
 
 **Status:** not released. A node runs over TCP and UDP and interoperates with the reference Reticulum. Kotlin bindings for Android are built. Bluetooth LE between phones is built but not yet run on real phones, and the RNode driver keeps the radio off until a real device has been checked, so nothing goes over LoRa yet. Group delivery, and holding messages at the sender's node until their recipient appears, are in. Phase 2's gate and Phase 3's work are open: see `docs/phase-2-checklist.md` and `docs/phase-3-checklist.md`.
 

@@ -1,6 +1,6 @@
 //! Waking waiters outside the lock (spec §12): an executor may poll a task
 //! inside `wake()`, and that poll takes the streams' lock again. Waking while
-//! holding the lock would deadlock it. Kizuna's review found the same risk
+//! holding the lock would deadlock it. Ithrane's review found the same risk
 //! in its placeholder.
 
 // Marks this file as test code, so Clippy lets it unwrap and index.

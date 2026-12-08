@@ -59,7 +59,7 @@ pub struct IdentityHash([u8; TRUNCATED_HASH_LEN]);
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Destination([u8; TRUNCATED_HASH_LEN]);
 
-/// Identifier of a group: a fixed membership list, such as a Kizuna zone's
+/// Identifier of a group: a fixed membership list, such as a Ithrane zone's
 /// validators (spec §11, §12). `kouneli-core`'s `group_id` derives it from the
 /// members' destinations, the same on every node.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

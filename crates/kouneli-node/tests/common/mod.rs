@@ -40,5 +40,5 @@ pub fn pump(from: &mut Engine, to: &mut Engine) -> usize {
 }
 
 pub fn aspect() -> Aspect {
-    Aspect::new("kizuna.zone").unwrap()
+    Aspect::new("ithrane.zone").unwrap()
 }

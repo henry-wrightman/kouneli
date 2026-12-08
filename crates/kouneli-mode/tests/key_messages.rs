@@ -11,7 +11,7 @@ use kouneli_types::{Aspect, GroupId, IdentityHash};
 use kouneli_wire::{IdentityKeys, NameHash, destination_hash};
 
 fn name() -> NameHash {
-    NameHash::of(&Aspect::new("kizuna.zone").unwrap())
+    NameHash::of(&Aspect::new("ithrane.zone").unwrap())
 }
 
 fn key_message(sender: &IdentityKeys, recipient: IdentityHash) -> KeyMessage {

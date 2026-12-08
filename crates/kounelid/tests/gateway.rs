@@ -95,7 +95,7 @@ fn a_browser_joins_the_node_through_the_gateway() {
     run(async {
         let data = Data::new("joins");
         let port = free_port();
-        let flags = format!("--aspect kizuna.zone --gateway 127.0.0.1:{port}");
+        let flags = format!("--aspect ithrane.zone --gateway 127.0.0.1:{port}");
         let node = start(&config(&data, &flags)).await.unwrap();
         let (mut browser, head) = connect(port, "http://localhost:3000").await;
         assert!(head.starts_with("HTTP/1.1 101 "), "{head}");

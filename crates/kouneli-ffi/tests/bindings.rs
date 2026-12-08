@@ -21,8 +21,8 @@ use support::{DEFAULTS, Dir, block_on, send_when_reachable, start};
 fn two_nodes_talk_through_the_bindings() {
     let (dir_a, dir_b) = (Dir::new(0o700), Dir::new(0o700));
     let (a, b) = (start(&dir_a), start(&dir_b));
-    let at_a = a.network().subscribe("kizuna.zone").unwrap();
-    let to_a = a.register("kizuna.zone").unwrap();
+    let at_a = a.network().subscribe("ithrane.zone").unwrap();
+    let to_a = a.register("ithrane.zone").unwrap();
     assert_eq!(to_a.len(), 16);
     let addr = block_on(a.listen("127.0.0.1:0")).unwrap();
     b.dial(&addr).unwrap();
@@ -78,9 +78,9 @@ fn malformed_arguments_are_refused_on_the_way_in() {
 fn a_group_send_crosses_the_bindings_with_each_members_result() {
     let (dir_a, dir_b) = (Dir::new(0o700), Dir::new(0o700));
     let (a, b) = (start(&dir_a), start(&dir_b));
-    let at_b = b.network().subscribe("kizuna.zone").unwrap();
-    let to_b = b.register("kizuna.zone").unwrap();
-    let own = a.register("kizuna.zone").unwrap();
+    let at_b = b.network().subscribe("ithrane.zone").unwrap();
+    let to_b = b.register("ithrane.zone").unwrap();
+    let own = a.register("ithrane.zone").unwrap();
     a.dial(&block_on(b.listen("127.0.0.1:0")).unwrap()).unwrap();
     send_when_reachable(&a, &to_b, b"first");
     let nowhere = vec![9; 16];
@@ -120,8 +120,8 @@ fn send_with_crosses_the_bindings_and_a_held_send_is_delivered() {
     let (dir_a, dir_b) = (Dir::new(0o700), Dir::new(0o700));
     let (a, b) = (start(&dir_a), start(&dir_b));
     // A node proves only what it hands to a stream.
-    let _at_b = b.network().subscribe("kizuna.zone").unwrap();
-    let to_b = b.register("kizuna.zone").unwrap();
+    let _at_b = b.network().subscribe("ithrane.zone").unwrap();
+    let to_b = b.register("ithrane.zone").unwrap();
     a.dial(&block_on(b.listen("127.0.0.1:0")).unwrap()).unwrap();
     send_when_reachable(&a, &to_b, b"first");
     let network = a.network();
@@ -177,8 +177,8 @@ fn a_node_shut_down_refuses_sends_and_ends_its_streams() {
     let dir = Dir::new(0o700);
     let node = start(&dir);
     let network = node.network();
-    let inbound = network.subscribe("kizuna.zone").unwrap();
-    let to = node.register("kizuna.zone").unwrap();
+    let inbound = network.subscribe("ithrane.zone").unwrap();
+    let to = node.register("ithrane.zone").unwrap();
 
     node.shutdown();
     assert!(node.is_stopped());
@@ -213,8 +213,8 @@ fn two_nodes_talk_over_bluetooth_links_through_the_bindings() {
     assert_eq!(on_a.chunk_size(), 244);
     pump(&on_a, &on_b);
     pump(&on_b, &on_a);
-    let at_a = a.network().subscribe("kizuna.zone").unwrap();
-    let to_a = a.register("kizuna.zone").unwrap();
+    let at_a = a.network().subscribe("ithrane.zone").unwrap();
+    let to_a = a.register("ithrane.zone").unwrap();
 
     let receipt = send_when_reachable(&b, &to_a, b"over gatt");
     assert_eq!(block_on(receipt.delivered()), KouneliDelivery::Delivered);
@@ -261,8 +261,8 @@ fn status_paths_and_stream_capacity_cross_the_bindings() {
     let a = KouneliNode::start(dir_a.path(), small).unwrap();
     let b = start(&dir_b);
     assert_eq!(a.status().interfaces, 0);
-    let at_a = a.network().subscribe("kizuna.zone").unwrap();
-    let to_a = a.register("kizuna.zone").unwrap();
+    let at_a = a.network().subscribe("ithrane.zone").unwrap();
+    let to_a = a.register("ithrane.zone").unwrap();
     assert!(!b.knows_path(to_a.clone()).unwrap());
     assert!(matches!(
         b.knows_path(vec![0; 3]),
@@ -306,8 +306,8 @@ fn links_can_be_turned_off_through_the_bindings() {
         ..DEFAULTS
     };
     let b = KouneliNode::start(dir_b.path(), no_links).unwrap();
-    let _at_a = a.network().subscribe("kizuna.zone").unwrap();
-    let to_a = a.register("kizuna.zone").unwrap();
+    let _at_a = a.network().subscribe("ithrane.zone").unwrap();
+    let to_a = a.register("ithrane.zone").unwrap();
     b.dial(&block_on(a.listen("127.0.0.1:0")).unwrap()).unwrap();
     let receipt = send_when_reachable(&b, &to_a, b"single");
     assert_eq!(block_on(receipt.delivered()), KouneliDelivery::Delivered);
@@ -334,16 +334,16 @@ fn kouneli_mode_is_off_by_default_and_can_be_turned_on_through_the_bindings() {
 fn announce_data_and_its_changes_reach_a_listener_through_the_bindings() {
     let (dir_a, dir_b) = (Dir::new(0o700), Dir::new(0o700));
     let (a, b) = (start(&dir_a), start(&dir_b));
-    let (heard, at_b) = (a.network().announces("kizuna.peers").unwrap(), b.network());
-    at_b.set_announce_data("kizuna.peers", vec![7; 121])
+    let (heard, at_b) = (a.network().announces("ithrane.peers").unwrap(), b.network());
+    at_b.set_announce_data("ithrane.peers", vec![7; 121])
         .unwrap();
-    let to_b = b.register("kizuna.peers").unwrap();
+    let to_b = b.register("ithrane.peers").unwrap();
     b.dial(&block_on(a.listen("127.0.0.1:0")).unwrap()).unwrap();
 
     let first = block_on(heard.recv()).unwrap();
     assert_eq!((first.destination, first.data), (to_b, vec![7; 121]));
     assert_eq!(first.identity, at_b.local_identity());
-    at_b.set_announce_data("kizuna.peers", vec![8]).unwrap();
+    at_b.set_announce_data("ithrane.peers", vec![8]).unwrap();
     let started = Instant::now();
     while heard.queued() == 0 && started.elapsed() < Duration::from_secs(10) {
         thread::sleep(Duration::from_millis(10));

@@ -119,7 +119,7 @@ fn a_node_proves_nothing_unless_set_to() {
 fn a_message_no_stream_takes_is_not_proven() {
     let (mut a, mut b, to, stream) = pair(true);
     drop(stream);
-    let other = b.register(&Aspect::new("kizuna.other").unwrap(), NOW);
+    let other = b.register(&Aspect::new("ithrane.other").unwrap(), NOW);
     pump(&mut b, &mut a);
     for dest in [to, other] {
         a.send(&dest, Priority::Payment, b"spend", NOW).unwrap();

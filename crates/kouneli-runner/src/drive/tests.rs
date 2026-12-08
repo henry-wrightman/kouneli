@@ -45,7 +45,7 @@ fn register(network: &Kouneli<Backend>, now: Millis) {
     network
         .backend()
         .engine()
-        .register(&Aspect::new("kizuna.zone").unwrap(), now);
+        .register(&Aspect::new("ithrane.zone").unwrap(), now);
 }
 
 #[test]

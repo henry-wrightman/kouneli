@@ -17,7 +17,7 @@ const GROUP: GroupId = GroupId::from_bytes([7; 16]);
 const NOW: u64 = 1_794_928_956;
 
 fn name() -> NameHash {
-    NameHash::of(&Aspect::new("kizuna.zone").unwrap())
+    NameHash::of(&Aspect::new("ithrane.zone").unwrap())
 }
 
 struct Setup {

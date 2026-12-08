@@ -97,7 +97,7 @@ fn key_message(
 }
 
 fn name() -> NameHash {
-    NameHash::of(&Aspect::new("kizuna.zone").unwrap())
+    NameHash::of(&Aspect::new("ithrane.zone").unwrap())
 }
 
 fn member_with(sender: &IdentityKeys, key: &GroupKey, counter: u64) -> Member {

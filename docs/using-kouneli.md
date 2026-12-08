@@ -1,6 +1,6 @@
 # Using Kouneli in an application
 
-How an application such as Kizuna runs an Kouneli node and uses spec §12's API. The spec is the contract: where this guide and the spec differ, the spec is right and this guide is a bug. [`crates/kouneli-runner/examples/two_nodes.rs`](../crates/kouneli-runner/examples/two_nodes.rs) starts two nodes, connects them, and sends with and without a hold. Its test runs it, so it keeps up with the API:
+How an application such as Ithrane runs an Kouneli node and uses spec §12's API. The spec is the contract: where this guide and the spec differ, the spec is right and this guide is a bug. [`crates/kouneli-runner/examples/two_nodes.rs`](../crates/kouneli-runner/examples/two_nodes.rs) starts two nodes, connects them, and sends with and without a hold. Its test runs it, so it keeps up with the API:
 
 ```sh
 cargo run -p kouneli-runner --example two_nodes
@@ -57,13 +57,13 @@ A node announces each of its destinations when an interface opens, and every 10 
 
 ## Addresses
 
-An application names what it listens on with an aspect, such as `kizuna.zone`. The format:
+An application names what it listens on with an aspect, such as `ithrane.zone`. The format:
 
 - an application name, then optional parts, joined by dots (spec §5);
 - each part uses only ASCII letters, digits, `_` and `-`, which is Kouneli's own rule, stricter than the reference;
 - at most 128 bytes in all.
 
-`Aspect::new` rejects a malformed name at once. A misspelt but valid name, such as `kizuna.zoen`, is accepted, and nobody listens on it.
+`Aspect::new` rejects a malformed name at once. A misspelt but valid name, such as `ithrane.zoen`, is accepted, and nobody listens on it.
 
 A destination is 16 bytes, derived from the aspect and a node's identity, so it is the same wherever that node is. Subscribing to an aspect starts the node accepting and announcing its destination for it. `Node::register` does the same and returns the destination, so you can share it:
 
@@ -155,7 +155,7 @@ let group = network.define_group(&members)?;
 let receipt = network.send_group(&group, Priority::Consensus, payload).await?;
 ```
 
-A group is a fixed list of destinations, such as a Kizuna zone's validators.
+A group is a fixed list of destinations, such as a Ithrane zone's validators.
 
 - **Its id** depends only on its distinct members, so every node that defines the same list gets the same id (`kouneli_core::group_id`). A changed list is a new group.
 - **`define_group`** fails with a `GroupError`: `Empty`, `TooManyMembers` (over 64), `TooManyGroups` (16 already held) or `Closed`.

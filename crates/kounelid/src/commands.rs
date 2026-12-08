@@ -219,11 +219,11 @@ mod tests {
         let Ok(ControlCommand {
             action: Action::Subscribe(aspect),
             ..
-        }) = parse("subscribe", args("--data d --aspect kizuna.zone"))
+        }) = parse("subscribe", args("--data d --aspect ithrane.zone"))
         else {
             panic!("should parse");
         };
-        assert_eq!(aspect.to_string(), "kizuna.zone");
+        assert_eq!(aspect.to_string(), "ithrane.zone");
     }
 
     #[test]

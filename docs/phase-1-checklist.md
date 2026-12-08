@@ -23,7 +23,7 @@ Goal (spec §16): Kouneli's own Reticulum-compatible backend behind the public A
    - identity and destination hash sizes (§5)
    - header layout and the 500-byte packet limit (§6)
    - the token format (§9)
-   - **Kizuna depends on two of these.** It caps every one-packet message at 380 bytes, assuming about 465 bytes of payload in an encrypted single packet. It also keeps votes at about 100 bytes to fit a 124-byte LoRa frame. Send Kizuna the pinned payload size, and flag anything that breaks either assumption.
+   - **Ithrane depends on two of these.** It caps every one-packet message at 380 bytes, assuming about 465 bytes of payload in an encrypted single packet. It also keeps votes at about 100 bytes to fit a 124-byte LoRa frame. Send Ithrane the pinned payload size, and flag anything that breaks either assumption.
 5. [x] **Interop rig.** Run the pinned reference daemon as a separate program, never a Cargo dependency, so tests can exchange packets with it. Install it with hash checking (ADR 0004). Add a nightly CI job for it. COMPAT-1.
    - Confirm every fact ADR 0004 marks *observe*, from captured packets. These include the name-hash length, the hash inputs, the link payload, HKDF parameters, context values, how announces are ordered, and where stamps sit.
    - Save known-answer values for items 7 and 8.
@@ -59,7 +59,7 @@ Goal (spec §16): Kouneli's own Reticulum-compatible backend behind the public A
     - Links with acknowledgements.
     - Signed delivery receipts.
     - Chunked transfer (§9, §10), in its own crate, `kouneli-transfer` (decision register D26).
-    - Chunked transfers over links wait for Kizuna's measured sync times (D32), in the deferred table. Delivery status on `SendReceipt` is in (D61).
+    - Chunked transfers over links wait for Ithrane's measured sync times (D32), in the deferred table. Delivery status on `SendReceipt` is in (D61).
 11. [x] **`kouneli-iface`.**
     - TCP and UDP broadcast for the MVP, then RNode over USB serial.
     - The largest payload per interface.
@@ -69,7 +69,7 @@ Goal (spec §16): Kouneli's own Reticulum-compatible backend behind the public A
 12. [x] **`kouneli-core`.**
     - The internal backend trait.
     - The Reticulum-compatible backend, and `kouneli-sim` as a second backend.
-    - `Inbound` with the §12 drop and order rules, a non-blocking `try_recv` and an `async fn recv` that works on any executor (decision register D5). This needs the §12 change from the human, agreed with Kizuna, first. Kizuna then swaps out its placeholder copy.
+    - `Inbound` with the §12 drop and order rules, a non-blocking `try_recv` and an `async fn recv` that works on any executor (decision register D5). This needs the §12 change from the human, agreed with Ithrane, first. Ithrane then swaps out its placeholder copy.
     - The §12 `Network` implementation. `send_group` returns `SendError::Unsupported` until Phase 3 (decision register D6).
     - A runner for `spec/vectors/` against both backends: API-1, API-2, RES-1, PRIO-1. This closes Phase 0 item 9.
 13. [x] **`kounelid`.**
@@ -81,11 +81,11 @@ Goal (spec §16): Kouneli's own Reticulum-compatible backend behind the public A
     - **Done:** region settings, with the RNode flags (D68).
 14. [x] **Interop suite.** Announces, links and single packets against the pinned reference over TCP and UDP. COMPAT-1. Turn on `--require-tests` in `just check`.
     - The suite passes over TCP and UDP, through a transport node, and against destinations that use stamps. `just check` runs the harness checks with `--require-tests`, so every invariant names a test.
-15. [ ] **Real hardware (human runs it; agent writes the tooling).** *Moved to before Phase 3's field test (spec §16, D69).* At least three RNodes and two Raspberry Pis. Publish throughput and latency per LoRa setting (§15), because Kizuna's design depends on them. Agents never transmit on real radios unless the human asks (agent guide, rule 7).
+15. [ ] **Real hardware (human runs it; agent writes the tooling).** *Moved to before Phase 3's field test (spec §16, D69).* At least three RNodes and two Raspberry Pis. Publish throughput and latency per LoRa setting (§15), because Ithrane's design depends on them. Agents never transmit on real radios unless the human asks (agent guide, rule 7).
 
 Items 7 and 11, and the TCP and UDP half of 5, can run in parallel once 6 lands. Item 8 needs 7; items 9 and 10 need 8; item 12 needs 9 and 10.
 
 ## Decided
 
-- **Store-and-forward is not in Phase 1.** The interop gate doesn't test it, and Kizuna catches up through its own `sync` class. It moves to Phase 3, next to group delivery and the Kizuna field test, once the human applies the §16 change.
+- **Store-and-forward is not in Phase 1.** The interop gate doesn't test it, and Ithrane catches up through its own `sync` class. It moves to Phase 3, next to group delivery and the Ithrane field test, once the human applies the §16 change.
 - **Async runtime: Tokio, with the runtime only in `kouneli-iface` and `kounelid`** (ADR 0003). `kouneli-core` uses only Tokio's `sync` primitives, so `kouneli-sim` stays deterministic. The protocol crates and the §12 public API use no runtime.

@@ -32,7 +32,7 @@ fn node(transport: bool) -> TestNode {
 }
 
 fn aspect() -> Aspect {
-    Aspect::new("kizuna.zone").unwrap()
+    Aspect::new("ithrane.zone").unwrap()
 }
 
 /// Joins `a` and `b` with one TCP connection.
@@ -162,7 +162,7 @@ fn relaying_switches_on_and_off_while_the_node_runs() {
         assert!(!relay.is_transport());
         let remembered = relay.inspect(|engine| (engine.relay_links(), engine.reverse_entries()));
         assert_eq!(remembered, (0, 0), "nothing relayed is remembered");
-        let to_other = b.register(&Aspect::new("kizuna.other").unwrap());
+        let to_other = b.register(&Aspect::new("ithrane.other").unwrap());
         reachable(&relay, &to_other).await;
         sleep(Duration::from_millis(200)).await;
         assert!(
@@ -178,7 +178,7 @@ fn relaying_switches_on_and_off_while_the_node_runs() {
         assert_eq!(relay.inspect(|engine| engine.forwarded()), forwarded);
 
         relay.set_transport(true);
-        let to_late = b.register(&Aspect::new("kizuna.late").unwrap());
+        let to_late = b.register(&Aspect::new("ithrane.late").unwrap());
         reachable(&a, &to_late).await;
     });
 }

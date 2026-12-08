@@ -102,7 +102,7 @@ fn a_daemon_reports_what_it_set_up_and_runs_until_stopped() {
                 "--listen",
                 "127.0.0.1:0",
                 "--aspect",
-                "kizuna.zone",
+                "ithrane.zone",
                 "--data",
             ])
             .arg(&data.0)
@@ -131,7 +131,7 @@ fn a_daemon_reports_what_it_set_up_and_runs_until_stopped() {
     drop(child);
     assert_eq!(seen.len(), 3, "the daemon said too little: {seen:?}");
     assert!(
-        seen[0].starts_with("kounelid: kizuna.zone is Destination("),
+        seen[0].starts_with("kounelid: ithrane.zone is Destination("),
         "{seen:?}"
     );
     assert!(
@@ -148,7 +148,7 @@ fn a_daemon_reports_what_it_set_up_and_runs_until_stopped() {
 fn daemon(data: &Data) -> Running {
     let mut child = Running(
         Command::new(KOUNELID)
-            .args(["run", "--aspect", "kizuna.zone", "--data"])
+            .args(["run", "--aspect", "ithrane.zone", "--data"])
             .arg(&data.0)
             .stderr(Stdio::piped())
             .spawn()
@@ -182,7 +182,7 @@ fn the_control_commands_talk_to_a_running_daemon() {
     );
     let mut subscriber = Running(
         Command::new(KOUNELID)
-            .args(["subscribe", "--aspect", "kizuna.zone", "--data"])
+            .args(["subscribe", "--aspect", "ithrane.zone", "--data"])
             .arg(&data.0)
             .stdout(Stdio::piped())
             .spawn()

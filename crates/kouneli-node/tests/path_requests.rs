@@ -282,7 +282,7 @@ fn res_1_announces_kept_for_answers_go_with_their_interface() {
     let (mut b, _) = engine(10);
     let to = b.register(&aspect(), NOW);
     let announced = random_of(&frames(&mut b, NOW)[0].1);
-    b.register(&kouneli_types::Aspect::new("kizuna.other").unwrap(), NOW);
+    b.register(&kouneli_types::Aspect::new("ithrane.other").unwrap(), NOW);
     for id in 2..10 {
         let interface = InterfaceId::new(id);
         assert!(b.open_interface(interface, 10_000_000, false, NOW));

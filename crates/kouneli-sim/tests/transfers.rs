@@ -13,7 +13,7 @@ use kouneli_core::{Aspect, Delivery, Inbound, InboundConfig, Network, Priority, 
 use kouneli_sim::{LinkConfig, Ppm, SimNet, SimNode};
 
 fn aspect() -> Aspect {
-    Aspect::new("kizuna.zone").unwrap()
+    Aspect::new("ithrane.zone").unwrap()
 }
 
 /// Polls a future that is ready at once, as the node's sends are.

@@ -31,7 +31,7 @@ There are three ways to hold the keys:
 ## Consequences
 
 - **Item 9 needs no change in Rust.** The Kotlin helper is `KouneliNode.start(context, options)` in `android/kouneli` (`DataDirectory.kt`), which makes `noBackupFilesDir/kouneli` with mode 0700.
-- **A phone's identity is lost with the app's data:** uninstalling, clearing storage, or a factory reset. Kizuna's accounts must not depend on a phone's Kouneli identity surviving that, which is already true of a laptop's.
+- **A phone's identity is lost with the app's data:** uninstalling, clearing storage, or a factory reset. Ithrane's accounts must not depend on a phone's Kouneli identity surviving that, which is already true of a laptop's.
 - **The strength is Android's:** the lock screen credential and the device's KeyMint. A device with no lock screen keeps the files encrypted at rest under keys anyone holding the phone can unlock.
 
 ## Not verified
@@ -43,4 +43,4 @@ There are three ways to hold the keys:
 ## Revisit when
 
 - Rust can use a hardware-held Curve25519 key without callbacks.
-- Kizuna's threat model needs keys that resist extraction from an unlocked, compromised phone.
+- Ithrane's threat model needs keys that resist extraction from an unlocked, compromised phone.

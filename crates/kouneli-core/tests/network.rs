@@ -76,8 +76,8 @@ fn aspect(name: &str) -> Aspect {
 #[test]
 fn a_subscribed_aspect_receives_what_is_sent_to_it() {
     let ami = node();
-    let inbound = ami.subscribe(&aspect("kizuna.zone"));
-    let to = ami.backend().register(&aspect("kizuna.zone"));
+    let inbound = ami.subscribe(&aspect("ithrane.zone"));
+    let to = ami.backend().register(&aspect("ithrane.zone"));
     let receipt = block_on(ami.send(&to, Priority::Payment, Bytes::from_static(b"spend")));
     // The fake backend tracks nothing, so no answer is coming.
     assert_eq!(receipt.unwrap().delivery(), Delivery::Unconfirmed);
@@ -90,7 +90,7 @@ fn a_subscribed_aspect_receives_what_is_sent_to_it() {
 #[test]
 fn api_1_a_payload_over_max_payload_never_reaches_the_backend() {
     let ami = node();
-    let to = ami.backend().register(&aspect("kizuna.zone"));
+    let to = ami.backend().register(&aspect("ithrane.zone"));
     assert_eq!(ami.max_payload(&to), 100);
     let fits = block_on(ami.send(&to, Priority::Bulk, Bytes::from(vec![0; 100])));
     assert_eq!(fits.err(), Some(SendError::NoPath));
@@ -134,8 +134,8 @@ fn link_quality_comes_from_the_backend() {
 #[test]
 fn after_close_sends_are_refused_and_streams_drain() {
     let ami = node();
-    let inbound = ami.subscribe(&aspect("kizuna.zone"));
-    let to = ami.backend().register(&aspect("kizuna.zone"));
+    let inbound = ami.subscribe(&aspect("ithrane.zone"));
+    let to = ami.backend().register(&aspect("ithrane.zone"));
     block_on(ami.send(&to, Priority::Bulk, Bytes::from_static(b"one"))).unwrap();
     ami.close();
     let after = block_on(ami.send(&to, Priority::Bulk, Bytes::from_static(b"two")));
@@ -147,7 +147,7 @@ fn after_close_sends_are_refused_and_streams_drain() {
 #[test]
 fn a_send_does_nothing_until_awaited() {
     let ami = node();
-    let to = ami.backend().register(&aspect("kizuna.zone"));
+    let to = ami.backend().register(&aspect("ithrane.zone"));
     let future = ami.send(&to, Priority::Bulk, Bytes::from_static(b"never"));
     drop(future);
     assert!(ami.backend().sent.lock().unwrap().is_empty());
@@ -172,31 +172,31 @@ fn after_close_nothing_is_registered_and_group_sends_are_closed_too() {
 fn announce_data_goes_to_the_backend_until_the_node_closes() {
     let ami = node();
     let data = Bytes::from_static(b"binding");
-    let set = ami.set_announce_data(&aspect("kizuna.zone"), data.clone());
+    let set = ami.set_announce_data(&aspect("ithrane.zone"), data.clone());
     assert_eq!(set, Err(AnnounceDataError::Unsupported), "this backend's");
     ami.close();
-    let set = ami.set_announce_data(&aspect("kizuna.zone"), data);
+    let set = ami.set_announce_data(&aspect("ithrane.zone"), data);
     assert_eq!(set, Err(AnnounceDataError::Closed));
 }
 
 #[test]
 fn announces_need_the_backend_and_an_open_node() {
     let ami = node();
-    let heard = ami.announces(&aspect("kizuna.zone"));
+    let heard = ami.announces(&aspect("ithrane.zone"));
     assert_eq!(
         heard.err(),
         Some(AnnounceDataError::Unsupported),
         "this backend's"
     );
     ami.close();
-    let heard = ami.announces(&aspect("kizuna.zone"));
+    let heard = ami.announces(&aspect("ithrane.zone"));
     assert_eq!(heard.err(), Some(AnnounceDataError::Closed));
 }
 
 #[test]
 fn dropping_the_node_ends_its_streams() {
     let ami = node();
-    let inbound = ami.subscribe(&aspect("kizuna.zone"));
+    let inbound = ami.subscribe(&aspect("ithrane.zone"));
     drop(ami);
     assert!(block_on(inbound.recv()).is_none());
 }

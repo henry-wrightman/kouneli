@@ -30,7 +30,7 @@ fn node() -> TestNode {
 }
 
 fn aspect() -> Aspect {
-    Aspect::new("kizuna.zone").unwrap()
+    Aspect::new("ithrane.zone").unwrap()
 }
 
 /// A TCP connection between `a` and `b`, as one interface on each.

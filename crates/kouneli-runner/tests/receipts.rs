@@ -49,7 +49,7 @@ async fn pair(
         .unwrap();
     a.add_interface(dialled).unwrap();
     b.add_interface(accepting.await.unwrap().unwrap()).unwrap();
-    let aspect = Aspect::new("kizuna.zone").unwrap();
+    let aspect = Aspect::new("ithrane.zone").unwrap();
     let to_b = b.register(&aspect);
     let stream = b.network().subscribe(&aspect);
     (a, b, to_b, stream)

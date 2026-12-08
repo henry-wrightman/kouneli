@@ -18,7 +18,7 @@ const GROUP: GroupId = GroupId::from_bytes([7; 16]);
 const SENDER: IdentityHash = IdentityHash::from_bytes([1; 16]);
 
 fn name() -> NameHash {
-    NameHash::of(&Aspect::new("kizuna.zone").unwrap())
+    NameHash::of(&Aspect::new("ithrane.zone").unwrap())
 }
 
 /// Two members, by their identities' keys and destinations.

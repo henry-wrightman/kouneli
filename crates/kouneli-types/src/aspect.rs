@@ -1,4 +1,4 @@
-//! Application names with aspects (spec §5), such as `kizuna.zone.ab12`.
+//! Application names with aspects (spec §5), such as `ithrane.zone.ab12`.
 //!
 //! The name itself never goes on the wire: `kouneli-wire` hashes it into a
 //! destination. Names are checked when an application builds one, so a typo

@@ -98,7 +98,7 @@ fn local() -> Local {
 }
 
 fn aspect() -> Aspect {
-    Aspect::new("kizuna.zone").unwrap()
+    Aspect::new("ithrane.zone").unwrap()
 }
 
 #[test]

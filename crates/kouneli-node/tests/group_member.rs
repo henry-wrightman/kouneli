@@ -316,8 +316,8 @@ fn a_slot_implausible_and_a_spent_budget_send_no_proof() {
 
 #[test]
 fn a_node_with_two_destinations_delivers_to_each_and_proves_under_the_lowest() {
-    let extra = Aspect::new("kizuna.other").unwrap();
-    let mut s = setup(Some("kizuna.other"), None);
+    let extra = Aspect::new("ithrane.other").unwrap();
+    let mut s = setup(Some("ithrane.other"), None);
     let (first, second) = (s.stream(&aspect()), s.stream(&extra));
     let own = [s.index(&s.own(&aspect())), s.index(&s.own(&extra))];
     let expected = [0, own[0], own[1]];

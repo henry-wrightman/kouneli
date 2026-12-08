@@ -13,7 +13,7 @@ Status: accepted (2026-11-21, the human), Phase 3 item 4 (D79). It takes effect 
 - §3 gives `kouneli-ffi` "UniFFI (Kotlin, Swift) and WASM bindings".
 - D12: listeners bind only where configured; interface access codes wait for an internet-exposed deployment.
 
-**What Kizuna plans.** A browser light client "served by zone boxes": Phase 3 in its §15 table, Phase 4 in its phase table. It verifies checkpoints and proofs itself, and its wallet signs with its own keys. Its `kz-client` is a Rust crate with a WebAssembly build, so it would use Kouneli from Rust, not only from JavaScript.
+**What Ithrane plans.** A browser light client "served by zone boxes": Phase 3 in its §15 table, Phase 4 in its phase table. It verifies checkpoints and proofs itself, and its wallet signs with its own keys. Its `kz-client` is a Rust crate with a WebAssembly build, so it would use Kouneli from Rust, not only from JavaScript.
 
 **What is in the way.**
 - **Budgets** (spec §3, counting tests):
@@ -86,9 +86,9 @@ Status: accepted (2026-11-21, the human), Phase 3 item 4 (D79). It takes effect 
      - Each emission time is written with strict durability before the announce goes out, as §8 asks.
      - The page asks for persistent storage. Without it the browser may evict the keys (Safari after 7 days unused), and the node starts as a new identity.
      - Only one tab at a time runs a kept identity: it holds a Web Lock on it. Another tab waits, or runs a page-load identity. Two engines on one identity would break §8's increasing times.
-     - Kept keys are readable by any script on the origin, unlike D10's file. A page that keeps them must keep its scripts its own (a content security policy). Kizuna's light client decides whether that is enough.
+     - Kept keys are readable by any script on the origin, unlike D10's file. A page that keeps them must keep its scripts its own (a content security policy). Ithrane's light client decides whether that is enough.
    - **Reconnecting.** On reconnecting, the node announces again. A browser that reconnects often meets the per-identity announce limit (one a minute, five at once), which is the limit doing its job.
-   - **The API.** §12's, as a Rust `Network` for Rust code compiled to WebAssembly, such as Kizuna's `kz-client`, and through `wasm-bindgen` for JavaScript, with promises for `send` and `recv`. The bounds and drop rules are the same.
+   - **The API.** §12's, as a Rust `Network` for Rust code compiled to WebAssembly, such as Ithrane's `kz-client`, and through `wasm-bindgen` for JavaScript, with promises for `send` and `recv`. The bounds and drop rules are the same.
    - **No relaying.** A browser is an end node.
 6. **Dependencies** (item 6, each pinned to a major version, placed by `check-arch`, with the protected rule changes that needs):
    - **For the gateway:** a WebSocket library on Tokio (`tokio-tungstenite`), in `kouneli-ws`. That needs Tokio's network allowed there.
@@ -113,11 +113,11 @@ Status: accepted (2026-11-21, the human), Phase 3 item 4 (D79). It takes effect 
   - the API vectors (API-2) in a headless browser or a WebAssembly runtime;
   - an end-to-end test of a browser node reaching a node behind the gateway.
 - **A `just` recipe** for the WebAssembly build, and a target in `rust-toolchain.toml` (protected).
-- **Kizuna:** its browser client links `kouneli-wasm` from Rust. Nothing changes for it now.
+- **Ithrane:** its browser client links `kouneli-wasm` from Rust. Nothing changes for it now.
 
 ## Not verified
 
 - **The WebAssembly build** of the crypto crates and `kouneli-node`: their size, and that every dependency builds for `wasm32-unknown-unknown`. The read of the code found no blocker.
 - **How reverse proxies pass WebSockets** and pings in the setups zone boxes will use.
 - **The reference's access-point interface mode.**
-- **Whether browsers keeping their keys is safe enough** for Kizuna's light client: Kizuna's call.
+- **Whether browsers keeping their keys is safe enough** for Ithrane's light client: Ithrane's call.

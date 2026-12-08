@@ -60,7 +60,7 @@ fn two_daemons_talk_and_keep_their_identities() {
     runtime.block_on(async {
         let (data_a, data_b) = (Data::new("a"), Data::new("b"));
         let b = start(&config(&format!(
-            "run --data {} --listen 127.0.0.1:0 --aspect kizuna.zone",
+            "run --data {} --listen 127.0.0.1:0 --aspect ithrane.zone",
             data_b.arg()
         )))
         .await
@@ -72,7 +72,7 @@ fn two_daemons_talk_and_keep_their_identities() {
         )))
         .await
         .unwrap();
-        let aspect = Aspect::new("kizuna.zone").unwrap();
+        let aspect = Aspect::new("ithrane.zone").unwrap();
         let (to_b, at_b) = (b.register(&aspect), b.network().subscribe(&aspect));
         let mut sent = Err(SendError::NoPath);
         for _ in 0..1_000 {

@@ -205,7 +205,7 @@ fn ranks_count_down_from_control() {
 
 #[test]
 fn derived_order_puts_the_highest_class_first() {
-    // Kizuna's inbound queue relies on min() being the highest class.
+    // Ithrane's inbound queue relies on min() being the highest class.
     assert_eq!(Priority::ALL.iter().min(), Some(&Priority::Control));
     assert_eq!(Priority::ALL.iter().max(), Some(&Priority::Bulk));
 }

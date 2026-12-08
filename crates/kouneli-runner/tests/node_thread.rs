@@ -84,7 +84,7 @@ fn start_with(dir: &Dir, options: NodeOptions) -> NodeThread {
 }
 
 fn aspect() -> Aspect {
-    Aspect::new("kizuna.zone").unwrap()
+    Aspect::new("ithrane.zone").unwrap()
 }
 
 fn any_port() -> SocketAddr {

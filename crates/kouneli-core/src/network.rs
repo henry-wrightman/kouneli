@@ -13,7 +13,7 @@ use kouneli_types::{
 use crate::groups::{Groups, rotated};
 use crate::{Announces, Backend, Inbound, Inboxes};
 
-/// The contract applications such as Kizuna depend on (spec §12). The
+/// The contract applications such as Ithrane depend on (spec §12). The
 /// futures `send` and `send_group` return are `Send` and need no particular
 /// runtime.
 pub trait Network: Send + Sync {

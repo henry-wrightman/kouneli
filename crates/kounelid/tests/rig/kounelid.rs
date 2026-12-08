@@ -177,7 +177,7 @@ impl Amid {
         let mut destination = String::new();
         let mut port = 0;
         let ready = wait_within(&said, STARTUP, |line| {
-            if let Some(rest) = line.strip_prefix("kounelid: kizuna.zone is Destination(") {
+            if let Some(rest) = line.strip_prefix("kounelid: ithrane.zone is Destination(") {
                 destination = rest.trim_end_matches(')').to_owned();
             }
             if let Some(address) = line.strip_prefix("kounelid: listening on 127.0.0.1:") {

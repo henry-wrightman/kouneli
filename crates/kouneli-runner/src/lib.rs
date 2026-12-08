@@ -5,7 +5,7 @@
 //! `kouneli-iface` interfaces, and hands out the section 12 API. [`NodeThread`]
 //! runs one on a thread of its own, for callers with no Tokio runtime, such
 //! as the Android bindings (ADR 0006). Applications
-//! such as Kizuna link it in-process (D11); the `kounelid` daemon runs the same
+//! such as Ithrane link it in-process (D11); the `kounelid` daemon runs the same
 //! node and adds its command line and control socket.
 //!
 //! The keys file ([`keys`]) and the emission-time file ([`emission`]) are
