@@ -1,6 +1,6 @@
 # Kouneli specification (draft 0.1)
 
-Kouneli (κουνέλι, "rabbit") is a network layer that works the same over any link. Nodes are named by cryptographic keys, not by IP addresses, so the same identity, addressing and delivery rules hold over LoRa radio, local Wi-Fi, the internet or any future link. Kizuna, the ledger, is Kouneli's first user, but Kouneli knows nothing about ledgers.
+Kouneli (κουνέλι, "rabbit") is a network layer that works the same over any link. Nodes are named by cryptographic keys, not by IP addresses, so the same identity, addressing and delivery rules hold over LoRa radio, local Wi-Fi, the internet or any future link. Ithrane, the ledger, is Kouneli's first user, but Kouneli knows nothing about ledgers.
 
 Status: draft for Phase 0. Values marked *provisional* must be confirmed by measurement before the phase that depends on them. MUST and MUST NOT are binding and enforced by the harness where possible.
 
@@ -11,7 +11,7 @@ Status: draft for Phase 0. Values marked *provisional* must be confirmed by meas
 1. One identity and address for a node on every link type.
 2. Delivery that degrades gracefully: when fast links disappear, slower links keep carrying the same messages, only with less capacity.
 3. Store-and-forward delivery to nodes that are offline or out of range.
-4. A small, stable API that applications such as Kizuna depend on, with internals that can be replaced.
+4. A small, stable API that applications such as Ithrane depend on, with internals that can be replaced.
 5. Compatibility with Reticulum's wire protocol while it is useful, as an optional mode.
 6. Runs on Linux, Android, iOS and in browsers (through a gateway), from one Rust core.
 
@@ -33,7 +33,7 @@ Status: draft for Phase 0. Values marked *provisional* must be confirmed by meas
 ## 3. Architecture
 
 ```
-          applications (Kizuna, messaging, tools)
+          applications (Ithrane, messaging, tools)
                          │
                  ami public API (§12)
                          │
@@ -79,7 +79,7 @@ Kouneli implements Reticulum's wire protocol itself, behind a stable API. Its in
 | Phase | Backend | Purpose |
 | --- | --- | --- |
 | 1+ | `reticulum` backend: Kouneli's own implementation of Reticulum's wire protocol | Work with existing radios and nodes without depending on another implementation |
-| Later, if needed | `native` mode with Kouneli's own extensions | Only where Kizuna needs something the protocol can't carry |
+| Later, if needed | `native` mode with Kouneli's own extensions | Only where Ithrane needs something the protocol can't carry |
 
 Rules:
 
@@ -93,7 +93,7 @@ Rules:
 The key types and hash sizes below match the pinned reference's public descriptions (ADR 0004). The exact inputs to each hash MUST be confirmed against the reference before implementation.
 
 - An identity is an X25519 key pair for encryption plus an Ed25519 key pair for signing.
-- A destination address is a 16-byte truncated hash of the identity and an application name with aspects, for example `kizuna.zone.<zone_id>`.
+- A destination address is a 16-byte truncated hash of the identity and an application name with aspects, for example `ithrane.zone.<zone_id>`.
 - Addresses don't encode location, so a node keeps its address when it moves between links.
 - Identity keys are generated on the device and never leave it. Backup and recovery are the application's responsibility.
 
@@ -118,7 +118,7 @@ Parsing rules:
 | UDP (local broadcast) | 1 | Local Wi-Fi and Ethernet discovery |
 | LoRa via RNode firmware | 1 | Over USB serial or Bluetooth from a phone |
 | Bluetooth LE (phone to phone) | 2 | Short range, no radio hardware needed |
-| Wi-Fi HaLow or long-range Wi-Fi | 2 | Validator backhaul for Kizuna zones |
+| Wi-Fi HaLow or long-range Wi-Fi | 2 | Validator backhaul for Ithrane zones |
 | Serial and packet radio (KISS) | 3 | Existing radio gear, over serial or a software TNC's TCP port; licence-free bands first, amateur with identification (ADR 0015) |
 | Browser gateway (WebSocket) | 3 | Browsers can't open raw sockets; a browser runs an Kouneli node and connects to a gateway node (ADR 0014) |
 | Satellite | Later | Only through a gateway node |
@@ -176,7 +176,7 @@ An interface configured for amateur use MUST have the operator's callsign, and M
 
 | Mode | Use |
 | --- | --- |
-| Single packet to a destination | Small messages, such as a Kizuna spend or receipt |
+| Single packet to a destination | Small messages, such as a Ithrane spend or receipt |
 | Link with acknowledgements | Reliable sessions between two nodes |
 | Chunked transfer | Data larger than one packet, split and reassembled with integrity checks |
 | Store-and-forward | Messages held until the recipient appears, with size and time limits: by the sender's node, and by store nodes if a later decision adds them (ADR 0012) |
@@ -191,7 +191,7 @@ These are versioned and negotiated per peer. A peer that doesn't support them st
 - Kouneli-mode messages go to the peer's `ami.node` destination, named `ami` with the aspect `node` under its identity. It is announced every 6 hours, not when an interface opens, and in answer to a path request with a freshly signed announce. Each message starts with a version byte and a type byte; unknown ones are dropped and counted, and none reaches an application stream. A message that changes state proves its sender, on an identified link or with the sender's signature over contents that can't be replayed.
 
 - **Priority classes:** `control`, `consensus`, `payment`, `sync`, `bulk`, from highest to lowest. `control` is always sent first. Under sustained load, the other classes share each interface's sending by weight, 8, 4, 2 and 1 from `consensus` down, so higher classes send most and lower classes still move; a class with nothing waiting leaves its share to the others.
-- **Group delivery:** efficient delivery to a fixed membership list, such as a Kizuna zone's validators, without flooding the whole mesh. Each member's application defines the list, and it never leaves the node (ADR 0011, ADR 0016).
+- **Group delivery:** efficient delivery to a fixed membership list, such as a Ithrane zone's validators, without flooding the whole mesh. Each member's application defines the list, and it never leaves the node (ADR 0011, ADR 0016).
   - **One copy per member** over ordinary single packets is the base, and needs no negotiation.
   - **One transmission to the members in range** is the `groups` capability, bit 0 of Kouneli mode's version 1. A sender sends one group packet on the LoRa interface where it *expects* the most members, when that is at least two and at most 63. The interface must allow encryption, and its driver must give the node its LoRa timing (D90).
     - **A member is expected** when it has a direct path on that interface, its node offers the capability, and it has accepted the key the sender's packets go under now: the current key, or during a rotation the previous one (D93).
@@ -285,7 +285,7 @@ These are versioned and negotiated per peer. A peer that doesn't support them st
 
 ## 12. Public API
 
-This is the contract Kizuna depends on. Changing it is a protected change in both repositories.
+This is the contract Ithrane depends on. Changing it is a protected change in both repositories.
 
 ```rust
 pub trait Network: Send + Sync {
@@ -433,7 +433,7 @@ Rules:
 - `announces` yields every verified announce for the aspect's name, from any identity but the node's own, that is later by emission time than the last it delivered for that destination, whatever routing did with it. The node remembers the last delivered for 4,096 destinations, forgetting the one updated longest ago. It registers no destination. Handles to one aspect share one stream, and a node has at most 16.
 - An announce stream holds 256 announces, bounded apart from the message streams' total. A newer announce for a destination already queued replaces it in place; when the stream is full, the oldest is dropped and counted. It yields announces in the order they arrived; nothing orders them by emission time across destinations. `Announces` offers `try_recv` and `async fn recv` as `Inbound` does, and after the node closes yields what it holds, then `None`.
 - The API is identical in the real backends and the simulator.
-- Conformance test vectors for this API live in `spec/vectors/` and are shared with Kizuna.
+- Conformance test vectors for this API live in `spec/vectors/` and are shared with Ithrane.
 
 ## 13. Abuse and resource limits
 
@@ -447,7 +447,7 @@ Rules:
 
 | Platform | Phase | Role |
 | --- | --- | --- |
-| Linux daemon (`kounelid`) | 1 | Every role, including relays and Kizuna validator boxes |
+| Linux daemon (`kounelid`) | 1 | Every role, including relays and Ithrane validator boxes |
 | Android | 2 | Client, plus relay while charging |
 | Browser (WASM + gateway) | 3 | Client through a WebSocket gateway: an end node, whose keys last for the page or are kept in the origin's storage, as the application chooses |
 | iOS | 4 | Client while the app is open |
@@ -463,7 +463,7 @@ Rules:
 | Real hardware | At least three RNode radios and two Raspberry Pis, before Phase 3's field test |
 | Mutation testing | `kouneli-wire`, `kouneli-route`, `kouneli-link` |
 
-Measured throughput and latency from real hardware are due before Phase 3's field test, and are published as soon as they exist: Kizuna's design depends on them. Until then the RNode driver is built and tested with the radio off.
+Measured throughput and latency from real hardware are due before Phase 3's field test, and are published as soon as they exist: Ithrane's design depends on them. Until then the RNode driver is built and tested with the radio off.
 
 ## 16. Phases and gates
 
@@ -472,7 +472,7 @@ Measured throughput and latency from real hardware are due before Phase 3's fiel
 | 0 | Repo, harness, spec, simulator skeleton | Every harness rule rejects its fixture |
 | 1 | Public API over Kouneli's own Reticulum-compatible backend; TCP, UDP, LoRa (RNode, with the radio off until real hardware confirms the device); Linux daemon | Interop with reference Reticulum |
 | 2 | Android bindings; Bluetooth LE phone to phone; priority classes | Phase 1 interop suite passes on Android over TCP and UDP; Kouneli to Kouneli over Bluetooth LE phone to phone; PRIO-1 and PRIO-2 tests pass |
-| 3 | Group delivery, store-and-forward, browser gateway, serial radio; LoRa on real radios | Real-radio measurements published; Kizuna zone traffic runs over Kouneli in a field test, including delivery to a node that was out of range |
+| 3 | Group delivery, store-and-forward, browser gateway, serial radio; LoRa on real radios | Real-radio measurements published; Ithrane zone traffic runs over Kouneli in a field test, including delivery to a node that was out of range |
 | 4 | iOS, security review | External review findings closed |
 
 ## 17. Open decisions

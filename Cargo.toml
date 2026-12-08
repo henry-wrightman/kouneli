@@ -35,7 +35,7 @@ bytes = "1"
 # Crypto (spec section 9, decision register D2), only for kouneli-crypto. Features
 # are kept narrow: no OS RNG or serde inside the curve crates, since kouneli-crypto
 # draws randomness from getrandom itself.
-# Versions match Kizuna's, so one node binary has one copy of each (D35).
+# Versions match Ithrane's, so one node binary has one copy of each (D35).
 x25519-dalek = { version = "2.0.1", default-features = false, features = ["precomputed-tables", "static_secrets", "zeroize"] }
 ed25519-dalek = { version = "2.2", default-features = false, features = ["fast", "zeroize"] }
 aes = { version = "0.8", features = ["zeroize"] }
