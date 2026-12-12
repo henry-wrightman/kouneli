@@ -57,15 +57,15 @@ Status: draft for Phase 0. Values marked *provisional* must be confirmed by meas
 | `kouneli-types` | Identity hashes, destinations, priority classes, limits, errors | none | 1,500 |
 | `kouneli-crypto` | Wrappers over reviewed crypto libraries | types | 1,400 |
 | `kouneli-wire` | Packet encoding, strict parsing, packet hashes, announce signing and verification for each mode, and interface access codes | types, crypto | 3,000 |
-| `kouneli-route` | Announces, path tables, bandwidth budgets | types, wire | 5,500 |
+| `kouneli-route` | Announces, path tables, bandwidth budgets | types, wire | 6,000 |
 | `kouneli-link` | Encrypted sessions, delivery | types, crypto, wire | 6,500 |
 | `kouneli-radio` | Radio rules with no I/O: each region's limits, airtime, the transmit gate and station identification (§7) | types, wire | 2,500 |
 | `kouneli-iface` | Interface drivers: TCP, UDP, RNode serial or Bluetooth, KISS TNCs | types, wire, radio | 11,500 |
 | `kouneli-transfer` | Chunked transfer: splitting, reassembly and its limits | types, crypto | 2,000 |
 | `kouneli-delivery` | What becomes of a sent message: single packets awaiting proofs, messages awaiting a link's acknowledgement, duplicate suppression, and messages held for a recipient (ADR 0012) | types, crypto, wire, route, link | 2,000 |
 | `kouneli-mode` | Kouneli mode (§11): the capability field in announces, `ami.node`'s messages, and the keys group delivery's stage 2 uses (ADR 0013, ADR 0016) | types, crypto, wire | 4,500 |
-| `kouneli-core` | Public API, wiring, backend trait, groups | all of the above | 3,000 |
-| `kouneli-node` | The Reticulum-compatible backend: a node engine with no I/O that wires routing, links, transfers and identity | types, crypto, wire, route, link, transfer, delivery, mode, core | 15,000 |
+| `kouneli-core` | Public API, wiring, backend trait, groups | all of the above | 3,500 |
+| `kouneli-node` | The Reticulum-compatible backend: a node engine with no I/O that wires routing, links, transfers and identity | types, crypto, wire, route, link, transfer, delivery, mode, core | 16,000 |
 | `kouneli-sim` | Deterministic link simulator and simulator backend, dev-only | all | 8,000 |
 | `kouneli-ffi` | UniFFI bindings (Kotlin, Swift); the browser's come with their own crate (ADR 0014) | core, iface, runner | 1,800 |
 | `kouneli-runner` | Runs a node on Tokio over real interfaces: the driver, connections, the keys and emission-time files, the handle applications link in-process, and a node on a thread of its own for the bindings | core, iface, node | 6,500 |
@@ -176,7 +176,7 @@ An interface configured for amateur use MUST have the operator's callsign, and M
 
 | Mode | Use |
 | --- | --- |
-| Single packet to a destination | Small messages, such as a Ithrane spend or receipt |
+| Single packet to a destination | Small messages, such as an Ithrane spend or receipt |
 | Link with acknowledgements | Reliable sessions between two nodes |
 | Chunked transfer | Data larger than one packet, split and reassembled with integrity checks |
 | Store-and-forward | Messages held until the recipient appears, with size and time limits: by the sender's node, and by store nodes if a later decision adds them (ADR 0012) |
@@ -191,7 +191,7 @@ These are versioned and negotiated per peer. A peer that doesn't support them st
 - Kouneli-mode messages go to the peer's `ami.node` destination, named `ami` with the aspect `node` under its identity. It is announced every 6 hours, not when an interface opens, and in answer to a path request with a freshly signed announce. Each message starts with a version byte and a type byte; unknown ones are dropped and counted, and none reaches an application stream. A message that changes state proves its sender, on an identified link or with the sender's signature over contents that can't be replayed.
 
 - **Priority classes:** `control`, `consensus`, `payment`, `sync`, `bulk`, from highest to lowest. `control` is always sent first. Under sustained load, the other classes share each interface's sending by weight, 8, 4, 2 and 1 from `consensus` down, so higher classes send most and lower classes still move; a class with nothing waiting leaves its share to the others.
-- **Group delivery:** efficient delivery to a fixed membership list, such as a Ithrane zone's validators, without flooding the whole mesh. Each member's application defines the list, and it never leaves the node (ADR 0011, ADR 0016).
+- **Group delivery:** efficient delivery to a fixed membership list, such as an Ithrane zone's validators, without flooding the whole mesh. Each member's application defines the list, and it never leaves the node (ADR 0011, ADR 0016).
   - **One copy per member** over ordinary single packets is the base, and needs no negotiation.
   - **One transmission to the members in range** is the `groups` capability, bit 0 of Kouneli mode's version 1. A sender sends one group packet on the LoRa interface where it *expects* the most members, when that is at least two and at most 63. The interface must allow encryption, and its driver must give the node its LoRa timing (D90).
     - **A member is expected** when it has a direct path on that interface, its node offers the capability, and it has accepted the key the sender's packets go under now: the current key, or during a rotation the previous one (D93).
