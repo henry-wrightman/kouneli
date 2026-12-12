@@ -16,7 +16,7 @@ Agreed with the human on 2026-11-18, for Kouneli and Ithrane alike. The full sui
 | `just interop-android SERIAL [python]` | When the bindings, the library or the protocol change; needs the NDK, an emulator for UDP, and the reference | The Phase 1 interop suite with Kouneli in the rig app on that device (ADR 0010) |
 | `just interop-ble A B` | The same, with two phones | Kouneli to Kouneli over Bluetooth LE between the two phones (D71) |
 | `just android [api]` | When an Android app needs the libraries; needs the Android NDK at `ANDROID_NDK_HOME` | `kouneli-ffi` built for each Android target, and its Kotlin, in `target/android` (ADR 0006) |
-| QA session | At milestones the human plans | Full mutation testing, the interop suite with `--test-threads 1`, and a Ithrane devnet run, then the fixes they need |
+| QA session | At milestones the human plans | Full mutation testing, the interop suite with `--test-threads 1`, and an Ithrane devnet run, then the fixes they need |
 
 **Most of Kouneli's tests are integration tests** in each crate's `tests/` directory, not unit tests. So `quick` checks little beyond lints and the harness, and `feature` is the tier that runs a change's tests. Run it before every review.
 
@@ -41,7 +41,7 @@ At milestones, Kouneli and Ithrane get a planned block, one repository at a time
 
 - full mutation testing of the protocol crates;
 - the interop suite with `--test-threads 1`;
-- a Ithrane devnet run over Kouneli;
+- an Ithrane devnet run over Kouneli;
 - fixing what these find.
 
 Pull requests between milestones pay only for their own `gate`.

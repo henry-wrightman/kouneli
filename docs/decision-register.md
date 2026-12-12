@@ -541,7 +541,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 
 ### D35. Crypto versions aligned with Ithrane
 
-- **Choice:** Kouneli's crypto crates move to the versions Ithrane uses, so a Ithrane node binary has one copy of each crate. Both repositories deny duplicate versions. Ithrane can't move up: its Ed25519 is `ed25519-zebra` 4, for ZIP 215 rules (Ithrane D-1), and that is built on `curve25519-dalek` 4.
+- **Choice:** Kouneli's crypto crates move to the versions Ithrane uses, so an Ithrane node binary has one copy of each crate. Both repositories deny duplicate versions. Ithrane can't move up: its Ed25519 is `ed25519-zebra` 4, for ZIP 215 rules (Ithrane D-1), and that is built on `curve25519-dalek` 4.
   - **Versions:**
     - `ed25519-dalek` 2 and `x25519-dalek` 2, on `curve25519-dalek` 4;
     - `sha2` 0.10, `hmac` 0.12 and `hkdf` 0.12, on `digest` 0.10;
@@ -558,7 +558,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 
     Exploiting any of these needs a memory disclosure: a core dump, swap, or a memory-safety bug in foreign code. Kouneli's own buffers (`Zeroizing` key types, token keys, shared keys) and the dalek and AES key types are still wiped.
 
-    **This departs from spec §9, "secrets use zeroizing types". The human accepted it on 2026-11-14** rather than force Ithrane to replace its consensus-critical verifier. Ithrane's `ed25519-zebra` uses the same `sha2` 0.10, so a Ithrane binary has this exposure either way. Someone who can read the leftovers can usually read the node's long-lived keys too. The one real loss is past link keys, through HKDF's leftovers. `docs/running-kounelid.md` tells operators to keep the node out of core dumps and swap, which covers both.
+    **This departs from spec §9, "secrets use zeroizing types". The human accepted it on 2026-11-14** rather than force Ithrane to replace its consensus-critical verifier. Ithrane's `ed25519-zebra` uses the same `sha2` 0.10, so an Ithrane binary has this exposure either way. Someone who can read the leftovers can usually read the node's long-lived keys too. The one real loss is past link keys, through HKDF's leftovers. `docs/running-kounelid.md` tells operators to keep the node out of core dumps and swap, which covers both.
   - **Unchanged:** strict Ed25519 verification (D3) and the low-order X25519 check. Tests now also pin:
     - keys of order 8;
     - a key with x = 0 and the sign bit set;
@@ -2161,7 +2161,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 
 ### D118. Listeners open to the internet (ADR 0017)
 
-- **Why:** Ithrane (now Ithrane) is a public ledger whose validators reach each other over Kouneli, so its listeners face strangers. Today one host with an IPv6 block can fill a listener, junk holds a slot for 10 minutes, and accepted connections can take the interface table a validator's redial needs (ADR 0017's context).
+- **Why:** Ithrane is a public ledger whose validators reach each other over Kouneli, so its listeners face strangers. Today one host with an IPv6 block can fill a listener, junk holds a slot for 10 minutes, and accepted connections can take the interface table a validator's redial needs (ADR 0017's context).
 - **Choice (the human's, 2026-11-29):** ADR 0017's decisions 1 to 6, built in the order it gives, each in its own change:
   1. connections counted per IPv4 address or IPv6 /64, and per IPv6 /48;
   2. a full listener evicting from its most crowded network group;

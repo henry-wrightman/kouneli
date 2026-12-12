@@ -155,7 +155,7 @@ let group = network.define_group(&members)?;
 let receipt = network.send_group(&group, Priority::Consensus, payload).await?;
 ```
 
-A group is a fixed list of destinations, such as a Ithrane zone's validators.
+A group is a fixed list of destinations, such as an Ithrane zone's validators.
 
 - **Its id** depends only on its distinct members, so every node that defines the same list gets the same id (`kouneli_core::group_id`). A changed list is a new group.
 - **`define_group`** fails with a `GroupError`: `Empty`, `TooManyMembers` (over 64), `TooManyGroups` (16 already held) or `Closed`.
