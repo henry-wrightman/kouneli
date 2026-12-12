@@ -4,7 +4,7 @@ Status: accepted (2026-11-29, the human), Phase 3 item 21 (D118). Decisions 1 to
 
 ## Context
 
-**What Ithrane needs.** Ithrane (now Ithrane) is a public ledger: anyone may run a node and connect to others, but validators must keep reaching each other while strangers try to crowd them out. Kouneli carries its traffic, so Kouneli's listeners decide who can hold a connection and for how long. Who counts as a validator, the daemon's own API, peer scoring in consensus and fees against transaction spam are Ithrane's, not Kouneli's.
+**What Ithrane needs.** Ithrane is a public ledger: anyone may run a node and connect to others, but validators must keep reaching each other while strangers try to crowd them out. Kouneli carries its traffic, so Kouneli's listeners decide who can hold a connection and for how long. Who counts as a validator, the daemon's own API, peer scoring in consensus and fees against transaction spam are Ithrane's, not Kouneli's.
 
 **What Kouneli has now.**
 - **Exposure (D12).** Nothing listens unless `--listen` or `--gateway` is given, and only on the addresses given. The control socket is reachable only by the daemon's own user (D36).

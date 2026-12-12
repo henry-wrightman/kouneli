@@ -5,7 +5,7 @@ Status: accepted (2026-11-21, the human), Phase 3 item 1. It takes effect with t
 ## Context
 
 **What the spec asks.**
-- §11: "efficient delivery to a fixed, signed membership list, such as a Ithrane zone's validators, without flooding the whole mesh". On LoRa, evaluate deterministic transmit slots per member.
+- §11: "efficient delivery to a fixed, signed membership list, such as an Ithrane zone's validators, without flooding the whole mesh". On LoRa, evaluate deterministic transmit slots per member.
 - §12: `send_group(&GroupId, class, payload) -> Result<GroupReceipt, SendError>`. Nothing says how a group gets its members.
 - D6: until Phase 3, `send_group` returns `SendError::Unsupported`.
 
