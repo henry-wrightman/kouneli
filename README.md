@@ -30,7 +30,7 @@ Extensions beyond Reticulum, such as reaching a whole group with one LoRa transm
 
 ## Built for Ithrane
 
-[Ithrane](https://github.com/henry-wrightman/ithrane) is a ledger whose local zones keep finalizing payments when they are cut off, and reconcile when links return. That needs a network that survives losing the internet, and it shaped much of what Kouneli offers:
+[Ithrane](https://ithrane.dev) is a ledger whose local zones keep finalizing payments when they are cut off, and reconcile when links return. That needs a network that survives losing the internet, and it shaped much of what Kouneli offers:
 
 | Ithrane needs | Kouneli offers |
 | --- | --- |
