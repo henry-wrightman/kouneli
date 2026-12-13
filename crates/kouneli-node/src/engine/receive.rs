@@ -131,7 +131,7 @@ impl Engine {
             interface,
             micros(now),
         );
-        self.apply(produced);
+        self.apply(produced, now);
     }
 
     /// Hands a packet for one of the node's links to it, within the
@@ -154,7 +154,7 @@ impl Engine {
             return;
         }
         let produced = self.links.handle(packet, micros(now));
-        self.apply(produced);
+        self.apply(produced, now);
         self.settle_held_links();
     }
 }

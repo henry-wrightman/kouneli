@@ -244,7 +244,7 @@ impl Engine {
         self.receipts.expire(now);
         self.relay_links.expire(now);
         let produced = self.links.poll(micros(now));
-        self.apply(produced);
+        self.apply(produced, now);
         self.transfers.expire(micros(now));
         self.pump_transfers(now);
         self.tick_holds(now);

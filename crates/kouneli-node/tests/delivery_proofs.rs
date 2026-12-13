@@ -9,7 +9,7 @@
 mod common;
 
 use common::{LINK, NOW, aspect, engine, engine_with, keys, pump};
-use kouneli_core::Inbound;
+use kouneli_core::{Inbound, InboundConfig, Inboxes};
 use kouneli_link::{DeliveryProof, ProofPacket};
 use kouneli_node::{Engine, PROOF_WAIT, RECEIPTS_MAX};
 use kouneli_route::{AdmissionConfig, Millis, Rate, RouterConfig};
@@ -321,4 +321,22 @@ fn an_explicit_proof_of_the_right_hash_is_counted() {
     let explicit = ProofPacket::explicit(&DeliveryProof::for_packet(&keys(10), &packet));
     a.receive(LINK, &explicit.packet_bytes(), NOW);
     assert_eq!(a.deliveries_proven(), 1);
+}
+
+#[test]
+fn a_dropped_single_packet_is_not_proven() {
+    let (mut a, _) = engine(1);
+    let b_inboxes = Inboxes::new(InboundConfig::new(1, 1_024));
+    let mut b = Engine::new(keys(10), RouterConfig::default(), b_inboxes.clone()).unwrap();
+    assert!(b.open_interface(LINK, 10_000_000, false, NOW));
+    a.set_open_links(false);
+    b.set_prove_deliveries(true);
+    let to = b.register(&aspect(), NOW);
+    let stream = b_inboxes.stream(to, &aspect());
+    pump(&mut b, &mut a);
+    assert!(b_inboxes.deliver(&to, None, Priority::Control, b"held"));
+    a.send(&to, Priority::Bulk, b"dropped", NOW).unwrap();
+    deliver(&mut b, &frames(&mut a, NOW), NOW);
+    assert_eq!((stream.len(), stream.dropped()), (1, 1));
+    assert!(proofs(&frames(&mut b, NOW)).is_empty());
 }

@@ -52,11 +52,23 @@ pub(crate) enum LinkSend {
     Closed(Option<(InterfaceId, LinkPacket)>),
 }
 
-/// What the links produced: frames to send, and messages to deliver.
+/// A message or a finished transfer for one of the node's destinations.
+#[derive(Debug)]
+pub(crate) struct Arrival {
+    pub(crate) destination: Destination,
+    pub(crate) class: Priority,
+    pub(crate) payload: Vec<u8>,
+    /// A transfer's link and ID, to tell its sender whether the
+    /// destination's stream took it. `None` for a message.
+    pub(crate) transfer: Option<(LinkId, u32)>,
+}
+
+/// What the links produced: frames to send, arrivals to deliver in order,
+/// and answers to this node's own transfers.
 #[derive(Debug, Default)]
 pub(crate) struct Produced {
     pub(crate) frames: Vec<(InterfaceId, LinkPacket)>,
-    pub(crate) deliveries: Vec<(Destination, Priority, Vec<u8>)>,
+    pub(crate) arrivals: Vec<Arrival>,
     /// Answers to this node's transfers, by the link they came on (D137).
     pub(crate) answers: Vec<(LinkId, Answer)>,
 }
@@ -287,7 +299,8 @@ impl Links {
         // Transfers that stalled or ran out of time are refused (D26).
         for (link, transfer) in self.reassembly.poll(now_us) {
             if let Some(id) = self.info.get(&link).map(|info| info.id) {
-                self.reply(id, &Frame::Refuse { id: transfer }, now_us, &mut produced);
+                let refusal = self.reply(id, &Frame::Refuse { id: transfer }, now_us);
+                produced.frames.extend(refusal);
             }
         }
         closes.append(&mut produced.frames);

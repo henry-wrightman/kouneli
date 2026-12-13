@@ -295,3 +295,19 @@ fn res_1_an_exact_fit_evicts_nothing() {
     whole.deliver(&dest(1), None, Priority::Bulk, &[8; 17]);
     assert_eq!((one.len(), one.dropped()), (1, 1));
 }
+
+#[test]
+fn deliver_says_whether_the_message_was_queued() {
+    let inboxes = Inboxes::new(InboundConfig::new(1, 16));
+    assert!(!inboxes.deliver(&dest(1), None, Priority::Bulk, &msg(0)));
+    let stream = inboxes.stream(dest(1), &aspect("t.full"));
+    assert!(inboxes.deliver(&dest(1), None, Priority::Payment, &msg(1)));
+    assert!(!inboxes.deliver(&dest(1), None, Priority::Bulk, &msg(2)));
+    assert!(!inboxes.deliver(&dest(1), None, Priority::Control, &[9; 17]));
+    assert_eq!((stream.len(), stream.dropped()), (1, 2));
+    assert!(
+        inboxes.deliver(&dest(1), None, Priority::Control, &msg(3)),
+        "queued in the place of one it displaced"
+    );
+    assert_eq!((stream.len(), stream.dropped()), (1, 3));
+}

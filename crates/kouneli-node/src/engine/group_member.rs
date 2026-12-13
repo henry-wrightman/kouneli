@@ -18,6 +18,7 @@
 //! until its slot starts. It is the first frame handed out once the slot has
 //! started, and is dropped once the slot has ended, or its interface closes.
 //! It goes only if:
+//! - the stream of the destination it speaks for took the message (D138);
 //! - the sender's slot length is plausible here;
 //! - the proof budget can pay for it.
 
@@ -74,14 +75,21 @@ impl Engine {
             return;
         };
         self.seen.insert(hash);
-        let Some(own_rank) = self.own_rank(&group, &contents) else {
+        let Some((proven, own_rank)) = self.own_expected(&group, &contents) else {
             return;
         };
+        // The proof speaks for one destination, so it goes only if that
+        // one's stream took the message (D138).
+        let mut taken = false;
         for own in self.own_members(&group) {
-            self.inboxes
+            let queued = self
+                .inboxes
                 .deliver(&own, None, contents.class, &contents.message);
+            taken |= queued && own == proven;
         }
-        self.queue_group_proof(interface, &hash, &contents, own_rank, now);
+        if taken {
+            self.queue_group_proof(interface, &hash, &contents, own_rank, now);
+        }
     }
 
     /// This node's destinations in `group`, by their place in it.
@@ -98,15 +106,17 @@ impl Engine {
             .collect()
     }
 
-    /// The rank this node proves under: that of its lowest destination in
-    /// the group whose bit is set, if any.
-    fn own_rank(&self, group: &GroupId, contents: &GroupContents) -> Option<u8> {
+    /// The destination and rank this node proves under: its lowest
+    /// destination in the group whose bit is set, if any.
+    fn own_expected(&self, group: &GroupId, contents: &GroupContents) -> Option<(Destination, u8)> {
         let members = self.kouneli_mode.exchange.members(group)?;
         self.own_members(group)
-            .iter()
-            .filter_map(|own| member_index(members, own))
-            .filter_map(|index| rank(contents.expected, index))
-            .min()
+            .into_iter()
+            .filter_map(|own| {
+                let index = member_index(members, &own)?;
+                Some((own, rank(contents.expected, index)?))
+            })
+            .min_by_key(|(_, rank)| *rank)
     }
 
     /// Signs the proof of the packet with `hash`, and keeps it for its

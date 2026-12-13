@@ -13,10 +13,11 @@
 mod common;
 
 use common::{LINK, NOW, aspect, engine, keys};
+use kouneli_core::{InboundConfig, Inboxes};
 use kouneli_crypto::sha256;
 use kouneli_link::{LinkEvent, LinkId, LinkTable};
-use kouneli_node::Engine;
-use kouneli_route::Millis;
+use kouneli_node::{Capabilities, Engine};
+use kouneli_route::{Millis, RouterConfig};
 use kouneli_transfer::{Frame, Outgoing, STALL_US};
 use kouneli_types::limits::{MTU, TRANSFER_BYTES_MAX};
 use kouneli_types::{Destination, Priority};
@@ -222,4 +223,65 @@ fn receipts_and_refusals_from_an_initiator_are_ignored() {
     peer.send(&mut b, &refused(1), NOW);
     assert!(peer.hear(&mut b, NOW).is_empty());
     assert!(stream.is_empty());
+}
+
+/// A transfer whose last chunk comes late finishes in the same batch as a
+/// message sent after it, and still goes first (spec §12).
+#[test]
+fn a_transfer_finished_by_a_filled_gap_goes_before_a_later_message() {
+    let (mut b, stream, mut peer) = linked();
+    let mut all = frames(1, Priority::Bulk, &[5; 200]);
+    let last = all.pop().unwrap();
+    for frame in &all {
+        peer.send(&mut b, frame, NOW);
+    }
+    let late = peer.table.send(peer.id, &last, micros(NOW)).unwrap();
+    let message = kouneli_transfer::message(&[Priority::Bulk.rank(), 1]).unwrap();
+    peer.send(&mut b, &message, NOW);
+    assert!(stream.is_empty());
+    b.receive(LINK, &late.packet().encode(MTU).unwrap(), NOW);
+    assert_eq!(stream.try_recv().unwrap().payload.len(), 200);
+    assert_eq!(stream.try_recv().unwrap().payload.as_ref(), [1]);
+    assert_eq!(peer.hear(&mut b, NOW), [received(1)]);
+}
+
+#[test]
+fn a_transfer_dropped_by_a_full_stream_is_refused_not_received() {
+    let inboxes = Inboxes::new(InboundConfig::new(1, 500));
+    let mut b = Engine::new(keys(10), RouterConfig::default(), inboxes.clone()).unwrap();
+    assert!(b.open_interface(LINK, 10_000_000, false, NOW));
+    let to = b.register(&aspect(), NOW);
+    let stream = inboxes.stream(to, &aspect());
+    while b.next_frame(NOW).is_some() {}
+    let mut peer = Peer::open(&mut b, to);
+    assert!(inboxes.deliver(&to, None, Priority::Control, b"held"));
+    for frame in frames(1, Priority::Bulk, &[5; 200]) {
+        peer.send(&mut b, &frame, NOW);
+    }
+    assert_eq!(peer.hear(&mut b, NOW), [refused(1)]);
+    assert_eq!((stream.len(), stream.dropped()), (1, 1));
+}
+
+#[test]
+fn a_transfer_with_no_stream_is_refused() {
+    let (mut b, stream, mut peer) = linked();
+    drop(stream);
+    for frame in frames(1, Priority::Bulk, &[5; 200]) {
+        peer.send(&mut b, &frame, NOW);
+    }
+    assert_eq!(peer.hear(&mut b, NOW), [refused(1)]);
+}
+
+#[test]
+fn a_transfer_to_kouneli_node_is_refused_and_counted() {
+    let (mut b, _) = engine(10);
+    b.set_kouneli_mode(Capabilities::GROUPS, NOW);
+    let node = b.kouneli_node().unwrap();
+    while b.next_frame(NOW).is_some() {}
+    let mut peer = Peer::open(&mut b, node);
+    for frame in frames(1, Priority::Bulk, &[5; 200]) {
+        peer.send(&mut b, &frame, NOW);
+    }
+    assert_eq!(peer.hear(&mut b, NOW), [refused(1)]);
+    assert_eq!(b.kouneli_mode_dropped(), 1);
 }

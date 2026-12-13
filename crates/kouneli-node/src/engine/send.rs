@@ -5,6 +5,7 @@
 use kouneli_crypto::SHA256_LEN;
 use kouneli_link::{LinkPacket, seal_single};
 use kouneli_route::Millis;
+use kouneli_transfer::Frame;
 use kouneli_types::TRUNCATED_HASH_LEN;
 use kouneli_types::limits::MTU;
 use kouneli_types::{Destination, InterfaceId, Priority, SendError, SendReceipt};
@@ -14,7 +15,7 @@ use kouneli_wire::{
 };
 
 use super::{Engine, SINGLE_PAYLOAD_MAX, micros};
-use crate::links::{LinkSend, Produced};
+use crate::links::{Arrival, LinkSend, Produced};
 
 /// The interface a packet leaves by, and the relay it goes through.
 pub(super) type Route = (InterfaceId, Option<TransportId>);
@@ -256,10 +257,11 @@ impl Engine {
             .is_ok_and(|bytes| self.outbound.push(class, (interface, bytes)))
     }
 
-    /// Queues what the links produced, and delivers their messages. A retry
-    /// goes in the highest class of the messages waiting on it; handshake,
-    /// acknowledgement, keepalive and close packets in `control` (D31, D60).
-    pub(super) fn apply(&mut self, produced: Produced) {
+    /// Queues what the links produced, and delivers what arrived on them. A
+    /// retry goes in the highest class of the messages waiting on it;
+    /// handshake, acknowledgement, keepalive and close packets in `control`
+    /// (D31, D60).
+    pub(super) fn apply(&mut self, produced: Produced, now: Millis) {
         for (interface, packet) in produced.frames {
             let class = packet
                 .tag()
@@ -267,16 +269,35 @@ impl Engine {
                 .unwrap_or(Priority::Control);
             self.queue_link(class, interface, &packet);
         }
-        for (destination, class, payload) in produced.deliveries {
-            // Kouneli-mode messages come as single packets, never on a link.
-            if self.is_kouneli_node(&destination) {
-                self.drop_kouneli_message();
-                continue;
-            }
-            self.inboxes.deliver(&destination, None, class, &payload);
+        for arrival in produced.arrivals {
+            self.take_arrival(&arrival, now);
         }
         for (link, answer) in produced.answers {
             self.transfers.answer(link, answer);
+        }
+    }
+
+    /// Delivers a message or transfer from a link, and tells a transfer's
+    /// sender whether the destination's stream took it (D137, D138).
+    fn take_arrival(&mut self, arrival: &Arrival, now: Millis) {
+        // Kouneli-mode messages come as single packets, never on a link.
+        let queued = if self.is_kouneli_node(&arrival.destination) {
+            self.drop_kouneli_message();
+            false
+        } else {
+            self.inboxes
+                .deliver(&arrival.destination, None, arrival.class, &arrival.payload)
+        };
+        let Some((link, id)) = arrival.transfer else {
+            return;
+        };
+        let answer = if queued {
+            Frame::Received { id }
+        } else {
+            Frame::Refuse { id }
+        };
+        if let Some((interface, packet)) = self.links.reply(link, &answer, micros(now)) {
+            self.queue_link(Priority::Control, interface, &packet);
         }
     }
 }
