@@ -8,7 +8,7 @@
 //! | 0x02 | Chunk | 4-byte ID, then 1 to 404 bytes |
 //! | 0x03 | Abort, from the sender | 4-byte ID |
 //! | 0x04 | Refusal, from the receiver | 4-byte ID |
-//! | 0x05 | Receipt, from the receiver: the whole transfer arrived and checked (D137) | 4-byte ID |
+//! | 0x05 | Receipt, from the receiver: the whole transfer arrived, checked and was queued (D137, D138) | 4-byte ID |
 //!
 //! Numbers are big-endian. Parsing is exact: no trailing bytes, no empty
 //! chunks, nothing longer than a channel message allows.
@@ -66,8 +66,8 @@ pub enum Frame<'a> {
         /// The transfer.
         id: u32,
     },
-    /// The receiver has the whole transfer, checked against its hash
-    /// (D137).
+    /// The receiver has the whole transfer, checked against its hash, and
+    /// queued it for its application (D137, D138).
     Received {
         /// The transfer.
         id: u32,

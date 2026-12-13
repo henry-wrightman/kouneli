@@ -188,6 +188,7 @@ fn an_expected_member_delivers_once_and_proves_in_its_slot_alone() {
 #[test]
 fn a_proof_waits_for_an_interface_with_room_and_goes_with_its_slot() {
     let mut s = setup(None, None);
+    let _stream = s.stream(&aspect());
     let all = s.all();
     let own_rank = rank(expected_map(all), all[2]).unwrap();
     let (start, end) = (
@@ -342,9 +343,49 @@ fn a_node_with_two_destinations_delivers_to_each_and_proves_under_the_lowest() {
 fn res_1_proofs_waiting_for_their_slots_are_bounded() {
     assert_eq!(SLOT_PROOFS_MAX, 64);
     let mut s = setup(None, None);
+    let _stream = s.stream(&aspect());
     let all = s.all();
     for counter in 1..=65 {
         s.b.receive(LINK, &s.packet(counter, &all, SLOT), NOW);
     }
     assert_eq!(s.b.group_proofs_waiting(), SLOT_PROOFS_MAX);
+}
+
+/// The proof speaks for the lowest destination alone, so another's stream
+/// taking the message doesn't earn it (D138).
+#[test]
+fn another_destinations_stream_doesnt_prove_for_the_lowest() {
+    let mut s = setup(Some("ithrane.other"), None);
+    let extra = Aspect::new("ithrane.other").unwrap();
+    let mine = [s.own(&aspect()), s.own(&extra)];
+    let (lowest, other) = (*mine.iter().min().unwrap(), *mine.iter().max().unwrap());
+    let expected = [0, s.index(&lowest), s.index(&other)];
+    let taking = s.inboxes.stream(other, &extra);
+    s.b.receive(LINK, &s.packet(1, &expected, SLOT), NOW);
+    assert_eq!(messages(&taking).len(), 1);
+    assert_eq!(s.b.group_proofs_waiting(), 0);
+    // With the lowest not expected, the proof speaks for the other.
+    s.b.receive(LINK, &s.packet(2, &[0, s.index(&other)], SLOT), NOW);
+    assert_eq!(s.b.group_proofs_waiting(), 1);
+    let _lowest = s.inboxes.stream(lowest, &aspect());
+    s.b.receive(LINK, &s.packet(3, &expected, SLOT), NOW);
+    assert_eq!(s.b.group_proofs_waiting(), 2);
+}
+
+#[test]
+fn a_group_packet_not_admitted_to_a_stream_is_not_proven() {
+    let mut s = setup(None, None);
+    let all = s.all();
+    // No stream subscribed: not proven.
+    s.b.receive(LINK, &s.packet(1, &all, SLOT), NOW);
+    assert_eq!(s.b.group_proofs_waiting(), 0);
+    // Stream full of Control messages: a Consensus group packet drops and is not proven.
+    let stream = s.stream(&aspect());
+    let own = s.own(&aspect());
+    for _ in 0..kouneli_types::limits::INBOUND_STREAM_DEFAULT {
+        assert!(s.inboxes.deliver(&own, None, Priority::Control, b"c"));
+    }
+    s.b.receive(LINK, &s.packet(2, &all, SLOT), NOW);
+    assert_eq!(stream.dropped(), 1);
+    assert_eq!(s.b.group_proofs_waiting(), 0);
 }

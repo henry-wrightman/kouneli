@@ -103,8 +103,9 @@ impl Inboxes {
 
     /// Hands a received message to its stream, dropping by the section 12
     /// rule if the stream or the byte budget is full. The payload is copied,
-    /// so the budget counts exactly what is held. Returns false if no stream
-    /// has that destination or the node has closed.
+    /// so the budget counts exactly what is held. Returns whether the message
+    /// was queued: false if no stream has that destination, the node has
+    /// closed, or the arriving message was the one dropped.
     pub fn deliver(
         &self,
         destination: &Destination,
@@ -137,9 +138,10 @@ impl Inboxes {
         drop(guard);
         // Woken after the lock is released: an executor may poll inside
         // `wake()`, and that poll takes the lock again.
-        if let Some(notify) = wake {
-            notify.notify_waiters();
-        }
+        let Some(notify) = wake else {
+            return false;
+        };
+        notify.notify_waiters();
         true
     }
 

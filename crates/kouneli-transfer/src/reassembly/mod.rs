@@ -45,7 +45,8 @@ pub enum Delivered {
         /// That transfer.
         id: u32,
     },
-    /// The peer has the whole of one of this end's transfers (D137).
+    /// The peer has the whole of one of this end's transfers, and queued it
+    /// (D137, D138).
     Received {
         /// That transfer.
         id: u32,

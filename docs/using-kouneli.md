@@ -107,7 +107,7 @@ let receipt = network.send(&to, Priority::Payment, payload).await?;
 
 A successful send returns a `SendReceipt`. It starts `Pending` and changes once, to `Delivered` or `Unconfirmed`. Read it with `delivery()`, or wait with `delivered().await`.
 
-- **`Delivered`:** the destination's node took the message for its application, by a signed proof or the link's acknowledgement. It doesn't mean the application read it. Nor does it mean the message is still queued: a full stream may drop it after it was proven, and a link message to an aspect nobody subscribes to is acknowledged and then dropped (D47, D61).
+- **`Delivered`:** the destination's node took the message for its application, by a signed proof or the link's acknowledgement. It doesn't mean the application read it. Nor does it mean the message is still queued: later messages may displace it from a full stream before the application reads it. And a message sent over a link is acknowledged even if a full stream drops it as it arrives, or nobody subscribes to the aspect. That covers held sends and a group send's copies whenever a link to the recipient is open. Single packets, LoRa group packets and transfers aren't reported `Delivered` then (D61, D138).
 - **`Unconfirmed`:** no answer is coming. The wait ran out, the link closed, or the node stopped. It also comes when a frame never left the queue within 60 seconds, or when more than 1,024 receipts are waiting and this one is the oldest. The message may still have arrived, so an application that resends must cope with duplicates.
 
 A recipient that doesn't prove deliveries leaves single packets' receipts `Unconfirmed`, even when they arrived.
@@ -125,8 +125,8 @@ A transfer carries up to 8 MiB less one byte (`TRANSFER_PAYLOAD_MAX`) over the l
 - **Order:** transfers to one destination go one at a time, in the order sent. Messages to it still go meanwhile.
 - **Limits:** a node holds at most 4 transfers or 8 MiB per destination, and 32, or 32 MiB, in all, waiting or in progress. Past them the call returns `QueueFull`.
 - **Where it may go:** it needs a link, so a node with links turned off returns `NotPermitted`. An interface under 1 Mbit/s, such as LoRa, carries only transfers marked `Urgency::Necessary`; others return `NotPermitted`, also when the link already open to the destination is on such an interface.
-- **Receipt:** `Delivered` once the destination's node has the whole payload and has checked its hash. `Unconfirmed` if the destination refused it (its own limits, 8 MiB per sender and 32 MiB in all), the link closed, no answer came within 2 minutes of the last chunk, it took longer than 2 minutes plus its size at 512 bytes a second, or the node stopped.
-- **Room at the receiver:** a transfer counts against the receiver's inbound byte total like any message, so a busy receiver may drop a large one from its stream after it has all arrived. Its receipt still reads `Delivered`.
+- **Receipt:** `Delivered` once the destination's node has the whole payload, has checked its hash and has queued it for the application. `Unconfirmed` if the destination refused it (its own limits, 8 MiB per sender and 32 MiB in all, or no room in its stream), the link closed, no answer came within 2 minutes of the last chunk, it took longer than 2 minutes plus its size at 512 bytes a second, or the node stopped.
+- **Room at the receiver:** a transfer counts against the receiver's inbound byte total like any message, so a busy receiver may drop a large one after it has all arrived. It then refuses the transfer, and the receipt reads `Unconfirmed` (D138).
 - **Nothing is resumed:** a dropped transfer starts again only when the application sends it again. Transfers take no hold and aren't kept across restarts.
 
 ## Held sends
@@ -143,7 +143,7 @@ A held send never returns `NoPath`. It fails only with `PayloadTooLarge`, `HoldF
 3. Attempts are spaced at least one proof wait apart, doubling up to an hour. If an attempt goes unsettled, the next usually waits for the next announce, about 10 minutes.
 4. It stops when the recipient settles an attempt, when the hold ends (7 days at most), or after 16 attempts.
 
-- **Settling:** the link's acknowledgement settles an attempt, and so does the recipient's proof. A recipient that doesn't prove deliveries never settles a single packet. It gets up to 16 copies, and the receipt ends `Unconfirmed`. Turn proofs on at nodes that receive held sends.
+- **Settling:** the link's acknowledgement settles an attempt, and so does the recipient's proof. A recipient that doesn't prove deliveries never settles a single packet. It gets up to 16 copies, and the receipt ends `Unconfirmed`. Turn proofs on at nodes that receive held sends. A recipient whose stream is full doesn't prove an attempt it drops, so the message is tried again; over an open link the attempt is acknowledged all the same, and the hold ends `Delivered`.
 - **Duplicates:** a held message may arrive more than once, since a proof can be lost after its message arrived. Make held messages safe to apply twice, for example by carrying an id.
 - **Restarts:** held messages aren't kept across a restart of the sending node.
 - **Limits:** 32 held per destination and 512 in all. Past either, the send returns `HoldFull`.

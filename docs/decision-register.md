@@ -1061,7 +1061,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **`kouneli-core`** re-exports `Delivery` and `ReceiptResolver`, so applications and test backends need not depend on `kouneli-types`.
   - **The store is required.** `Node::start(keys, inbound, store)` and `Node::start_with(keys, inbound, options, store)` take an `EmissionStore`, and `start_with_store` is gone. Tests give each node its own private directory.
 - **What it doesn't do:**
-  - **Say the application read it.** `Delivered` means the destination's node accepted the message for its application; a full stream may still drop it under the §12 rule. A link message to a destination with no stream is acknowledged, and dropped, while a single packet to one isn't proven.
+  - **Say the application read it.** `Delivered` means the destination's node accepted the message for its application; a full stream may still drop it under the §12 rule. A link message to a destination with no stream is acknowledged, and dropped, while a single packet to one isn't proven. *Narrowed by D138: a single packet, group packet or transfer that a full stream drops as it arrives isn't reported `Delivered`.*
   - **Spare relays' verification.** A transport node verifies each proof it passes back (spec §8, D48) from the same budget announces use: 20 a second per interface and 100 per node. With proving on by default, a relay forwarding many single packets spends that budget on proofs, and its announces can wait. *Resolved by D62: proofs have budgets of their own.*
   - **Time from transmission.** The proof wait counts from the send call, not from when the packet leaves. On a slow radio, a queued packet plus the proof's way back can take longer than 10 seconds, so its receipt reads `Unconfirmed` though it arrived; `proof_wait` can be raised. Relays remember packets for 60 seconds, so a wait set above that gets no proof through a relay. *Resolved on 2026-11-20: the wait starts when the packet's frame leaves the engine's queue. A packet that never leaves, its frame lost with its interface or never reached, is unconfirmed after `QUEUE_WAIT_MAX`, 60 seconds from when it was queued (provisional).*
   - **Say it was lost.** `Unconfirmed` means no answer is coming. The message may have arrived, for example at a node that doesn't prove.
@@ -2503,7 +2503,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
     - A finished transfer goes to the destination's stream like a message. Its bytes count against the inbound total (D8), so one larger than the room left there is dropped as a full stream would drop it. That room is 8 MiB at most, and is configured per node.
     - The responder answers on the link with a refusal for each transfer refused or dropped, stalls included. The node calls `poll` on each tick and `drop_peer` when the link closes, and `Reassembly::next_deadline` joins the node's next wake.
   - **A new frame, 0x05 *received*, by ID.**
-    - The responder sends it once a transfer's payload checks, whether or not a stream took it, as D61's acknowledgement does for a message.
+    - The responder sends it once a transfer's payload checks, whether or not a stream took it, as D61's acknowledgement does for a message. *Changed by D138: only once a stream took it, and a refusal otherwise.*
     - It, a refusal and an abort go untagged, in `control`. At most one goes back per frame received, never more. A peer sending chunks for IDs already refused or finished gets a refusal for each, within the link's window.
     - It is needed because an acknowledgement of the last chunk can arrive before a refusal of the transfer's start, so acknowledgements alone would settle a refused transfer `Delivered`.
   - **The initiator** delivers nothing from a link still (D31). It reads only *received* and refusals for its own transfers, and ignores anything else.
@@ -2524,8 +2524,28 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **Fairness at the receiver** beyond D26's per-link limits: a peer with several links can reserve more.
   - **Groups.** There is no `send_group` for transfers.
   - **Interop.** The reference's own transfer protocol isn't spoken (D26).
-  - **Spare the receiver's stream.** A transfer near 8 MiB needs nearly the whole inbound total free, so a busy receiver drops it after it has all arrived. The sender's receipt still reads `Delivered`, as for a message a full stream drops (D61).
+  - **Spare the receiver's stream.** A transfer near 8 MiB needs nearly the whole inbound total free, so a busy receiver drops it after it has all arrived. The sender's receipt still reads `Delivered`, as for a message a full stream drops (D61). *Changed by D138: the receiver refuses it, and the receipt reads `Unconfirmed`.*
 - **Revisit when:** Ithrane's state sync measures transfers; applications need cancelling or resuming; or links identify their initiator, which would key reassembly by peer (D25, D26).
+
+### D138. A message dropped as it arrives isn't reported delivered
+
+- **Why:** spec §12 says `Delivered` means the destination's node accepted the message for its application. But `Inboxes::deliver` said only whether a stream existed, so a node proved a message that its own full stream had just dropped, and answered *received* for a transfer no stream took (D137). The sender then had no reason to send again, and a held message (D77) was given up as delivered.
+- **Choice:**
+  - **`deliver` says whether the message was queued.** It is false when no stream has the destination, when the node has closed, and when the arriving message is the one §12's rule drops. Which message is dropped doesn't change.
+  - **Single packets** are proven only when queued. A held message whose attempt was dropped stays held, and goes again on the recipient's next newer announce, about 10 minutes later (ADR 0012).
+  - **Group packets** are proven only when the stream of the destination the proof speaks for, the node's lowest expected one in the group, took the message. This matches §11, where a member proves a group packet as a single packet is proven. Otherwise the sender sends a copy at the deadline.
+  - **Transfers** are answered *received* only when queued, and refused otherwise, `ami.node`'s included. The wire doesn't change: *refuse* is D26's.
+  - **Order.** A link's messages and finished transfers go to the streams in the order they arrived, as before. The answer follows each delivery.
+  - **The spec (a protected change).** §12 said a transfer's receipt is `Delivered` once the destination's node has the payload and has checked it. The human's patch adds that its stream has taken it.
+- **What it costs:**
+  - **On air.** A group member with a full stream, or none, proves nothing, so the sender's copy follows, and the member isn't expected again until it accepts the key again (D93). One that stays that way can cost a key message, an acceptance and a wasted slot about once an hour while group sends go on.
+  - **What a peer can learn.** An answer now depends on the room left, so a peer can tell whether a stream is full, and by sending transfers of different sizes about how many bytes the node has free, other streams' use included. Each try costs it the whole payload.
+- **What it doesn't do:**
+  - **Cover link messages.** `kouneli-link` acknowledges a message before the node reads its class, and may hold it behind a gap meanwhile. A link message a full stream drops therefore still reads `Delivered`. That includes a held message's attempt, and a group send's copy to a member no group packet covers, when a link to the recipient is open. Holding the acknowledgement back would close the links of an application that reads slowly, after five tries; a refusal of its own needs a new frame, and receipts that wait for it.
+  - **Say a message stays queued.** One proven may still be displaced by a later message of its class or a higher one (§12), before the application reads it.
+  - **Let a stream displace another's messages.** An earlier draft let a higher class make room in the total by dropping lower classes from other streams. A sender chooses its message's class (D9), so anyone who reached one stream could have emptied the rest.
+- **Alternatives:** proving first and documenting the loss, as D61 and D137 did, which leaves senders no way to tell.
+- **Revisit when:** an application needs link messages' receipts to say the same, or sending copies to members with full streams costs too much air on real radios.
 
 ## Deferred past the MVP
 

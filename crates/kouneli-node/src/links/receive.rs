@@ -2,16 +2,16 @@
 //! D137), answers to its own transfers, acknowledgements that settle
 //! receipts (D61), and closes.
 
-use kouneli_link::{LinkEvent, LinkId, Output};
+use kouneli_link::{LinkEvent, LinkId, LinkPacket, Output};
 use kouneli_transfer::{Delivered, Frame};
-use kouneli_types::{Destination, Priority};
+use kouneli_types::{Destination, InterfaceId, Priority};
 
-use super::{Links, Produced};
+use super::{Arrival, Links, Produced};
 
 /// What a link's responder said of one of this node's transfers (D137).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Answer {
-    /// It has the whole transfer, checked.
+    /// It has the whole transfer, checked and queued for its application.
     Received(u32),
     /// It refused or dropped it.
     Refused(u32),
@@ -69,9 +69,10 @@ impl Links {
         }
     }
 
-    /// Takes one frame on a responder's link. A finished transfer is
-    /// delivered and the sender told it arrived; one refused or dropped,
-    /// or with no class, is refused back (D26, D137).
+    /// Takes one frame on a responder's link. A finished transfer goes on
+    /// with its ID, so the node answers once the stream takes or drops it;
+    /// one refused or dropped here, or with no class, is refused back (D26,
+    /// D137, D138).
     fn take_frame(
         &mut self,
         id: LinkId,
@@ -82,61 +83,59 @@ impl Links {
     ) {
         let reply = match self.reassembly.receive(id.destination(), bytes, now_us) {
             Ok(Some(Delivered::Message(body))) => {
-                produced.deliveries.extend(delivery(destination, body));
+                produced.arrivals.extend(arrival(destination, body, None));
                 None
             }
             Ok(Some(Delivered::Transfer {
                 id: transfer,
                 payload,
-            })) => Some(match delivery(destination, payload) {
-                Some(delivered) => {
-                    produced.deliveries.push(delivered);
-                    Frame::Received { id: transfer }
+            })) => match arrival(destination, payload, Some((id, transfer))) {
+                Some(arrival) => {
+                    produced.arrivals.push(arrival);
+                    None
                 }
-                None => Frame::Refuse { id: transfer },
-            }),
+                None => Some(Frame::Refuse { id: transfer }),
+            },
             Ok(_) => None,
             Err(refused) => refused.id.map(|transfer| Frame::Refuse { id: transfer }),
         };
-        if let Some(reply) = reply {
-            self.reply(id, &reply, now_us, produced);
-        }
+        let reply = reply.and_then(|frame| self.reply(id, &frame, now_us));
+        produced.frames.extend(reply);
     }
 
-    /// Sends a responder's answer on link `id`. It goes untagged, so the
-    /// node queues it in `control` (D60, D137). One the link can't take now
-    /// is dropped: the sender stops waiting for it once its transfer goes
-    /// quiet.
-    pub(super) fn reply(
+    /// A responder's answer on link `id`, and the interface it goes on. It
+    /// goes untagged, so the node queues it in `control` (D60, D137). One
+    /// the link can't take now is dropped: the sender stops waiting for it
+    /// once its transfer goes quiet.
+    pub(crate) fn reply(
         &mut self,
         id: LinkId,
         frame: &Frame<'_>,
         now_us: u64,
-        produced: &mut Produced,
-    ) {
-        let Some(info) = self.info.get(&id.destination()) else {
-            return;
-        };
-        let interface = info.interface;
-        let Ok(bytes) = frame.encode() else {
-            return;
-        };
-        if let Ok(packet) = self.table.send_tagged(id, &bytes, None, now_us) {
-            produced.frames.push((interface, packet));
-        }
+    ) -> Option<(InterfaceId, LinkPacket)> {
+        let interface = self.info.get(&id.destination())?.interface;
+        let bytes = frame.encode().ok()?;
+        let packet = self.table.send_tagged(id, &bytes, None, now_us).ok()?;
+        Some((interface, packet))
     }
 }
 
 /// A message or transfer for `destination`, its class byte taken off (D29),
 /// or `None` if it has no class.
-fn delivery(
+fn arrival(
     destination: Destination,
     mut body: Vec<u8>,
-) -> Option<(Destination, Priority, Vec<u8>)> {
+    transfer: Option<(LinkId, u32)>,
+) -> Option<Arrival> {
     let &rank = body.first()?;
     let &class = Priority::ALL.get(usize::from(rank))?;
     body.drain(..1);
-    Some((destination, class, body))
+    Some(Arrival {
+        destination,
+        class,
+        payload: body,
+        transfer,
+    })
 }
 
 /// A responder's answer to one of this node's transfers, if `bytes` is
