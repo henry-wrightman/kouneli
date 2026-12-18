@@ -182,3 +182,17 @@ test("a stopped node ends what waits on it", async (t) => {
   throwsWith(() => a.connect("ws://127.0.0.1:9/"), "closed");
   assert.equal(a.connection, "none");
 });
+
+test("a kept identity needs a browser's storage, and checks its arguments first", async (t) => {
+  // Node has no IndexedDB or Web Locks; `just browser-test` covers them.
+  await rejectsWith(KouneliNode.startKept("main"), "no_storage");
+  await rejectsWith(KouneliNode.startKept("main", { wait: true }), "no_storage");
+  await rejectsWith(KouneliNode.startKept(""), "invalid_name");
+  await rejectsWith(KouneliNode.startKept("a".repeat(65)), "invalid_name");
+  await rejectsWith(KouneliNode.startKept("main", { wait: "yes" }), "invalid_input");
+  await rejectsWith(KouneliNode.startKept("main", { inboundCapacity: 0 }), "invalid_input");
+  const a = KouneliNode.start();
+  t.after(() => a.free());
+  assert.equal(a.storagePersisted, undefined);
+  assert.equal(a.status().emissionWritesFailed, 0);
+});

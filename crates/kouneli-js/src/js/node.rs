@@ -1,5 +1,5 @@
-//! `KouneliNode`: a browser node, its identity for this page load, and its
-//! one connection to a gateway.
+//! `KouneliNode`: a browser node, its identity for this page load or kept
+//! in the origin's storage, and its one connection to a gateway.
 
 use std::rc::Rc;
 
@@ -8,12 +8,13 @@ use kouneli_core::{Destination, InboundConfig};
 use kouneli_wasm::{BrowserNode, ConnectError, ConnectionState, StartError};
 use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
+use wasm_bindgen_futures::future_to_promise;
 
 use super::{Keep, KouneliNetwork, aspect, error, hash, invalid, number, object};
 use crate::kinds::{self, Extra};
 
 /// A browser node: the engine on this page's event loop, with keys made for
-/// this page load (ADR 0014).
+/// this page load or kept in the origin's IndexedDB (ADR 0014).
 #[wasm_bindgen]
 #[derive(Debug)]
 pub struct KouneliNode(Keep);
@@ -33,6 +34,31 @@ impl KouneliNode {
         BrowserNode::start(inbound)
             .map(|node| Self(Rc::new(node)))
             .map_err(|e| error((start_kind(e), Extra::None), &e.to_string()))
+    }
+
+    /// Starts a node as the identity kept under `name` in the origin's
+    /// IndexedDB, made the first time (ADR 0014, D141). It holds a Web Lock
+    /// on the identity while it runs. `options` may give `inboundCapacity`,
+    /// as `start` does, and `wait`: true to wait for another tab or worker
+    /// to let go of the identity rather than fail with `held`.
+    ///
+    /// # Errors
+    ///
+    /// Rejects with `invalid_input` for bad options; `invalid_name` for a
+    /// name that is empty, over 64 bytes or has a control character;
+    /// `no_storage` without IndexedDB or Web Locks, as in Node; `held`;
+    /// `storage` if either fails; `malformed` if what is stored isn't keys
+    /// or a time, which is left as it is; or as `start`.
+    #[wasm_bindgen(js_name = startKept)]
+    pub fn start_kept(name: String, options: Option<js_sys::Object>) -> js_sys::Promise {
+        future_to_promise(async move {
+            let inbound = inbound(options.as_ref())?;
+            let wait = flag(options.as_ref(), "wait")?;
+            BrowserNode::start_kept(&name, wait, inbound)
+                .await
+                .map(|node| Self(Rc::new(node)).into())
+                .map_err(|e| error((start_kind(e), Extra::None), &e.to_string()))
+        })
     }
 
     /// The node's §12 API. It keeps the node running while it is held.
@@ -97,7 +123,19 @@ impl KouneliNode {
             ("connectionsFailed", number(failed)),
             ("connectionsRefused", number(refused)),
             ("packetsDropped", number(self.0.packets_dropped())),
+            (
+                "emissionWritesFailed",
+                number(self.0.emission_writes_failed()),
+            ),
         ])
+    }
+
+    /// For a kept identity, whether the browser keeps the origin's storage
+    /// until the user clears it, once it has answered; otherwise
+    /// `undefined`. Without it the browser may clear the identity.
+    #[wasm_bindgen(getter, js_name = storagePersisted)]
+    pub fn storage_persisted(&self) -> Option<bool> {
+        self.0.storage_persisted()
     }
 
     /// Whether the node has stopped.
@@ -149,6 +187,11 @@ const fn start_kind(error: StartError) -> &'static str {
         StartError::NoClock => "no_clock",
         StartError::Random => "random",
         StartError::Config => "config",
+        StartError::Name => "invalid_name",
+        StartError::NoStorage => "no_storage",
+        StartError::Held => "held",
+        StartError::Storage => "storage",
+        StartError::Malformed => "malformed",
         _ => "unsupported",
     }
 }
@@ -161,4 +204,19 @@ fn connect_error(e: ConnectError) -> JsValue {
         _ => "unsupported",
     };
     error((kind, Extra::None), &e.to_string())
+}
+
+/// The boolean `options` gives as `key`, or false.
+fn flag(options: Option<&js_sys::Object>, key: &str) -> Result<bool, JsValue> {
+    let Some(options) = options else {
+        return Ok(false);
+    };
+    let value = Reflect::get(options, &JsValue::from_str(key))
+        .map_err(|_| invalid("options can't be read"))?;
+    if value.is_undefined() {
+        return Ok(false);
+    }
+    value
+        .as_bool()
+        .ok_or_else(|| invalid(&format!("{key} is true or false")))
 }
