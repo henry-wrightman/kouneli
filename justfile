@@ -46,7 +46,7 @@ feature *crates: quick
 check:
     tools/testing/heavy.sh just _check
 
-_check: fmt-check lint xtask docs test deny android-check wasm-check wasm-test js-test browser-test
+_check: fmt-check lint xtask docs test deny android-check wasm-check wasm-test js-test browser-test vectors-browser-test
 
 # Once per pull request, after its reviews: `check`, then mutation testing
 # of the protocol code changed since `base`. The interop suite runs too when
@@ -229,6 +229,7 @@ wasm-check:
     cargo clippy -p kouneli-wasm --all-targets --all-features --target wasm32-unknown-unknown --locked -- -D warnings
     cargo clippy -p kouneli-js --target wasm32-unknown-unknown --locked -- -D warnings
     cargo clippy -p kouneli-js --all-targets --all-features --target wasm32-unknown-unknown --locked -- -D warnings
+    cargo clippy -p kouneli-vectors --all-targets --target wasm32-unknown-unknown --locked -- -D warnings
 
 # The browser node's tests in WebAssembly, under Node (D139). Needs Node 22
 # or later, and wasm-bindgen-test-runner at the lockfile's wasm-bindgen
@@ -286,6 +287,61 @@ browser-test:
         cargo test -p kouneli-wasm --features pipe --test browser --target wasm32-unknown-unknown --locked 2>&1 | tee "$log"
     grep -q 'Running headless tests in Chrome' "$log" || { echo "browser-test: the tests didn't run in Chrome" >&2; exit 1; }
     grep -Eq 'test result: ok\. [1-9][0-9]* passed' "$log" || { echo "browser-test: no test passed" >&2; exit 1; }
+
+# The API vectors in headless Chrome (D142): each case's nodes are browser
+# nodes joined through a real `kounelid` gateway, started afresh for each
+# vector file, within its shared budgets (D117). Needs what browser-test needs.
+vectors-browser-test:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    want="$(awk '/^name = "wasm-bindgen"$/ {getline; gsub(/"/, "", $3); print $3}' Cargo.lock)"
+    have="$(wasm-bindgen-test-runner --version 2>/dev/null | awk '{print $2}' || true)"
+    [ "$have" = "$want" ] || { echo "vectors-browser-test: needs wasm-bindgen-test-runner $want, found '${have:-none}': cargo install wasm-bindgen-cli --version $want --locked" >&2; exit 1; }
+    driver="${CHROMEDRIVER:-$(command -v chromedriver || true)}"
+    [ -n "$driver" ] && [ -x "$driver" ] || { echo "vectors-browser-test: needs chromedriver for your Chrome, on the PATH or in CHROMEDRIVER" >&2; exit 1; }
+    cargo build -p kounelid --locked
+    target="$(cargo metadata --format-version 1 --no-deps --locked | sed -E 's/.*"target_directory":"([^"]*)".*/\1/')"
+    port="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+    work="$(mktemp -d)"
+    pid=""
+    gateway_log=""
+    # On failure, the gateway's log; then stop it and clean up.
+    trap 'status=$?; [ "$status" -ne 0 ] && [ -n "$gateway_log" ] && cat "$gateway_log" >&2; [ -n "$pid" ] && kill "$pid" 2>/dev/null; rm -rf "$work"' EXIT
+    # The test reads the gateway's URL at build time.
+    export KOUNELI_GATEWAY="ws://127.0.0.1:$port"
+    # The runner tries other browsers' drivers before Chrome's: none of them.
+    run_test() {
+        env -u GECKODRIVER -u SAFARIDRIVER -u MSEDGEDRIVER -u GECKODRIVER_REMOTE -u SAFARIDRIVER_REMOTE \
+            -u CHROMEDRIVER_REMOTE -u MSEDGEDRIVER_REMOTE \
+            CHROMEDRIVER="$driver" CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner \
+            WASM_BINDGEN_TEST_TIMEOUT=300 \
+            cargo test -p kouneli-vectors --test browser --target wasm32-unknown-unknown --locked -- "$1" 2>&1 | tee "$work/log"
+        grep -q 'Running headless tests in Chrome' "$work/log" || { echo "vectors-browser-test: $1 didn't run in Chrome" >&2; exit 1; }
+        grep -Eq 'test result: ok\. 1 passed' "$work/log" || { echo "vectors-browser-test: $1 didn't pass" >&2; exit 1; }
+    }
+    run_test every_file_has_a_test
+    i=0
+    for file in spec/vectors/api/*.toml; do
+        name="$(basename "$file" .toml | tr - _)"
+        # Short paths: the control socket's must fit in 104 bytes.
+        i=$((i + 1))
+        data="$work/d$i"
+        gateway_log="$work/d$i.log"
+        mkdir -m 700 "$data"
+        "$target/debug/kounelid" run --data "$data" --transport --gateway "127.0.0.1:$port" > "$gateway_log" 2>&1 &
+        pid=$!
+        ready=""
+        for _ in $(seq 100); do
+            if grep -q 'browser gateway on' "$gateway_log"; then ready=1; break; fi
+            kill -0 "$pid" 2>/dev/null || { echo "vectors-browser-test: kounelid stopped before its gateway opened" >&2; exit 1; }
+            sleep 0.1
+        done
+        [ -n "$ready" ] || { echo "vectors-browser-test: kounelid's gateway didn't open within 10 s" >&2; exit 1; }
+        run_test "api_2_browser_nodes_pass_$name"
+        kill "$pid" 2>/dev/null || { echo "vectors-browser-test: kounelid stopped during $name" >&2; exit 1; }
+        wait "$pid" 2>/dev/null || true
+        pid=""
+    done
 
 # Builds `kouneli-ffi` for each Android target and writes its Kotlin, into
 # target/android: jniLibs/<abi>/libkouneli_ffi.so for an Android library, and

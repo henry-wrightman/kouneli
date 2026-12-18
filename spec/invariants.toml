@@ -212,6 +212,12 @@ text = "The real backends and the simulator pass the same API conformance vector
 tests = [
     "kouneli-runner::api_vectors::api_2_the_simulator_passes_every_vector",
     "kouneli-runner::api_vectors::api_2_real_nodes_over_tcp_pass_every_vector",
+    "kouneli-vectors::browser::api_2_browser_nodes_pass_announce_data",
+    "kouneli-vectors::browser::api_2_browser_nodes_pass_groups",
+    "kouneli-vectors::browser::api_2_browser_nodes_pass_hold",
+    "kouneli-vectors::browser::api_2_browser_nodes_pass_inbound_bounded",
+    "kouneli-vectors::browser::api_2_browser_nodes_pass_payload_limit",
+    "kouneli-vectors::browser::api_2_browser_nodes_pass_subscribe_and_peers",
 ]
 
 [[invariant]]

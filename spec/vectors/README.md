@@ -18,8 +18,9 @@ One TOML file per behaviour under `api/`. Each file has:
 
 ## Nodes and destinations
 
-Every node in a case is reachable from every other node over one simulated
-link with no loss. A node proves delivery only of what it hands to a stream
+Every node in a case is reachable from every other node with no loss:
+directly, as in the simulator and over TCP, or through one relay, as browser
+nodes reach each other through a gateway (D142). A node proves delivery only of what it hands to a stream
 (spec §10), so a held send to a node that hasn't subscribed stays held. `to = "b"` means node `b`'s destination for the step's
 `aspect` (spec §5).
 

@@ -19,6 +19,8 @@ const CHECK: &str = "arch";
 const HARNESS: &str = "xtask";
 /// Any crate may use the simulator in its tests (dev-dependencies only).
 const SIM: &str = "kouneli-sim";
+/// Any crate may run the API vectors in its tests (dev-dependencies only, D142).
+const VECTORS: &str = "kouneli-vectors";
 
 pub fn check(ctx: &Ctx, report: &mut Report) -> Result<(), String> {
     let rules = spec_table::load(ctx)?;
@@ -106,7 +108,8 @@ fn edge_problem(from: &str, rule: Option<&CrateRule>, to: &str, kind: DepKind) -
     }
     // A crate missing from the table is already reported by `check_members`.
     let rule = rule?;
-    let allowed = rule.allowed.iter().any(|a| a == to) || (kind == DepKind::Dev && to == SIM);
+    let allowed = rule.allowed.iter().any(|a| a == to)
+        || (kind == DepKind::Dev && (to == SIM || to == VECTORS));
     let listed = if rule.allowed.is_empty() {
         "none".to_owned()
     } else {
