@@ -8,8 +8,9 @@ Agreed with the human on 2026-11-18, for Kouneli and Ithrane alike. The full sui
 | --- | --- | --- |
 | `just quick` | While iterating, and in the Stop hook | Format, Clippy, harness checks, and the unit tests (`--lib`) of the crates changed since `origin/main` |
 | `just feature [crates]` | When a piece of a feature is done, before a review | `quick`, then every test of the changed crates, or of the ones named |
-| `just check` | Once per pull request, inside `gate` | Format, Clippy, harness checks, docs, every test of every crate, the supply chain, Clippy on `kouneli-ffi` for each Android target (`android-check`), and Clippy on the engine for WebAssembly (`wasm-check`) |
+| `just check` | Once per pull request, inside `gate` | Format, Clippy, harness checks, docs, every test of every crate, the supply chain, Clippy on `kouneli-ffi` for each Android target (`android-check`), Clippy on the engine and the browser node for WebAssembly (`wasm-check`), and the browser node's tests there (`wasm-test`) |
 | `just gate [base]` | Once per pull request, after its reviews | `check`, then mutation testing of the protocol code changed since `base` |
+| `just wasm-test` | Inside `check`; alone when `kouneli-wasm` changes. Needs Node 22 or later and `wasm-bindgen-test-runner` at the lockfile's `wasm-bindgen` version | The browser node's tests in WebAssembly, under Node (D139) |
 | `just interop` | When the wire format or the daemon changed | The interop suite against the pinned reference (ADR 0004) |
 | `just kotlin-check` | When the bindings or the vectors change; needs a JDK 17 or later | The API vectors (API-2) through the generated Kotlin on the host JVM, with the pinned Gradle wrapper (ADR 0008) |
 | `just android-library` | When `android/kouneli` or the bindings change; needs a JDK and the Android SDK at `ANDROID_HOME` | The Android library's unit tests and lint, and its AAR (ADR 0007, 0009) |

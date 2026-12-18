@@ -135,9 +135,8 @@ A radio in the `amateur` region must identify the station with the operator's ca
 - **Connections:** at most `--gateway-connections`, 16 unless given and at most 32. One more is closed at once. Behind a proxy every connection comes from the proxy, so limit clients there if you need to.
 - **Shared budgets:** besides each connection's own, all of them together get two peers' worth of announce checks, proof checks, checks on their links with the node, and new destinations, so a crowd of browsers can't take what the node's peers need (D117).
 - **Keeping connections open:** the gateway pings every 30 seconds, and closes a connection that sends no valid packet and answers no ping for 10 minutes, or doesn't read for 30 seconds while there is traffic for it. A request must upgrade within 10 seconds.
-- **Not yet:**
-  - **a node for pages to run.** The browser's node, `kouneli-wasm`, is still to come, so nothing in a page uses the gateway today;
-  - **keeping browsers' announces off radios.** They're relayed onto radio interfaces as well as IP ones. That comes before a gateway faces the internet.
+- **Browsers' announces stay off radios:** they're relayed onto the node's IP interfaces only, as radio airtime is scarce. A radio node reaches a browser by asking for its path (D135).
+- **Not yet: a page that uses it.** The browser's node, `kouneli-wasm`, runs from Rust compiled to WebAssembly (D139); its JavaScript bindings come next.
 
 ## Talking to a running daemon
 
