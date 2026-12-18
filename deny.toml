@@ -98,6 +98,7 @@ allow = [
     "kouneli-types",
     "kouneli-ws",
     "kouneli-wasm",
+    "kouneli-js",
     "kouneli-crypto",
     "kouneli-wire",
     "kouneli-radio",
@@ -242,14 +243,15 @@ allow = [
     # the human on 2026-11-21 by applying this list. No WebSocket library: its
     # rand would turn on rand_core's OS RNG, banned below, so kouneli-ws writes the
     # server side itself and needs only SHA-1, through kouneli-crypto. The rest is
-    # for wasm32 only, in kouneli-wasm, and getrandom's `js` feature in kouneli-crypto.
+    # for wasm32 only, in kouneli-wasm and its JavaScript bindings, kouneli-js (D140),
+    # and getrandom's `js` feature in kouneli-crypto.
     { crate = "sha1@0.10", reason = "kouneli-crypto: SHA-1 for the WebSocket handshake's accept key only, not protocol crypto" },
-    { crate = "wasm-bindgen@0.2", reason = "kouneli-wasm, wasm32 only: Rust and JavaScript bindings for the browser node" },
+    { crate = "wasm-bindgen@0.2", reason = "kouneli-wasm and kouneli-js, wasm32 only: Rust and JavaScript bindings for the browser node" },
     { crate = "wasm-bindgen-macro@0.2", reason = "build time only: required by wasm-bindgen" },
     { crate = "wasm-bindgen-macro-support@0.2", reason = "build time only: required by wasm-bindgen-macro" },
     { crate = "wasm-bindgen-shared@0.2", reason = "required by wasm-bindgen" },
-    { crate = "wasm-bindgen-futures@0.4", reason = "kouneli-wasm, wasm32 only: promises for send and recv" },
-    { crate = "js-sys@0.3", reason = "kouneli-wasm, wasm32 only: JavaScript's built-ins; also getrandom's js feature" },
+    { crate = "wasm-bindgen-futures@0.4", reason = "kouneli-wasm and kouneli-js, wasm32 only: promises for send and recv" },
+    { crate = "js-sys@0.3", reason = "kouneli-wasm and kouneli-js, wasm32 only: JavaScript's built-ins; also getrandom's js feature" },
     { crate = "web-sys@0.3", reason = "kouneli-wasm, wasm32 only: the browser's WebSocket, timers and clock" },
     { crate = "bumpalo@3", reason = "build time only: required by wasm-bindgen-macro-support" },
     { crate = "rustversion@1", reason = "build time only: required by wasm-bindgen" },

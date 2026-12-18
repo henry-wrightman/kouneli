@@ -8,7 +8,8 @@
 //!
 //! `BrowserNode` starts one, with an identity for this page load, and
 //! hands out the section 12 API as a [`BrowserNetwork`]. The JavaScript
-//! bindings, kept keys and the Web Lock come later (ADR 0014 decision 5).
+//! bindings are `kouneli-js` (D140); kept keys and the Web Lock come later
+//! (ADR 0014 decision 5).
 //!
 //! Only WebAssembly has the browser's APIs. Natively the crate is its
 //! driver's rules, which its tests run.
