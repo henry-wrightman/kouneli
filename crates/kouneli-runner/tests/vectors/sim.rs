@@ -11,7 +11,7 @@ use kouneli_core::{
 };
 use kouneli_sim::{LinkConfig, SimNet, SimNode};
 
-use super::{Case, Harness};
+use kouneli_vectors::{Case, Harness};
 
 pub struct SimHarness {
     net: SimNet,
@@ -61,10 +61,9 @@ impl Harness for SimHarness {
         let stream = self.node(node).network().subscribe(aspect);
         self.streams
             .insert((node.to_owned(), aspect.to_string()), stream);
-        self.destination(node, aspect);
     }
 
-    fn destination(&mut self, node: &str, aspect: &Aspect) -> Destination {
+    async fn destination(&mut self, node: &str, aspect: &Aspect) -> Destination {
         let destination = self.node(node).register(aspect);
         if self
             .registered
@@ -100,20 +99,22 @@ impl Harness for SimHarness {
         let payload = Bytes::from(payload);
         // A plain send goes through `send`, so both calls are covered.
         let sent = if hold.is_zero() {
-            super::ready(network.send(to, class, payload))
+            kouneli_vectors::ready(network.send(to, class, payload))
+                .expect("sends are ready at once")
         } else {
             let options = SendOptions::new().hold(hold);
-            super::ready(network.send_with(to, class, payload, &options))
+            kouneli_vectors::ready(network.send_with(to, class, payload, &options))
+                .expect("sends are ready at once")
         };
         sent.map(|_| ())
     }
 
-    fn settle(&mut self) {
+    async fn settle(&mut self) {
         assert!(self.net.settle(), "settled");
     }
 
     fn drain(&mut self, node: &str, aspect: &Aspect) -> (Vec<Vec<u8>>, u64) {
-        super::drain(&self.streams[&(node.to_owned(), aspect.to_string())])
+        kouneli_vectors::drain(&self.streams[&(node.to_owned(), aspect.to_string())])
     }
 
     fn link_quality(&self, node: &str, peer: &str) -> bool {
@@ -138,7 +139,7 @@ impl Harness for SimHarness {
     ) -> Result<Vec<(Destination, bool)>, SendError> {
         let network = self.node(from).network();
         let sending = network.send_group(group, class, Bytes::from(payload));
-        let receipt = super::ready(sending)?;
+        let receipt = kouneli_vectors::ready(sending).expect("sends are ready at once")?;
         Ok(receipt
             .members()
             .iter()
@@ -165,7 +166,7 @@ impl Harness for SimHarness {
 
     fn drain_announces(&mut self, node: &str, aspect: &Aspect) -> (Vec<HeardAnnounce>, u64) {
         let key = (node.to_owned(), aspect.to_string());
-        super::announces::drain(&self.announce_streams[&key])
+        kouneli_vectors::drain_announces(&self.announce_streams[&key])
     }
 
     fn identity(&self, node: &str) -> IdentityHash {

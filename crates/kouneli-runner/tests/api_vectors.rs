@@ -9,23 +9,27 @@
 mod support;
 mod vectors;
 
+use kouneli_vectors::{cases, ready, run};
 use vectors::nodes::NodeHarness;
 use vectors::sim::SimHarness;
 
 #[test]
 fn api_2_the_simulator_passes_every_vector() {
-    let cases = vectors::cases();
+    let cases = cases().unwrap();
     assert!(cases.len() >= 10, "found {} cases", cases.len());
     for case in &cases {
         eprintln!("simulator: {}", case.name);
-        vectors::run(case, &mut SimHarness::new(case));
+        let ran = ready(run(case, &mut SimHarness::new(case)));
+        ran.expect("the simulator never waits").unwrap();
     }
 }
 
 #[test]
 fn api_2_real_nodes_over_tcp_pass_every_vector() {
-    for case in &vectors::cases() {
+    for case in &cases().unwrap() {
         eprintln!("real nodes: {}", case.name);
-        vectors::run(case, &mut NodeHarness::new(case));
+        // The harness blocks inside its waits, so the run never waits.
+        let ran = ready(run(case, &mut NodeHarness::new(case)));
+        ran.expect("the harness blocks rather than wait").unwrap();
     }
 }
