@@ -46,7 +46,7 @@ feature *crates: quick
 check:
     tools/testing/heavy.sh just _check
 
-_check: fmt-check lint xtask docs test deny android-check wasm-check wasm-test js-test
+_check: fmt-check lint xtask docs test deny android-check wasm-check wasm-test js-test browser-test
 
 # Once per pull request, after its reviews: `check`, then mutation testing
 # of the protocol code changed since `base`. The interop suite runs too when
@@ -226,6 +226,7 @@ android-check:
 wasm-check:
     cargo clippy -p kouneli-core -p kouneli-node --target wasm32-unknown-unknown --locked -- -D warnings
     cargo clippy -p kouneli-wasm --all-targets --target wasm32-unknown-unknown --locked -- -D warnings
+    cargo clippy -p kouneli-wasm --all-targets --all-features --target wasm32-unknown-unknown --locked -- -D warnings
     cargo clippy -p kouneli-js --target wasm32-unknown-unknown --locked -- -D warnings
     cargo clippy -p kouneli-js --all-targets --all-features --target wasm32-unknown-unknown --locked -- -D warnings
 
@@ -264,6 +265,27 @@ js-test:
     trap 'rm -rf "$out"' EXIT
     wasm-bindgen --target nodejs --out-dir "$out" "$wasm"
     KOUNELI_JS="$out/kouneli_js.js" node --test --test-timeout=120000 crates/kouneli-js/tests/*.test.mjs
+
+# Kept identities in headless Chrome (D141): kouneli-wasm's `browser` test,
+# with IndexedDB and Web Locks, which Node lacks. Needs what wasm-test needs,
+# Chrome, and the chromedriver for it on the PATH or in CHROMEDRIVER.
+browser-test:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    want="$(awk '/^name = "wasm-bindgen"$/ {getline; gsub(/"/, "", $3); print $3}' Cargo.lock)"
+    have="$(wasm-bindgen-test-runner --version 2>/dev/null | awk '{print $2}' || true)"
+    [ "$have" = "$want" ] || { echo "browser-test: needs wasm-bindgen-test-runner $want, found '${have:-none}': cargo install wasm-bindgen-cli --version $want --locked" >&2; exit 1; }
+    driver="${CHROMEDRIVER:-$(command -v chromedriver || true)}"
+    [ -n "$driver" ] && [ -x "$driver" ] || { echo "browser-test: needs chromedriver for your Chrome, on the PATH or in CHROMEDRIVER" >&2; exit 1; }
+    # The runner tries other browsers' drivers before Chrome's: none of them.
+    log="$(mktemp)"
+    trap 'rm -f "$log"' EXIT
+    env -u GECKODRIVER -u SAFARIDRIVER -u MSEDGEDRIVER -u GECKODRIVER_REMOTE -u SAFARIDRIVER_REMOTE \
+        -u CHROMEDRIVER_REMOTE -u MSEDGEDRIVER_REMOTE \
+        CHROMEDRIVER="$driver" CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner \
+        cargo test -p kouneli-wasm --features pipe --test browser --target wasm32-unknown-unknown --locked 2>&1 | tee "$log"
+    grep -q 'Running headless tests in Chrome' "$log" || { echo "browser-test: the tests didn't run in Chrome" >&2; exit 1; }
+    grep -Eq 'test result: ok\. [1-9][0-9]* passed' "$log" || { echo "browser-test: no test passed" >&2; exit 1; }
 
 # Builds `kouneli-ffi` for each Android target and writes its Kotlin, into
 # target/android: jniLibs/<abi>/libkouneli_ffi.so for an Android library, and
