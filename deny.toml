@@ -117,11 +117,11 @@ allow = [
     # Approved by the human on 2026-11-10 for the harness. `xtask
     # check-release-deps` reads the "xtask only" reason and rejects any shipped
     # crate that reaches these.
-    { crate = "serde_json@1", reason = "xtask only: reads cargo metadata output" },
-    { crate = "serde_core@1", reason = "xtask only, and kouneli-runner's vector tests: required by serde_json and toml; build time only inside uniffi_macros" },
-    { crate = "itoa@1", reason = "xtask only: required by serde_json" },
-    { crate = "zmij@1", reason = "xtask only: required by serde_json" },
-    { crate = "memchr@2", reason = "xtask only: required by serde_json" },
+    { crate = "serde_json@1", reason = "xtask only: reads cargo metadata output; and kouneli-wasm's tests, inside wasm-bindgen-test" },
+    { crate = "serde_core@1", reason = "xtask only, and kouneli-runner's and kouneli-wasm's tests: required by serde_json and toml; build time only inside uniffi_macros" },
+    { crate = "itoa@1", reason = "xtask and kouneli-wasm's tests only: required by serde_json" },
+    { crate = "zmij@1", reason = "xtask and kouneli-wasm's tests only: required by serde_json" },
+    { crate = "memchr@2", reason = "xtask and kouneli-wasm's tests only: required by serde_json" },
     { crate = "toml@1", reason = "xtask only, and kouneli-runner's vector tests: reads manifests, invariants, fixture specs and the spec/vectors files; build time only inside uniffi_macros" },
     { crate = "toml_parser@1", reason = "xtask only, and kouneli-runner's vector tests: required by toml; build time only inside uniffi_macros" },
     { crate = "toml_datetime@1", reason = "xtask only, and kouneli-runner's vector tests: required by toml; build time only inside uniffi_macros" },
@@ -208,9 +208,9 @@ allow = [
     { crate = "camino@1", reason = "build time only: required by uniffi_macros" },
     { crate = "fs-err@3", reason = "build time only: required by uniffi_macros" },
     { crate = "autocfg@1", reason = "build time only: fs-err's build script" },
-    { crate = "serde@1", reason = "build time only: required by uniffi_macros" },
-    { crate = "serde_derive@1", reason = "build time only: required by serde inside uniffi_macros" },
-    { crate = "syn@3", reason = "build time only: required by serde_derive inside uniffi_macros" },
+    { crate = "serde@1", reason = "build time only: required by uniffi_macros; and kouneli-wasm's tests, inside wasm-bindgen-test" },
+    { crate = "serde_derive@1", reason = "build time only: required by serde inside uniffi_macros and wasm-bindgen-test" },
+    { crate = "syn@3", reason = "build time only: required by serde_derive inside uniffi_macros, and by wasm-bindgen-test-macro" },
     { crate = "siphasher@1", reason = "build time only: required by uniffi_meta" },
     { crate = "toml_writer@1", reason = "build time only: required by toml inside uniffi_macros" },
     # UniFFI's generator, which writes kouneli-ffi's Kotlin and Swift, behind
@@ -257,6 +257,18 @@ allow = [
     { crate = "futures-task@0.3", reason = "required by futures-util" },
     { crate = "futures-util@0.3", reason = "required by wasm-bindgen-futures" },
     { crate = "slab@0.4", reason = "required by futures-util" },
+    # The browser node's tests in WebAssembly (D139), approved by the human on
+    # 2026-12-17: a dev-dependency of kouneli-wasm only, for wasm32 only. It also
+    # uses serde, serde_json and their crates, approved above, whose reasons name it. minicov,
+    # and the cc it builds with, are only behind an unstable coverage flag.
+    { crate = "wasm-bindgen-test@0.3", reason = "kouneli-wasm tests only, wasm32 only: runs them under Node or a browser" },
+    { crate = "wasm-bindgen-test-macro@0.3", reason = "kouneli-wasm tests only, build time: required by wasm-bindgen-test" },
+    { crate = "wasm-bindgen-test-shared@0.2", reason = "kouneli-wasm tests only: required by wasm-bindgen-test" },
+    { crate = "cast@0.3", reason = "kouneli-wasm tests only: required by wasm-bindgen-test" },
+    { crate = "num-traits@0.2", reason = "kouneli-wasm tests only: required by wasm-bindgen-test" },
+    { crate = "libm@0.2", reason = "kouneli-wasm tests only: required by num-traits" },
+    { crate = "nu-ansi-term@0.50", reason = "kouneli-wasm tests only: required by wasm-bindgen-test" },
+    { crate = "oorandom@11", reason = "kouneli-wasm tests only: required by wasm-bindgen-test; never for keys" },
 ]
 deny = [
     # RUSTSEC-2024-0344: timing leak in scalar subtraction, fixed in 4.1.3 (D35).
@@ -265,7 +277,7 @@ deny = [
 # A second version of a crate, each with a reason. cargo-deny takes only an
 # exact version here, so a new release is reviewed again. Both come with UniFFI.
 skip = [
-    { crate = "syn@=3.0.10", reason = "build time only: serde_derive inside uniffi_macros is on syn 3, and the crypto derives are still on syn 2" },
+    { crate = "syn@=3.0.10", reason = "build time only: serde_derive inside uniffi_macros and wasm-bindgen-test-macro are on syn 3, and the crypto derives are still on syn 2" },
     { crate = "getrandom@=0.4.3", reason = "tempfile under uniffi_pipeline; kouneli-crypto stays on getrandom 0.2, matching Ithrane (D35)" },
 ]
 skip-tree = []
