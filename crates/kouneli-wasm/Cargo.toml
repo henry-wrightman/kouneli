@@ -1,0 +1,29 @@
+[package]
+name = "kouneli-wasm"
+description = "The browser node: the engine on the page's event loop over a WebSocket (ADR 0014)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kouneli-core.workspace = true
+kouneli-node.workspace = true
+kouneli-types.workspace = true
+bytes.workspace = true
+
+# The browser's own APIs, for WebAssembly only (D81). Natively the crate is
+# its driver's rules, which the tests run.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys.workspace = true
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+web-sys.workspace = true
+
+# Runs the tests in WebAssembly, under Node or a browser (D139).
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = { version = "0.3", default-features = false, features = ["std"] }
+
+[lints]
+workspace = true

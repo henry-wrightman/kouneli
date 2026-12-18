@@ -2547,6 +2547,26 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 - **Alternatives:** proving first and documenting the loss, as D61 and D137 did, which leaves senders no way to tell.
 - **Revisit when:** an application needs link messages' receipts to say the same, or sending copies to members with full streams costs too much air on real radios.
 
+### D139. The browser node's first step, and its tests in WebAssembly (ADR 0014)
+
+- **Why:** Phase 3 item 13's browser side. ADR 0014 has a browser run its own node, `kouneli-wasm`, connected to a gateway over a WebSocket, with its tests run in a browser or a WebAssembly runtime. The engine builds for WebAssembly since PR 204.
+- **Choice:**
+  - **The crate,** with the §3 row ADR 0014 gave it (the human's patch): `BrowserNode`, which starts a node with an identity for this page load, and `BrowserNetwork`, the §12 API for Rust code compiled to WebAssembly.
+  - **The driver** feeds the engine what the connection heard, opens a new connection, runs the timers and hands frames over, as `kouneli-runner`'s does, through the engine's own rules (D112). It waits on the page's event loop: woken by sends, by the connection's callbacks, or by its one timer, which is moved only to an earlier time, so at most one browser timer is armed. No Tokio runtime: `check-arch` keeps Tokio out but for `kouneli-core`'s `sync`.
+  - **No calling back.** The driver holds the engine's lock while it feeds the engine and hands frames over, and locking it again on the same thread aborts WebAssembly. So a connection, and anything that reads the streams, such as the JavaScript bindings, must never call into the node synchronously: they raise the signal or queue work for later.
+  - **The clock** is `performance.now()`, never going back; the Unix time for emission times comes from `Date.now()` (D58). Each page load has new keys, so no emission time is stored.
+  - **One connection at a time.** `connect(url)` replaces the one open once the new one has opened; if the new one fails, the old one stays, with its paths and links. Only an open connection is an interface in the engine, so nothing waits on one still opening. One that closes isn't made again: the page watches `connection()` and calls `connect` again, and the node announces on the new one.
+  - **The WebSocket** takes binary messages of at most the MTU. A text or larger one closes it, as the gateway's side does. It keeps 256 packets for the driver and counts any more it drops; frames wait in the engine while the browser buffers 8,000 bytes or more. A browser has no limit on a message's size, so a hostile gateway can make the page buffer a large message before it is refused: ADR 0014's "nothing larger is buffered" holds only at the gateway.
+  - **The driver runs natively too,** so most of its tests are ordinary ones against a gateway engine. The rest run in WebAssembly under Node with `wasm-bindgen-test` (`just wasm-test`).
+  - **The test dependency,** approved by the human on 2026-12-17: `wasm-bindgen-test` 0.3, a dev-dependency of `kouneli-wasm` for `wasm32` only, and the `wasm-bindgen-cli` tool at the lockfile's `wasm-bindgen` version. It brings `cast`, `num-traits`, `libm`, `nu-ansi-term` and `oorandom`, approved for those tests only. `minicov`, and `cc` with it, sit in the lockfile behind an unstable coverage flag and aren't built.
+- **What it doesn't do yet** (ADR 0014's next steps): the JavaScript bindings and the API vectors through them, with a promise for a connection opening or closing; keys kept in IndexedDB, with the Web Lock; a browser node reaching a node through `kounelid`'s gateway, end to end.
+- **What it costs:**
+  - **Hidden tabs.** Browsers slow timers in a background tab to once a second or less, so the node's timers, such as link keep-alives and announces, run late there. Packets from the gateway still wake it.
+  - **The budget.** The crate is about 1,600 of its 2,000 lines. The JavaScript bindings for all of §12, the kept keys and the vectors won't fit in the rest: they need a raised budget or a bindings crate of their own, the human's call before that step.
+  - **Two small duplications.** The wait, the sooner of the next timer and the engine's look-again time, is written here and in `kouneli-runner`; and a WebSocket's bit rate here and in `kouneli-iface`. Both could move into `kouneli-node` and `kouneli-types`.
+- **Alternatives:** testing the browser code only by hand in a page, which leaves the driver's waiting, the clock and the WebSocket unchecked; or a Tokio-free copy of `kouneli-runner`'s driver, which would duplicate what the engine's rules now share.
+- **Revisit when:** a page needs more than one gateway at a time, or reconnecting by itself; or a third driver needs the wait rule.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
