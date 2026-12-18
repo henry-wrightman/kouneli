@@ -22,5 +22,10 @@ subtle.workspace = true
 x25519-dalek.workspace = true
 zeroize.workspace = true
 
+# A browser has no OS randomness: getrandom asks its crypto object (ADR 0014,
+# D81). Only for WebAssembly, so native builds take nothing more.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { workspace = true, features = ["js"] }
+
 [lints]
 workspace = true

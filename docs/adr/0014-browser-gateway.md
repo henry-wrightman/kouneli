@@ -117,7 +117,7 @@ Status: accepted (2026-11-21, the human), Phase 3 item 4 (D79). It takes effect 
 
 ## Not verified
 
-- **The WebAssembly build** of the crypto crates and `kouneli-node`: their size, and that every dependency builds for `wasm32-unknown-unknown`. The read of the code found no blocker.
+- **The WebAssembly build** of the crypto crates and `kouneli-node`: their size, and that every dependency builds for `wasm32-unknown-unknown`. The read of the code found no blocker. *Checked 2026-12-17: `kouneli-core` and `kouneli-node` build and pass Clippy for `wasm32-unknown-unknown` once `getrandom`'s `js` feature is on, and use no clock, thread, socket or file of their own. Their size is still to measure, with `kouneli-wasm`.*
 - **How reverse proxies pass WebSockets** and pings in the setups zone boxes will use.
 - **The reference's access-point interface mode.**
 - **Whether browsers keeping their keys is safe enough** for Ithrane's light client: Ithrane's call.
