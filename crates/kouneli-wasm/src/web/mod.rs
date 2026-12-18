@@ -1,6 +1,8 @@
 //! The browser node on the page's event loop (ADR 0014 decision 5): its
 //! clock and timers, its WebSocket, and the task that drives the engine.
 
+#[cfg(any(test, feature = "pipe"))]
+mod pipe;
 mod socket;
 mod time;
 
@@ -261,6 +263,8 @@ async fn run(inner: Rc<Inner>) {
         inner.timer.arm(wait);
         poll_fn(|cx| inner.signal.poll_raised(cx)).await;
     }
+    // A stopped node holds no timer, so a page or a Node script can end.
+    inner.timer.clear();
     let mut engine = inner.network.backend().engine();
     let _ = inner.with_driver(|d| d.stop(&mut engine));
 }

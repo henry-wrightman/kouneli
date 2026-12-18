@@ -509,6 +509,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "kouneli-js"
+version = "0.0.0"
+dependencies = [
+ "bytes",
+ "js-sys",
+ "kouneli-core",
+ "kouneli-types",
+ "kouneli-wasm",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+]
+
+[[package]]
 name = "kouneli-link"
 version = "0.0.0"
 dependencies = [

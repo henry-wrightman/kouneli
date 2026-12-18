@@ -1,0 +1,32 @@
+[package]
+name = "kouneli-js"
+description = "The browser node's JavaScript bindings, through wasm-bindgen (ADR 0014, D140)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+kouneli-core.workspace = true
+kouneli-types.workspace = true
+kouneli-wasm = { path = "../kouneli-wasm" }
+bytes.workspace = true
+
+# The bindings themselves, for WebAssembly only (D81, D140). Natively the
+# crate is its conversion rules, which the tests run.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys.workspace = true
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+
+[features]
+# Node.join, two nodes on one page joined by a pipe, for the JavaScript
+# tests (D140). Never in a release build.
+pipe = ["kouneli-wasm/pipe"]
+
+[lints]
+workspace = true

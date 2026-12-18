@@ -90,6 +90,9 @@ Status: accepted (2026-11-21, the human), Phase 3 item 4 (D79). It takes effect 
    - **Reconnecting.** On reconnecting, the node announces again. A browser that reconnects often meets the per-identity announce limit (one a minute, five at once), which is the limit doing its job.
    - **The API.** §12's, as a Rust `Network` for Rust code compiled to WebAssembly, such as Ithrane's `kz-client`, and through `wasm-bindgen` for JavaScript, with promises for `send` and `recv`. The bounds and drop rules are the same.
    - **No relaying.** A browser is an end node.
+
+   *Amended by D140 (2026-12-17): the JavaScript bindings are a crate of their own, `kouneli-js`, beside `kouneli-wasm`; the API vectors run through `kounelid`'s gateway, since a browser node keeps one connection.*
+
 6. **Dependencies** (item 6, each pinned to a major version, placed by `check-arch`, with the protected rule changes that needs):
    - **For the gateway:** a WebSocket library on Tokio (`tokio-tungstenite`), in `kouneli-ws`. That needs Tokio's network allowed there.
      - It brings SHA-1 for the handshake's accept key, which isn't protocol crypto and isn't in `kouneli-crypto`; its approval says so.

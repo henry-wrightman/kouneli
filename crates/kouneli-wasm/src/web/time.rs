@@ -111,7 +111,8 @@ impl Timer {
         self.set.get()
     }
 
-    fn clear(&self) {
+    /// Stops the timer, if it is set.
+    pub(crate) fn clear(&self) {
         self.armed.set(None);
         if let Some(handle) = self.handle.take() {
             CLEAR_TIMEOUT.with(|clear| {

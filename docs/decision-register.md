@@ -2567,6 +2567,22 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 - **Alternatives:** testing the browser code only by hand in a page, which leaves the driver's waiting, the clock and the WebSocket unchecked; or a Tokio-free copy of `kouneli-runner`'s driver, which would duplicate what the engine's rules now share.
 - **Revisit when:** a page needs more than one gateway at a time, or reconnecting by itself; or a third driver needs the wait rule.
 
+### D140. The browser node's JavaScript bindings, in a crate of their own (ADR 0014)
+
+- **Why:** ADR 0014 step B. D139 left `kouneli-wasm` about 400 lines short for JavaScript bindings over all of §12, and the human chose a crate of their own over a raised budget.
+- **Choice:**
+  - **`kouneli-js`,** with its own §3 row and deny-policy entry (the human's patch): budget 1,500, depending on types, core and `kouneli-wasm`. `check-arch` allows the browser crates there and in `kouneli-wasm` only. It depends on `kouneli-wasm` by path, so the root manifest is unchanged. `kouneli-wasm` stays the node and the Rust `Network`.
+  - **The classes,** written by `wasm-bindgen`: `KouneliNode` (`start`, `network`, `register`, `connect`, `connection`, `knowsPath`, `status`, `isStopped`, `shutdown`), `KouneliNetwork` (§12), `KouneliReceipt`, `KouneliGroupReceipt`, `KouneliInbound` and `KouneliAnnounces`. They are named as `kouneli-ffi`'s are, which also keeps them off the browser's own `Node`. They follow `kouneli-ffi`'s, less what a browser can't do (listening, dialling, UDP, Bluetooth, relaying), and, as there, no chunked transfer yet.
+  - **Values.** Hashes, payloads and data must be `Uint8Array`s, copied into an array of the bindings' own before they are read; numbers must be whole, from 0 to 2^53 - 1. Anything else fails with `invalid_input`, where `wasm-bindgen` alone would wrap an array's numbers, read a string as zeros, or throw. A payload past the destination's limit isn't copied. Classes and delivery states are lowercase strings, as §11 and the vectors write them; counts and times are numbers.
+  - **Errors** are `Error`s named `KouneliError` with a `kind` in the vectors' snake case and, where §12 gives one, `max` or `class`. Beside §12's kinds: `invalid_input`, `invalid_aspect`, `url`, `no_ids`, and `no_clock`, `random` and `config` from `start`. A call that returns a promise rejects rather than throws, for any argument a page can pass but a hostile object.
+  - **Promises** for `send`, `sendWith`, `sendGroup`, each stream's `recv` and each receipt's `delivered`. They resolve from `wasm-bindgen`'s own task queue, never inside the driver's step, which keeps D139's rule against calling back.
+  - **Lifetime.** `wasm-bindgen`'s JavaScript frees an object when it is collected, and a freed node stops. So the network, and each stream and receipt, holds the node: it runs while any of them is held, and stops on `shutdown()` or once all of them are freed or collected. A stopped node clears its timer, so a page, or a Node script, can end.
+  - **Tests.** The conversion rules natively. The bindings through the JavaScript `wasm-bindgen` writes, under Node's own test runner (`just js-test`): two nodes joined by a pipe, through every class, with bad arguments of each type. Node has no WebSocket server, so the pipe, `KouneliNode.join`, comes with a `pipe` feature of both crates. `wasm-check` lints the crate without it, which is how a release build is made; nothing stops a build turning it on.
+- **The API vectors move to step D,** by choice. A browser node keeps one connection, so the cases of three nodes or more can meet only through a gateway. Most cases need two nodes and could run through the pipe now, but one runner through `kounelid`'s gateway, end to end, tests all of them in the way a page will meet other nodes.
+- **Not yet:** a promise for a connection opening or closing (the page reads `connection`); TypeScript types for the objects returned and the arguments (`any`), beyond the class and method names `wasm-bindgen` writes; a package for npm.
+- **Alternatives:** raising `kouneli-wasm`'s budget, which keeps one crate but mixes the node's driver with a language's bindings; or the vectors through a hub node inside the test, which would be a second driver written only for tests.
+- **Revisit when:** a page needs the bindings from npm, or step D's vectors find a shape that suits a page better.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

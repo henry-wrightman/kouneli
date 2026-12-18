@@ -25,5 +25,10 @@ web-sys.workspace = true
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = { version = "0.3", default-features = false, features = ["std"] }
 
+[features]
+# Two nodes on one page joined by a pipe, for the JavaScript bindings' tests
+# (D140). Never in a release build.
+pipe = []
+
 [lints]
 workspace = true

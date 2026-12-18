@@ -2,22 +2,17 @@
 //! timers, two nodes joined by a pipe through their real driving tasks, and
 //! a gateway that isn't there.
 
-use std::cell::{Cell, RefCell};
-use std::collections::VecDeque;
-use std::rc::Rc;
 use std::sync::Arc;
 use std::task::{Context, Waker};
 
 use bytes::Bytes;
 use kouneli_core::{Aspect, Delivery, InboundConfig, Network as _, Priority};
 use kouneli_node::Millis;
-use kouneli_types::InterfaceId;
 use wasm_bindgen::JsValue;
 use wasm_bindgen_test::wasm_bindgen_test;
 
 use super::{BrowserNode, ConnectError, time};
 use crate::ConnectionState;
-use crate::drive::Connection;
 use crate::signal::Signal;
 
 /// Waits `ms`, with a timer of its own.
@@ -55,74 +50,6 @@ async fn the_clock_goes_forward() {
     assert!(unix > 1_700_000_000, "the Unix time: {unix}");
 }
 
-/// One end of a pipe between two nodes: what it sends lands in the other
-/// end's queue, and wakes that end's node.
-struct End {
-    id: InterfaceId,
-    out: Rc<RefCell<VecDeque<Vec<u8>>>>,
-    inbox: Rc<RefCell<VecDeque<Vec<u8>>>>,
-    peer: Arc<Signal>,
-    closed: Rc<Cell<bool>>,
-}
-
-impl Connection for End {
-    fn id(&self) -> InterfaceId {
-        self.id
-    }
-    fn is_open(&self) -> bool {
-        !self.closed.get()
-    }
-    fn is_closed(&self) -> bool {
-        self.closed.get()
-    }
-    fn has_room(&self) -> bool {
-        !self.closed.get()
-    }
-    fn send(&self, frame: &[u8]) -> bool {
-        self.out.borrow_mut().push_back(frame.to_vec());
-        self.peer.raise();
-        true
-    }
-    fn take(&self) -> Vec<Vec<u8>> {
-        self.inbox.borrow_mut().drain(..).collect()
-    }
-    fn overflowed(&self) -> u64 {
-        0
-    }
-    fn close(&self) {
-        self.closed.set(true);
-        self.peer.raise();
-    }
-}
-
-/// Joins `a` and `b` with a pipe.
-fn join(a: &BrowserNode, b: &BrowserNode) {
-    let (ab, ba) = (Rc::default(), Rc::default());
-    let closed = Rc::new(Cell::new(false));
-    let ends = [
-        (
-            a,
-            Rc::clone(&ab),
-            Rc::clone(&ba),
-            Arc::clone(&b.inner.signal),
-        ),
-        (b, ba, ab, Arc::clone(&a.inner.signal)),
-    ];
-    for (node, out, inbox, peer) in ends {
-        let closed = Rc::clone(&closed);
-        node.attach(|id, _| {
-            Ok(Box::new(End {
-                id,
-                out,
-                inbox,
-                peer,
-                closed,
-            }))
-        })
-        .unwrap();
-    }
-}
-
 #[wasm_bindgen_test]
 async fn two_nodes_joined_by_a_pipe_deliver_and_prove() {
     let a = BrowserNode::start(InboundConfig::default()).unwrap();
@@ -130,7 +57,7 @@ async fn two_nodes_joined_by_a_pipe_deliver_and_prove() {
     let aspect = Aspect::new("ithrane.zone").unwrap();
     let stream = b.network().subscribe(&aspect);
     let to = b.register(&aspect);
-    join(&a, &b);
+    a.join(&b).unwrap();
     assert!(until(2_000, || a.knows_path(&to)).await, "b's announce");
     assert!(a.is_connected() && b.is_connected());
     let receipt = a
