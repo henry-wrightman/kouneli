@@ -1,4 +1,6 @@
 [toolchain]
 channel = "1.97.1"
 components = ["rustfmt", "clippy"]
+# The browser node's build (ADR 0014).
+targets = ["wasm32-unknown-unknown"]
 profile = "minimal"

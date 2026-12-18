@@ -46,7 +46,7 @@ feature *crates: quick
 check:
     tools/testing/heavy.sh just _check
 
-_check: fmt-check lint xtask docs test deny android-check
+_check: fmt-check lint xtask docs test deny android-check wasm-check
 
 # Once per pull request, after its reviews: `check`, then mutation testing
 # of the protocol code changed since `base`. The interop suite runs too when
@@ -219,6 +219,12 @@ android-check:
         rustup target add "$target" >/dev/null
         cargo clippy -p kouneli-ffi --target "$target" --locked -- -D warnings
     done
+
+# Clippy on the engine for WebAssembly, so it keeps building for the browser
+# node (ADR 0014). `kouneli-wasm` joins the list when it exists. Needs only
+# the target's standard library, which rust-toolchain.toml names.
+wasm-check:
+    cargo clippy -p kouneli-core -p kouneli-node --target wasm32-unknown-unknown --locked -- -D warnings
 
 # Builds `kouneli-ffi` for each Android target and writes its Kotlin, into
 # target/android: jniLibs/<abi>/libkouneli_ffi.so for an Android library, and

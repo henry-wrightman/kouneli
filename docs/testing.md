@@ -8,7 +8,7 @@ Agreed with the human on 2026-11-18, for Kouneli and Ithrane alike. The full sui
 | --- | --- | --- |
 | `just quick` | While iterating, and in the Stop hook | Format, Clippy, harness checks, and the unit tests (`--lib`) of the crates changed since `origin/main` |
 | `just feature [crates]` | When a piece of a feature is done, before a review | `quick`, then every test of the changed crates, or of the ones named |
-| `just check` | Once per pull request, inside `gate` | Format, Clippy, harness checks, docs, every test of every crate, the supply chain, and Clippy on `kouneli-ffi` for each Android target (`android-check`) |
+| `just check` | Once per pull request, inside `gate` | Format, Clippy, harness checks, docs, every test of every crate, the supply chain, Clippy on `kouneli-ffi` for each Android target (`android-check`), and Clippy on the engine for WebAssembly (`wasm-check`) |
 | `just gate [base]` | Once per pull request, after its reviews | `check`, then mutation testing of the protocol code changed since `base` |
 | `just interop` | When the wire format or the daemon changed | The interop suite against the pinned reference (ADR 0004) |
 | `just kotlin-check` | When the bindings or the vectors change; needs a JDK 17 or later | The API vectors (API-2) through the generated Kotlin on the host JVM, with the pinned Gradle wrapper (ADR 0008) |
