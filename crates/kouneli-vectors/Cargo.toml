@@ -1,0 +1,26 @@
+[package]
+name = "kouneli-vectors"
+description = "The section 12 API vectors and their runner, for every backend's tests (dev-only, D142)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kouneli-core.workspace = true
+# Reads the API vectors, as it did in kouneli-runner's tests (D142).
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+
+# The vectors through browser nodes and kounelid's gateway, in headless
+# Chrome (D142): `just vectors-browser-test`.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+bytes.workspace = true
+js-sys.workspace = true
+kouneli-wasm = { path = "../kouneli-wasm" }
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+wasm-bindgen-test = { version = "0.3", default-features = false, features = ["std"] }
+
+[lints]
+workspace = true

@@ -580,9 +580,9 @@ dependencies = [
  "kouneli-iface",
  "kouneli-node",
  "kouneli-sim",
+ "kouneli-vectors",
  "nix",
  "tokio",
- "toml",
 ]
 
 [[package]]
@@ -607,6 +607,20 @@ dependencies = [
 [[package]]
 name = "kouneli-types"
 version = "0.0.0"
+
+[[package]]
+name = "kouneli-vectors"
+version = "0.0.0"
+dependencies = [
+ "bytes",
+ "js-sys",
+ "kouneli-core",
+ "kouneli-wasm",
+ "toml",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "wasm-bindgen-test",
+]
 
 [[package]]
 name = "kouneli-wasm"

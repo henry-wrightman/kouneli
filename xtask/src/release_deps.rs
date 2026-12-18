@@ -1,7 +1,8 @@
 //! check-release-deps: no test-only crate is reachable from a shipped crate
 //! through normal or build dependencies.
 //!
-//! Test-only crates are `kouneli-sim`, `xtask`, and every crate that `deny.toml`
+//! Test-only crates are `kouneli-sim`, `kouneli-vectors`, `xtask`, and every
+//! crate that `deny.toml`
 //! approves with a reason starting "xtask only".
 //!
 //! Each shipped crate is resolved on its own, with all its features, as it
@@ -19,7 +20,7 @@ use crate::metadata;
 use crate::report::Report;
 
 const CHECK: &str = "release-deps";
-const TEST_ONLY: [&str; 2] = ["kouneli-sim", "xtask"];
+const TEST_ONLY: [&str; 3] = ["kouneli-sim", "kouneli-vectors", "xtask"];
 const XTASK_ONLY_REASON: &str = "xtask only";
 const EDGES: &str = "normal,build,no-proc-macro";
 

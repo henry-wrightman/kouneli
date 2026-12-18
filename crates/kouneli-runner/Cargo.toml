@@ -24,8 +24,8 @@ tokio = { workspace = true, features = ["rt", "time", "sync", "net", "io-util"] 
 
 [dev-dependencies]
 kouneli-sim = { path = "../kouneli-sim" }
-# Reads the spec vectors; approved for xtask and these tests only.
-toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+# The API vectors and their runner (D142).
+kouneli-vectors = { path = "../kouneli-vectors" }
 
 # The example `docs/using-kouneli.md` follows. Its test runs it, so the guide
 # can't fall behind the API.

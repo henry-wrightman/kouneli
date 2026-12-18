@@ -14,8 +14,8 @@ use kouneli_iface::TcpConfig;
 use kouneli_runner::NodeOptions;
 use tokio::runtime::Runtime;
 
-use super::{Case, Harness};
 use crate::support::{self, TestNode};
+use kouneli_vectors::{Case, Harness};
 
 /// How often waits look again, and how long they may take in all.
 const POLL: Duration = Duration::from_millis(10);
@@ -93,10 +93,9 @@ impl Harness for NodeHarness {
         let stream = self.node(node).network().subscribe(aspect);
         self.streams
             .insert((node.to_owned(), aspect.to_string()), stream);
-        self.destination(node, aspect);
     }
 
-    fn destination(&mut self, node: &str, aspect: &Aspect) -> Destination {
+    async fn destination(&mut self, node: &str, aspect: &Aspect) -> Destination {
         let destination = self.node(node).register(aspect);
         if self
             .registered
@@ -142,7 +141,7 @@ impl Harness for NodeHarness {
     /// frame handed to an interface has been taken by its peer: each pair
     /// shares one point-to-point connection, so the totals match exactly
     /// when nothing is in flight.
-    fn settle(&mut self) {
+    async fn settle(&mut self) {
         let mut quiet = 0_usize;
         self.wait_until(|nodes| {
             let idle = nodes
@@ -164,7 +163,7 @@ impl Harness for NodeHarness {
     }
 
     fn drain(&mut self, node: &str, aspect: &Aspect) -> (Vec<Vec<u8>>, u64) {
-        super::drain(&self.streams[&(node.to_owned(), aspect.to_string())])
+        kouneli_vectors::drain(&self.streams[&(node.to_owned(), aspect.to_string())])
     }
 
     fn link_quality(&self, node: &str, peer: &str) -> bool {
@@ -216,7 +215,7 @@ impl Harness for NodeHarness {
 
     fn drain_announces(&mut self, node: &str, aspect: &Aspect) -> (Vec<HeardAnnounce>, u64) {
         let key = (node.to_owned(), aspect.to_string());
-        super::announces::drain(&self.announce_streams[&key])
+        kouneli_vectors::drain_announces(&self.announce_streams[&key])
     }
 
     fn identity(&self, node: &str) -> IdentityHash {

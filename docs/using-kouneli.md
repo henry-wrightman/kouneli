@@ -216,7 +216,7 @@ Dropping the `Node` does the same, once its driver task next runs. Dropping a `N
 
 ## Testing an application
 
-- **The vectors.** `spec/vectors/api/` describes the API's behaviour in TOML, independent of any backend, and [`spec/vectors/README.md`](../spec/vectors/README.md) defines the format. Run them against whatever your application uses as a `Network`, including its own simulator or test double, so that it behaves as Kouneli does. `crates/kouneli-runner/tests/api_vectors.rs` and `android/vectors` are two runners to copy.
+- **The vectors.** `spec/vectors/api/` describes the API's behaviour in TOML, independent of any backend, and [`spec/vectors/README.md`](../spec/vectors/README.md) defines the format. Run them against whatever your application uses as a `Network`, including its own simulator or test double, so that it behaves as Kouneli does. `kouneli-vectors` reads them and runs them against a `Harness` you write over your `Network`; add it to your dev-dependencies, pinned by git as the other crates are, and see `crates/kouneli-runner/tests/api_vectors.rs` (D142). `android/vectors` is a runner in Kotlin.
 - **A test double.** Implement `Network` yourself:
   - `SendReceipt::tracked()` gives a receipt and the resolver that settles it;
   - `SendReceipt::accepted()` gives one that is already `Unconfirmed`;
