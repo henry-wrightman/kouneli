@@ -2583,6 +2583,37 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 - **Alternatives:** raising `kouneli-wasm`'s budget, which keeps one crate but mixes the node's driver with a language's bindings; or the vectors through a hub node inside the test, which would be a second driver written only for tests.
 - **Revisit when:** a page needs the bindings from npm, or step D's vectors find a shape that suits a page better.
 
+### D141. Kept identities in the browser, and their tests in Chrome (ADR 0014)
+
+- **Why:** ADR 0014 step C. Decision 5 lets a page keep its identity in the origin's IndexedDB, with the emission time beside it (§8), stored before each announce, and one tab at a time running it under a Web Lock.
+- **Choice:**
+  - **`BrowserNode::start_kept(name, wait, inbound)`,** and `KouneliNode.startKept(name, { wait, inboundCapacity })` in `kouneli-js`. A page may keep several identities, each under a name of 1 to 64 bytes with no control character.
+  - **The order:** the Web Lock first, then the last emission time read, then the keys read, or made and stored. Only the lock's holder reads or writes, so no two tabs make keys for one name, and a malformed time makes no keys. Without `wait` a held identity fails at once with `Held`; with it the start waits. A caller that stops waiting lets go of the lock even if the browser grants it later.
+  - **Storage:** a database `kouneli.identities`, a name another library is unlikely to use, version 1, with two object stores, `keys` and `emission`, keyed by the name. The keys are the 64 secret bytes as a `Uint8Array`. The emission time is decimal digits in a string, as the runner's file holds it, so no float rounds it. When another tab deletes or upgrades the database, the node closes its connection rather than hold that up; its writes then fail, and its announces wait.
+  - **Emission times.** The engine holds frames while a time past the one stored is in use (D58). After each step the driver starts writing the time the engine asks for, unless a write is in flight or one failed within `EMISSION_RETRY`, and on success tells the engine, which lets the frames go. Writes ask for strict durability, so they are done once flushed, in a browser that honours it. `web-sys` offers that option, and Web Locks, only behind an unstable flag that would need a protected build setting, so both are called by name. A browser that doesn't know the option ignores it. `emission_writes_failed` counts failures.
+  - **Release.** A stopped node lets go of the lock once any write in flight is done, so the next holder never reads a time that a late write then overwrites. The browser lets go when the page closes.
+  - **Nothing is replaced.** Keys that aren't 64 bytes, or a time that isn't digits up to 2^40 - 1, give `Malformed` and stay as they are, as the runner's files do (D10, D58).
+  - **Persistent storage.** Unless the origin has it already, the node asks for it, without waiting, since a browser may ask the user first; `storage_persisted` gives the answer once there is one.
+  - **Errors:** `StartError` gains `Name`, `NoStorage` (no IndexedDB or Web Locks, as in Node), `Held`, `Storage` and `Malformed`, which `kouneli-js` gives the kinds `invalid_name`, `no_storage`, `held`, `storage` and `malformed`.
+  - **Tests.** The name and time rules natively. IndexedDB and Web Locks in headless Chrome through chromedriver, as the human chose on 2026-12-18 (`just browser-test`, `kouneli-wasm`'s `browser` test, which needs the `pipe` feature):
+    - an identity back after a restart;
+    - one holder at a time, and a waiter that starts only once the holder stops;
+    - bad names;
+    - malformed records reported and left;
+    - no announce while another transaction holds the write of its time back, then the time stored ahead of it, and resumed past the stored one after a restart;
+    - with the database deleted under the node, no announce, and failed writes counted and tried again.
+
+    Under Node, that `startKept` rejects with `no_storage` once its arguments are checked. The recipe unsets other browsers' drivers, which the runner would try first, and fails unless the tests ran in Chrome and some passed.
+  - **The budget.** `kouneli-wasm` is 2,473 lines with the browser tests. The human's patch raises its §3 budget from 2,000 to 2,600, since keys and emission times in browser storage are in its row; step D's test may need some of the rest.
+- **Not yet:**
+  - a stored identity can't be deleted through the API;
+  - a waiting start can't be cancelled, except by dropping it;
+  - Firefox, Safari and workers aren't tested;
+  - a browser that ignores strict durability may lose the last time stored in a power cut, and then repeat times after it (§8);
+  - a script that steals the lock (`steal: true`) leaves the old node running beside the new one. Any script on the origin can read the keys anyway (ADR 0014).
+- **Alternatives:** a crate of its own for storage, which `BrowserNode` would depend on anyway, for about 400 lines; `web-sys`'s unstable APIs through a build flag in `.cargo/config.toml`, which `check-lints` refuses; the time as a number, which needs a float conversion and a cast exception.
+- **Revisit when:** `web-sys` makes Web Locks and the durability option stable, or Ithrane's light client decides how it keeps keys.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |

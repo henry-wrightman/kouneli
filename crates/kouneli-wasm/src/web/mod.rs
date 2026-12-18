@@ -1,9 +1,13 @@
 //! The browser node on the page's event loop (ADR 0014 decision 5): its
-//! clock and timers, its WebSocket, and the task that drives the engine.
+//! clock and timers, its WebSocket, its kept identity, and the task that
+//! drives the engine.
 
+mod kept;
+mod lock;
 #[cfg(any(test, feature = "pipe"))]
 mod pipe;
 mod socket;
+mod store;
 mod time;
 
 use std::cell::{Cell, RefCell};
@@ -31,6 +35,19 @@ pub enum StartError {
     Random,
     /// The routing settings were out of range.
     Config,
+    /// A kept identity's name is empty, longer than [`crate::NAME_MAX`]
+    /// bytes, or has a control character.
+    Name,
+    /// The page has no IndexedDB or no Web Locks, as in Node.
+    NoStorage,
+    /// Another tab or worker runs the kept identity, and the caller
+    /// wouldn't wait.
+    Held,
+    /// IndexedDB or the Web Lock failed.
+    Storage,
+    /// What is stored for the identity isn't keys or an emission time. It
+    /// is left as it is.
+    Malformed,
 }
 
 /// Why a connection to a gateway couldn't be made.
@@ -52,6 +69,11 @@ impl fmt::Display for StartError {
             Self::NoClock => "the page has no performance clock or timers",
             Self::Random => "the page couldn't give randomness for keys",
             Self::Config => "the routing settings are out of range",
+            Self::Name => "the identity's name is empty, too long or has a control character",
+            Self::NoStorage => "the page has no IndexedDB or no Web Locks",
+            Self::Held => "another tab or worker runs the identity",
+            Self::Storage => "the browser's storage or its Web Lock failed",
+            Self::Malformed => "what is stored for the identity isn't keys or a time",
         })
     }
 }
@@ -77,6 +99,8 @@ struct Inner {
     driver: RefCell<Driver>,
     stopped: Cell<bool>,
     last_id: Cell<u32>,
+    /// The kept identity's storage and lock, if it is one.
+    kept: Option<kept::Kept>,
 }
 
 impl Inner {
@@ -112,6 +136,41 @@ impl BrowserNode {
             return Err(StartError::NoClock);
         }
         let keys = IdentityKeys::generate().map_err(|_| StartError::Random)?;
+        Self::launch(keys, inbound, None)
+    }
+
+    /// Starts a node as the identity kept under `name` in the origin's
+    /// IndexedDB, making it the first time, as [`BrowserNode::start`] does
+    /// otherwise. It holds a Web Lock on the identity while it runs; with
+    /// `wait`, this waits for another tab or worker to let go of it. Each
+    /// announce waits until its emission time is stored, as spec §8 asks.
+    ///
+    /// The keys are readable by any script on the origin: see ADR 0014.
+    /// The node asks the browser to keep the origin's storage; see
+    /// [`BrowserNode::storage_persisted`].
+    ///
+    /// # Errors
+    ///
+    /// [`StartError`] if the page lacks a clock, IndexedDB or Web Locks;
+    /// if the identity is held and `wait` is false; or if storage fails or
+    /// holds something else.
+    pub async fn start_kept(
+        name: &str,
+        wait: bool,
+        inbound: InboundConfig,
+    ) -> Result<Self, StartError> {
+        if !time::available() {
+            return Err(StartError::NoClock);
+        }
+        let (kept, keys, stored) = kept::open(name, wait).await?;
+        Self::launch(keys, inbound, Some((kept, stored)))
+    }
+
+    fn launch(
+        keys: IdentityKeys,
+        inbound: InboundConfig,
+        kept: Option<(kept::Kept, u64)>,
+    ) -> Result<Self, StartError> {
         let inboxes = Inboxes::new(inbound);
         // A browser is an end node: it doesn't relay (ADR 0014).
         let mut engine = Engine::new(keys, RouterConfig::default(), inboxes.clone())
@@ -119,6 +178,10 @@ impl BrowserNode {
         if let Some(unix) = time::unix_now() {
             engine.set_unix_time(time::now(), unix);
         }
+        let kept = kept.map(|(kept, stored)| {
+            engine.keep_emission_times(stored);
+            kept
+        });
         let signal = Arc::new(Signal::default());
         let raise = Arc::clone(&signal);
         let clock: fn() -> Millis = time::now;
@@ -130,6 +193,7 @@ impl BrowserNode {
             driver: RefCell::new(Driver::default()),
             stopped: Cell::new(false),
             last_id: Cell::new(0),
+            kept,
         });
         wasm_bindgen_futures::spawn_local(run(Rc::clone(&inner)));
         Ok(Self { inner })
@@ -207,6 +271,21 @@ impl BrowserNode {
         self.inner.with_driver(|d| d.overflowed()).unwrap_or(0)
     }
 
+    /// Emission times a kept identity couldn't store. Announces wait while
+    /// one is failing.
+    #[must_use]
+    pub fn emission_writes_failed(&self) -> u64 {
+        self.inner.kept.as_ref().map_or(0, kept::Kept::failures)
+    }
+
+    /// Whether the browser keeps the origin's storage until the user clears
+    /// it, for a kept identity once the browser has answered. Without it
+    /// the browser may clear it, and the identity with it.
+    #[must_use]
+    pub fn storage_persisted(&self) -> Option<bool> {
+        self.inner.kept.as_ref().and_then(kept::Kept::persisted)
+    }
+
     /// Whether the node has stopped.
     #[must_use]
     pub fn is_stopped(&self) -> bool {
@@ -267,15 +346,21 @@ async fn run(inner: Rc<Inner>) {
     inner.timer.clear();
     let mut engine = inner.network.backend().engine();
     let _ = inner.with_driver(|d| d.stop(&mut engine));
+    if let Some(kept) = &inner.kept {
+        kept.release();
+    }
 }
 
-fn step(inner: &Inner) -> Millis {
+fn step(inner: &Rc<Inner>) -> Millis {
     let mut engine = inner.network.backend().engine();
     let now = time::now();
     let unix = time::unix_now();
-    inner
+    let wait = inner
         .with_driver(|d| d.step(&mut engine, now, unix))
-        .unwrap_or(Millis(0))
+        .unwrap_or(Millis(0));
+    // Frames wait in the engine until it is stored (spec §8, D58).
+    kept::store_due(inner, &engine, now);
+    wait
 }
 
 #[cfg(test)]
