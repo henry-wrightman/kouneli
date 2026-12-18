@@ -30,13 +30,14 @@ const fn crypto(krate: &'static str) -> Rule {
     }
 }
 
-/// The browser node's bindings, only in `kouneli-wasm` (ADR 0014, D81).
+/// The browser node's bindings, only in `kouneli-wasm` and its JavaScript
+/// bindings, `kouneli-js` (ADR 0014, D81, D140).
 const fn browser(krate: &'static str) -> Rule {
     Rule {
         krate,
-        any: &["kouneli-wasm"],
+        any: &["kouneli-wasm", "kouneli-js"],
         limited: &[],
-        why: "browser bindings only in kouneli-wasm (ADR 0014, D81)",
+        why: "browser bindings only in kouneli-wasm and kouneli-js (ADR 0014, D81, D140)",
     }
 }
 

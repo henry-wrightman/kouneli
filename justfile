@@ -46,7 +46,7 @@ feature *crates: quick
 check:
     tools/testing/heavy.sh just _check
 
-_check: fmt-check lint xtask docs test deny android-check wasm-check wasm-test
+_check: fmt-check lint xtask docs test deny android-check wasm-check wasm-test js-test
 
 # Once per pull request, after its reviews: `check`, then mutation testing
 # of the protocol code changed since `base`. The interop suite runs too when
@@ -226,6 +226,8 @@ android-check:
 wasm-check:
     cargo clippy -p kouneli-core -p kouneli-node --target wasm32-unknown-unknown --locked -- -D warnings
     cargo clippy -p kouneli-wasm --all-targets --target wasm32-unknown-unknown --locked -- -D warnings
+    cargo clippy -p kouneli-js --target wasm32-unknown-unknown --locked -- -D warnings
+    cargo clippy -p kouneli-js --all-targets --all-features --target wasm32-unknown-unknown --locked -- -D warnings
 
 # The browser node's tests in WebAssembly, under Node (D139). Needs Node 22
 # or later, and wasm-bindgen-test-runner at the lockfile's wasm-bindgen
@@ -240,6 +242,28 @@ wasm-test:
     [ "$have" = "$want" ] || { echo "wasm-test: needs wasm-bindgen-test-runner $want, found '${have:-none}': cargo install wasm-bindgen-cli --version $want --locked" >&2; exit 1; }
     CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner \
         cargo test -p kouneli-wasm --target wasm32-unknown-unknown --locked
+
+# The JavaScript bindings' tests (D140): builds kouneli-js for WebAssembly
+# with its test pipe, writes its JavaScript with wasm-bindgen for Node, and
+# runs crates/kouneli-js/tests under Node's own test runner. Needs what
+# wasm-test needs; wasm-bindgen comes with wasm-bindgen-cli.
+js-test:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    node_major="$(node --version 2>/dev/null | sed -E 's/^v([0-9]+).*/\1/' || true)"
+    [ "${node_major:-0}" -ge 22 ] 2>/dev/null || { echo "js-test: needs Node 22 or later; found '${node_major:-none}'" >&2; exit 1; }
+    want="$(awk '/^name = "wasm-bindgen"$/ {getline; gsub(/"/, "", $3); print $3}' Cargo.lock)"
+    have="$(wasm-bindgen --version 2>/dev/null | awk '{print $2}' || true)"
+    [ "$have" = "$want" ] || { echo "js-test: needs wasm-bindgen $want, found '${have:-none}': cargo install wasm-bindgen-cli --version $want --locked" >&2; exit 1; }
+    # The build's own target directory, and no older build left in it to test.
+    target="$(cargo metadata --format-version 1 --no-deps --locked | sed -E 's/.*"target_directory":"([^"]*)".*/\1/')"
+    wasm="$target/wasm32-unknown-unknown/debug/kouneli_js.wasm"
+    rm -f "$wasm"
+    cargo build -p kouneli-js --features pipe --target wasm32-unknown-unknown --locked
+    out="$(mktemp -d)"
+    trap 'rm -rf "$out"' EXIT
+    wasm-bindgen --target nodejs --out-dir "$out" "$wasm"
+    KOUNELI_JS="$out/kouneli_js.js" node --test --test-timeout=120000 crates/kouneli-js/tests/*.test.mjs
 
 # Builds `kouneli-ffi` for each Android target and writes its Kotlin, into
 # target/android: jniLibs/<abi>/libkouneli_ffi.so for an Android library, and
