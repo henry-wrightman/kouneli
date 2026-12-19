@@ -5,10 +5,10 @@ members = ["crates/*", "xtask"]
 exclude = ["xtask/fixtures"]
 
 [workspace.package]
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 edition = "2024"
 rust-version = "1.97.1"
-# Spec §17 default; the license decision is still open.
+# Spec §17, D143: the texts are LICENSE-APACHE and LICENSE-MIT.
 license = "Apache-2.0 OR MIT"
 # Nothing is published until a human decides to (agent guide, hard rule 7).
 publish = false
