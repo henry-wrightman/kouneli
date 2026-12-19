@@ -66,6 +66,6 @@ Each test starts `kounelid` listening on 127.0.0.1 and the reference as its TCP 
 
 ## Rules
 
-- **No code from the reference.** Nothing here is copied or adapted from its code or documentation text (spec §4, §17).
+- **No code from the reference.** Nothing here is copied or adapted from its code or documentation text (spec §4, §17). `captures/` does hold log lines the running reference wrote.
 - **Network:** the reference reaches only 127.0.0.1, and never a radio.
 - **Upgrades:** moving the pin is its own PR, with new hashes in `requirements.txt` and ADR 0004.

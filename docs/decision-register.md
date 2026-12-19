@@ -2630,6 +2630,18 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 - **Alternatives:** a copy of the runner in the browser test, which would drift from the native one; the vectors as JSON (`cargo xtask vectors-json`, which the Kotlin runner reads), which leaves a runner to write again in the test; one gateway for all files, as above; settling on receipts, as above.
 - **Revisit when:** an application wants the runner against its own `Network`, which can depend on `kouneli-vectors` in its tests already, or a vector needs a step the browser can't take.
 
+### D143. The licence, and a first alpha release
+
+- **Why:** the repository is public with no licence file, so nobody has clear permission to use it, and the human asked for a first release on 2026-12-19.
+- **Choice:**
+  - **Apache-2.0 OR MIT,** spec §17's default, which every workspace crate already declared. It is the usual choice for Rust libraries, and Apache-2.0 adds a patent grant. `LICENSE-APACHE` and `LICENSE-MIT` are at the root, copyright "The Kouneli contributors".
+  - **`v0.1.0-alpha.1`,** a pre-release on GitHub, source only. The workspace's version follows it (the human's patch). `publish = false` stays, so nothing goes to crates.io.
+  - **`docs/provenance.md`** says where Kouneli's knowledge of the protocol comes from, and lists every part for which the records say the reference's source was read. Spec §4 asks for observed behaviour and public descriptions only, so each of those went past it, for a description rather than for code.
+- **The Reticulum licence review (Phase 1 item 2) is still the human's.** Phase 1 item 2 asks for it before a public release. `provenance.md` gives it the facts; it is not a legal opinion. So the release isn't published until the human has done the review, or decides here to publish without it, which the release notes then say.
+- **Not yet:** crates.io, npm and Maven packages; binaries, which need the notices of the crates built into them; a security contact.
+- **Alternatives:** GPL, which would generally put an application that links Kouneli in-process, as Ithrane does, under the GPL when it is distributed; MIT alone, which has no patent grant.
+- **Revisit when:** the licence review finds something, or a package or binary is to be published.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
@@ -2654,6 +2666,5 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 | --- | --- |
 | Branch protection (Phase 0 item 1) | Defer while there is one contributor. Until then the hooks, CI and CODEOWNERS are the guard, and an accidental push to `main` is the risk. |
 | Heartbeat (Phase 0 item 10) | Do it now: it takes about five minutes on healthchecks.io. Until it exists, every nightly run fails at its pings. |
-| Reticulum license review | Defer. The spec §17 default (reimplement only from behavior and public descriptions) stays in force. It must be done before a public release. |
-| Kouneli's own license | Keep the Apache-2.0 OR MIT default, and confirm it before the first public commit. |
+| Reticulum license review | Due now, before the first release is published (D143). `docs/provenance.md` lists what to review: every part for which the reference's source was read. The human also confirms that the list is complete. |
 | Radio regulations (§7 *verify*) | Before any real transmission (Phase 1 item 15). |

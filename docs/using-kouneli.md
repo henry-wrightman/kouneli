@@ -8,7 +8,7 @@ cargo run -p kouneli-runner --example two_nodes
 
 ## Depending on Kouneli
 
-Kouneli isn't on crates.io. Pin it by commit as a git dependency, and read [`api-changelog.md`](api-changelog.md) before you move the pin. The crates an application uses:
+Kouneli isn't on crates.io. Pin it as a git dependency, by a release's tag or by commit, and read [`api-changelog.md`](api-changelog.md) before you move the pin. The crates an application uses:
 
 | Crate | For |
 | --- | --- |
@@ -51,7 +51,7 @@ A node with no interfaces reaches nobody. Each interface is one TCP connection, 
 - **Bluetooth LE:** phone to phone, through the Android library (ADR 0007).
 - **LoRa:** not yet. `kounelid` can find and configure an RNode, but keeps its radio off until a real device has been checked (ADR 0005), so nothing is sent over LoRa.
 
-**Listen only where you trust everyone who can connect.** Anyone who reaches a listener joins the network, since there are no interface access codes yet (D12). Don't listen on a public address.
+**Listen only where you trust everyone who can connect.** Anyone who reaches a listener joins the network, unless it takes an interface access code. An application can set one on TCP and UDP (`TcpConfig::access`, `open_udp_with`; D132), but it hasn't been checked against the reference live, and `kounelid` has no flag for it yet. Don't listen on a public address.
 
 A node announces each of its destinations when an interface opens, and every 10 minutes after.
 

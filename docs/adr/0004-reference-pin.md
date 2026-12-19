@@ -12,7 +12,7 @@ Spec §4 and §15 pin compatibility mode to one version of the reference impleme
 - the reference's GitHub release notes
 - the manual's Understanding, Reference and Interfaces pages (markqvist.github.io/Reticulum/manual)
 
-Nothing was taken from the reference's source code, and nothing was downloaded or run. They were read on 2026-11-14.
+Nothing was taken from the reference's source code, and nothing was downloaded or run. They were read on 2026-11-14. That holds for the facts this ADR had on that day. Two later sections also draw on the source and say where: "Stamps and link costs" and "Interface access codes, described" ([`provenance.md`](../provenance.md) lists every such reading).
 
 ## Decision
 
@@ -116,7 +116,7 @@ Its declared dependencies are `cryptography` and `pyserial`. The rig pins those 
 - **Spec patch for the human.** These facts update spec §4 (no protocol version), §6 (the full flags byte and the payload limits) and §8 and §9 (relayed link proofs are verified; the token format). The facts marked *observe* keep their *verify* markers.
 - **Ithrane.** `max_payload` for an encrypted single packet is 383 bytes. Ithrane's 380-byte cap covers its whole payload, including its own message tag, so it fits with 3 bytes to spare.
 - **Stamps.**
-  - The release notes plan the rollout. Neither later release exists yet:
+  - The release notes plan the rollout. Neither later release existed when this was written; 1.6.2 came out on 2026-12-02, so Kouneli doesn't interoperate with the current release by default:
     - 1.6.1 sends stamps by default but doesn't require them.
     - 1.6.2 requires them, dropping announces, path requests and link requests that lack them.
   - Before the pin moves to 1.6.2 or later, Kouneli must generate and check stamps.
