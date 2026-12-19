@@ -38,6 +38,13 @@ ignore = [
     # and it never reads untrusted input. Accepted by the human on 2026-11-20.
     # Revisit when uniffi_bindgen or askama drops it.
     { id = "RUSTSEC-2026-0374", reason = "basic-toml unmaintained: build time only, in xtask's bindgen through askama_derive" },
+    # curve25519-dalek 4.1.3 can multiply wrongly on its AVX-512 backend. That
+    # version uses the backend only when built with nightly Rust and run on a
+    # CPU with AVX-512 IFMA; Kouneli pins stable. The advisory's worst case
+    # for ed25519-dalek is refusing a valid signature, and x25519-dalek is
+    # unaffected. The fix, 5.1.0, needs ed25519-dalek and x25519-dalek 3.
+    # Accepted by the human on 2026-12-19. Revisit with that upgrade.
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek AVX-512 bug: nightly builds only at 4.1.3, and Kouneli pins stable" },
 ]
 
 [licenses]

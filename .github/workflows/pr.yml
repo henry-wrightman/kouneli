@@ -45,6 +45,9 @@ jobs:
         run: |
           version="$(awk '/^name = "wasm-bindgen"$/ {getline; gsub(/"/, "", $3); print $3}' Cargo.lock)"
           cargo install wasm-bindgen-cli --version "$version" --locked
+      # `just deny` runs offline over every platform's crates, and a build
+      # downloads only this one's.
+      - run: cargo fetch --locked
       - run: just check
       - run: just deny-full
       - run: just fixtures --online
