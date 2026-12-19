@@ -34,9 +34,9 @@ Goal (spec §16): Kouneli on Android, behind the same public API (spec §12); Bl
 - **Path choice across interfaces** (D65). Lets the node's own traffic avoid an interface that refuses encryption, and stops a path being pulled onto one. *Done (D74).*
 - **A link's proofs and acknowledgements on its own interface only** (D63). *Done.*
 - **Ithrane's next re-pin** measures proof traffic before choosing `prove_deliveries`; Kouneli's proof budgets (D62, D63) are what it will see.
-- **Before Phase 3's field test** (D69, D75): the radio on, real-radio measurements, Wi-Fi HaLow and long-range Wi-Fi measurements (item 12), the amateur policy and §7's regulation questions, keeping airtime across restarts (D64, D67), and the two relay behaviours still to observe (ADR 0004).
+- **Before Phase 3's field test** (D69, D75): the radio on, real-radio measurements, Wi-Fi HaLow and long-range Wi-Fi measurements (item 12), the amateur policy and §7's regulation questions, and keeping airtime across restarts (D64, D67). The two relay behaviours ADR 0004 still listed to observe were dropped (D144).
 - **Before a public release:** the licence review (Phase 1 item 2). Kouneli's own licence is settled (D143).
-- **Deferred, unchanged:** producing stamps before the pin moves to `rns` 1.6.2, persistent path tables (D13), interface access codes before any internet-exposed deployment (D12).
+- **Deferred, unchanged:** persistent path tables (D13), interface access codes before any internet-exposed deployment (D12).
 
 ## Decided
 

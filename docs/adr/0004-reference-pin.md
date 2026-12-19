@@ -1,6 +1,6 @@
 # ADR 0004: Pin the reference Reticulum at rns 1.6.0
 
-Status: accepted (2026-11-14) for the Phase 1 MVP. Each fact marked *observe* below is confirmed or corrected by the interop rig (Phase 1 item 5); the first results are under "Observed by the interop rig".
+Status: accepted (2026-11-14) for the Phase 1 MVP. The pin stays at 1.6.0 for good, and Kouneli makes no stamps (ADR 0019), so the plans below to move it no longer hold. Each fact marked *observe* below is confirmed or corrected by the interop rig (Phase 1 item 5); the first results are under "Observed by the interop rig".
 
 ## Context
 

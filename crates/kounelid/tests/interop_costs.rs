@@ -4,8 +4,8 @@
 //! cost is neither announced nor enforced. With stamping on, announces carry
 //! a stamp where app data goes, signed with it, and Kouneli still takes them.
 //! With enforcement on, the reference ignores Kouneli's announces, which carry
-//! no stamp. A reference that changes any of this fails here, which is the
-//! point: Kouneli must then make and check stamps.
+//! no stamp. The pin stays at this release and Kouneli makes no stamps (ADR
+//! 0019), so these hold what is known of it.
 //!
 //! The tests need the reference installed by `interop/setup.sh`, so they are
 //! ignored by default:

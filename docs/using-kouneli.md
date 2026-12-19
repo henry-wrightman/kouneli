@@ -51,7 +51,7 @@ A node with no interfaces reaches nobody. Each interface is one TCP connection, 
 - **Bluetooth LE:** phone to phone, through the Android library (ADR 0007).
 - **LoRa:** not yet. `kounelid` can find and configure an RNode, but keeps its radio off until a real device has been checked (ADR 0005), so nothing is sent over LoRa.
 
-**Listen only where you trust everyone who can connect.** Anyone who reaches a listener joins the network, unless it takes an interface access code. An application can set one on TCP and UDP (`TcpConfig::access`, `open_udp_with`; D132), but it hasn't been checked against the reference live, and `kounelid` has no flag for it yet. Don't listen on a public address.
+**Listen only where you trust everyone who can connect.** Anyone who reaches a listener joins the network, unless it takes an interface access code. An application can set one on TCP and UDP (`TcpConfig::access`, `open_udp_with`; D132), but the scheme may change (ADR 0019), and `kounelid` has no flag for it yet. Don't listen on a public address.
 
 A node announces each of its destinations when an interface opens, and every 10 minutes after.
 

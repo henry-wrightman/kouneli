@@ -2,11 +2,11 @@
 
 Kouneli (κουνέλι, "rabbit") is a network layer that doesn't care what it runs over. Nodes are named by cryptographic keys, not IP addresses, so the same identity, addressing, encryption and delivery rules hold over the internet, local Wi-Fi, Bluetooth, LoRa radio or a later link. An application sends to a key and gets a receipt; which link carried the message is Kouneli's business.
 
-It is written in Rust, speaks [Reticulum](https://reticulum.network)'s wire protocol through its own implementation, and is built first for [Ithrane](#built-for-ithrane), a ledger that keeps working when the internet doesn't.
+It is written in Rust, with a wire format that began as [Reticulum](https://reticulum.network)'s, and is built first for [Ithrane](#built-for-ithrane), a ledger that keeps working when the internet doesn't.
 
 **Alpha.** It runs over TCP and UDP today. Nothing is sent over LoRa yet: see [Status](#status). The API may change between versions, and nobody outside the project has audited its security, so don't rely on it to protect anything that matters yet.
 
-**It works with Reticulum 1.6.0, not the current 1.6.2.** From 1.6.2, Reticulum ignores nodes whose announces carry no proof of work, and Kouneli doesn't make one yet (ADR 0004). Kouneli nodes work with each other as before.
+**Kouneli is its own network, not a Reticulum client.** Its packet format still matches Reticulum 1.6.0's, and announces, links and single messages are tested against it, but it doesn't follow later releases: 1.6.2, by its release notes, drops traffic without a proof of work, which Kouneli doesn't make ([ADR 0019](docs/adr/0019-own-network.md)). To reach Reticulum's network or its apps, use Reticulum.
 
 ## How it works
 
@@ -28,7 +28,7 @@ It is written in Rust, speaks [Reticulum](https://reticulum.network)'s wire prot
 5. **Recipients that are away.** A sender can ask its node to hold a message for up to 7 days and send it when the recipient appears.
 6. **Scarce links.** Every message has a priority class, and higher classes get more of a busy link without starving the rest. Every queue, table and retry has a limit, and radio interfaces enforce their region's airtime rules.
 
-Extensions beyond Reticulum, such as reaching a whole group with one LoRa transmission, travel in ordinary packets between nodes that both offer them. They are off by default.
+Optional features, such as reaching a whole group with one LoRa transmission, travel in ordinary packets between nodes that both offer them. They are off by default.
 
 ## Built for Ithrane
 
@@ -82,7 +82,7 @@ spec/        specification, invariants, API conformance vectors (protected)
 docs/        guides, decision records (adr/), the decision register, phase checklists
 crates/      the Rust workspace: the protocol crates, the node runner, the kounelid daemon, bindings, simulator
 android/     the Android library, the interop rig's app and the Kotlin vector runner
-interop/     the rig that tests Kouneli against the reference Reticulum
+interop/     the rig that tests Kouneli against the reference Reticulum 1.6.0
 xtask/       harness checks and project tooling
 tools/       scripts the harness uses, such as the testing lock
 ```
@@ -93,4 +93,4 @@ Except for the Gradle wrapper in `android/`, which is Apache-2.0 only, Kouneli i
 
 Unless you explicitly state otherwise, any contribution you intentionally submit for inclusion in Kouneli, as defined in the Apache-2.0 license, is dual licensed as above, without any additional terms or conditions.
 
-Kouneli is an independent implementation of Reticulum's protocol, not affiliated with the Reticulum project. [`docs/provenance.md`](docs/provenance.md) says where its knowledge of the protocol comes from.
+Kouneli's wire format comes from Reticulum's protocol, in an independent implementation. It isn't affiliated with the Reticulum project. [`docs/provenance.md`](docs/provenance.md) says where its knowledge of the protocol comes from.

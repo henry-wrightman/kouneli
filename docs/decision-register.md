@@ -2642,22 +2642,28 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 - **Alternatives:** GPL, which would generally put an application that links Kouneli in-process, as Ithrane does, under the GPL when it is distributed; MIT alone, which has no patent grant.
 - **Revisit when:** the licence review finds something, or a package or binary is to be published.
 
+### D144. Kouneli is its own network, and stops following Reticulum (ADR 0019)
+
+- **Why:** `rns` 1.6.2, out since 2026-12-02, drops traffic without stamps, by its release notes. Following it takes proof of work, and a computation we found no public description of, for a public network of about 840 listed nodes that Ithrane doesn't need. The human asked on 2026-12-19 whether it was worth supporting.
+- **Choice (the human's):** ADR 0019. Kouneli doesn't follow releases after 1.6.0, makes no stamps and doesn't promise to work with Reticulum. The wire format stays until something needs a change. The pin, the interop tests and the known answers stay as a check of Kouneli's code. The reference's source isn't read again.
+- **Access codes:** matching the reference's is no longer the aim. An agent proposes Kouneli's own before radios and `kounelid` take them.
+- **Takes effect** in the spec with the human's §1, §4, §6 and §7 patch. No code changes.
+- **Revisit when:** an application needs Reticulum's network.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
 | --- | --- | --- |
 | The radio on, real-radio measurements | Before Phase 3's field test | Moved from the Phase 1 gate by D69; the RNode driver is built with the radio off |
-| Two relay behaviours still to observe (ADR 0004) | When relay behaviour matters to interop | Moved from Phase 1 item 5 by D69 |
 | RNode over Bluetooth | Before Phase 3's field test | A radio, so it moved with the radio by D69; needs Android's Bluetooth (Phase 2) first |
 | Wi-Fi HaLow and long-range Wi-Fi measurements | Before Phase 3's field test | Moved from Phase 2 item 12 by D75; the links carry IP, so TCP and UDP already run over them |
 | `kouneli-ffi` (UniFFI, WASM) | Phase 2 | |
 | Keys encrypted at rest, OS keystores | Phase 2 | See D10 |
 | Group delivery, store-and-forward | Phase 3 | Spec §16; decided in D76 and D77, built in Phase 3 items 9 and 10 |
 | Interface access codes | Before any internet-exposed deployment | See D12 |
-| Ratchets, if the pinned reference has them | After the MVP, unless interop needs them | Confirmed in ADR 0004 |
+| Ratchets, or forward secrecy for single packets another way | After the MVP, when something needs it | ADR 0004 describes the reference's; Kouneli's needn't match (ADR 0019) |
 | Persistent path tables | When restart convergence hurts | See D13 |
-| Producing stamps (the reference's proof of work) | Before the pin moves to `rns` 1.6.2, which drops traffic without them | Needs a spec §13 change; ADR 0004 |
-| Native mode | When Ithrane needs something compatibility mode can't carry | Spec §4; Kouneli's extensions travel in ordinary packets (D78) |
+| Changing the wire format (native mode) | When something needs more than the format built from 1.6.0 can carry | Spec §4, ADR 0019; Kouneli's extensions travel in ordinary packets (D78) |
 | Announcement spam control beyond rate limits | After Phase 1 field data | Spec §17 default |
 
 ## Left to the human

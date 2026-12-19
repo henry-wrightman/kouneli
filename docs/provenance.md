@@ -1,6 +1,6 @@
 # Where Kouneli's protocol knowledge comes from
 
-Kouneli speaks [Reticulum](https://reticulum.network)'s wire protocol through its own implementation. It isn't affiliated with or endorsed by the Reticulum project. The reference implementation's README says the protocol itself was dedicated to the public domain in 2016. The reference implementation has its own licence, which adds conditions to an MIT-style grant, so Kouneli's rules forbid copying its code or documentation text, and ask for knowledge to come from observed behaviour and public descriptions (spec §4).
+Kouneli's wire format began as [Reticulum](https://reticulum.network)'s, in Kouneli's own implementation. Kouneli is its own network and doesn't follow Reticulum's releases after 1.6.0 ([ADR 0019](adr/0019-own-network.md)). It isn't affiliated with or endorsed by the Reticulum project. The reference implementation's README says the protocol itself was dedicated to the public domain in 2016. The reference implementation has its own licence, which adds conditions to an MIT-style grant, so Kouneli's rules forbid copying its code or documentation text, and ask for knowledge to come from observed behaviour and public descriptions (spec §4).
 
 Much of Kouneli was written by AI agents under human direction.
 
@@ -22,7 +22,7 @@ The decision records name these. Each led to a description in prose, in the reco
 
 Reticulum-rs, a third-party port, also had its source read, to judge whether to depend on it ([ADR 0002](adr/0002-reticulum-rs-completeness.md)). Kouneli doesn't use it.
 
-This list is drawn from the project's records. A reading that nobody recorded wouldn't be on it.
+Since ADR 0019 (2026-12-19) the reference's source isn't read again. This list is drawn from the project's records. A reading that nobody recorded wouldn't be on it.
 
 ## What hasn't been done
 

@@ -1,6 +1,6 @@
 # Interop rig
 
-This rig runs Kouneli against the pinned reference Reticulum, `rns` 1.6.0 (ADR 0004, decision register D16 and D49). The reference runs only as a separate program, never as a Cargo dependency, and only on 127.0.0.1.
+This rig runs Kouneli against the pinned reference Reticulum, `rns` 1.6.0 (ADR 0004, decision register D16 and D49). The pin doesn't move: the rig checks Kouneli's code against an implementation we didn't write, and isn't a promise to work with Reticulum (ADR 0019). The reference runs only as a separate program, never as a Cargo dependency, and only on 127.0.0.1.
 
 ## Install the reference
 
@@ -30,7 +30,7 @@ Each test starts `kounelid` listening on 127.0.0.1 and the reference as its TCP 
   ```
 
   Here `kounelid` listens on 47311, and the reference connects to 47312.
-- **`known_answers.py`:** writes the known-answer fixtures Kouneli's tests read, from the reference's library on fixed inputs (ADR 0004, "Known answers"). Run it again when the pin moves:
+- **`known_answers.py`:** writes the known-answer fixtures Kouneli's tests read, from the reference's library on fixed inputs (ADR 0004, "Known answers"). Run it again when a fixed input is added:
 
   ```sh
   target/interop/venv/bin/python -I interop/known_answers.py crates/kouneli-crypto/tests/fixtures/reference.txt crates/kouneli-wire/tests/fixtures/reference.txt
@@ -68,4 +68,4 @@ Each test starts `kounelid` listening on 127.0.0.1 and the reference as its TCP 
 
 - **No code from the reference.** Nothing here is copied or adapted from its code or documentation text (spec §4, §17). `captures/` does hold log lines the running reference wrote.
 - **Network:** the reference reaches only 127.0.0.1, and never a radio.
-- **Upgrades:** moving the pin is its own PR, with new hashes in `requirements.txt` and ADR 0004.
+- **No upgrades:** the pin stays at 1.6.0 (ADR 0019).
