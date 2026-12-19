@@ -1,6 +1,6 @@
 # ADR 0018: Application data in announces
 
-Status: accepted (2026-11-29, the human), Phase 3 item 22 (D123). It adds to the §12 API shared with Ithrane, a protected change in both repositories: the human's spec §11 and §12 patch, with shared vectors. The wire format doesn't change.
+Status: accepted (2026-11-29, the human), Phase 3 item 22 (D123). Kouneli won't make stamps (ADR 0019); the room kept for one below is unused. It adds to the §12 API shared with Ithrane, a protected change in both repositories: the human's spec §11 and §12 patch, with shared vectors. The wire format doesn't change.
 
 ## Context
 

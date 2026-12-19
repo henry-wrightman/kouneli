@@ -2630,22 +2630,40 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 - **Alternatives:** a copy of the runner in the browser test, which would drift from the native one; the vectors as JSON (`cargo xtask vectors-json`, which the Kotlin runner reads), which leaves a runner to write again in the test; one gateway for all files, as above; settling on receipts, as above.
 - **Revisit when:** an application wants the runner against its own `Network`, which can depend on `kouneli-vectors` in its tests already, or a vector needs a step the browser can't take.
 
+### D143. The licence, and a first alpha release
+
+- **Why:** the repository is public with no licence file, so nobody has clear permission to use it, and the human asked for a first release on 2026-12-19.
+- **Choice:**
+  - **Apache-2.0 OR MIT,** spec §17's default, which every workspace crate already declared. It is the usual choice for Rust libraries, and Apache-2.0 adds a patent grant. `LICENSE-APACHE` and `LICENSE-MIT` are at the root, copyright "The Kouneli contributors".
+  - **`v0.1.0-alpha.1`,** a pre-release on GitHub, source only. The workspace's version follows it (the human's patch). `publish = false` stays, so nothing goes to crates.io.
+  - **`docs/provenance.md`** says where Kouneli's knowledge of the protocol comes from, and lists every part for which the records say the reference's source was read. Spec §4 asks for observed behaviour and public descriptions only, so each of those went past it, for a description rather than for code.
+- **The Reticulum licence review (Phase 1 item 2) is still the human's.** Phase 1 item 2 asks for it before a public release. `provenance.md` gives it the facts; it is not a legal opinion. So the release isn't published until the human has done the review, or decides here to publish without it, which the release notes then say.
+- **Not yet:** crates.io, npm and Maven packages; binaries, which need the notices of the crates built into them; a security contact.
+- **Alternatives:** GPL, which would generally put an application that links Kouneli in-process, as Ithrane does, under the GPL when it is distributed; MIT alone, which has no patent grant.
+- **Revisit when:** the licence review finds something, or a package or binary is to be published.
+
+### D144. Kouneli is its own network, and stops following Reticulum (ADR 0019)
+
+- **Why:** `rns` 1.6.2, out since 2026-12-02, drops traffic without stamps, by its release notes. Following it takes proof of work, and a computation we found no public description of, for a public network of about 840 listed nodes that Ithrane doesn't need. The human asked on 2026-12-19 whether it was worth supporting.
+- **Choice (the human's):** ADR 0019. Kouneli doesn't follow releases after 1.6.0, makes no stamps and doesn't promise to work with Reticulum. The wire format stays until something needs a change. The pin, the interop tests and the known answers stay as a check of Kouneli's code. The reference's source isn't read again.
+- **Access codes:** matching the reference's is no longer the aim. An agent proposes Kouneli's own before radios and `kounelid` take them.
+- **Takes effect** in the spec with the human's §1, §4, §6 and §7 patch. No code changes.
+- **Revisit when:** an application needs Reticulum's network.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
 | --- | --- | --- |
 | The radio on, real-radio measurements | Before Phase 3's field test | Moved from the Phase 1 gate by D69; the RNode driver is built with the radio off |
-| Two relay behaviours still to observe (ADR 0004) | When relay behaviour matters to interop | Moved from Phase 1 item 5 by D69 |
 | RNode over Bluetooth | Before Phase 3's field test | A radio, so it moved with the radio by D69; needs Android's Bluetooth (Phase 2) first |
 | Wi-Fi HaLow and long-range Wi-Fi measurements | Before Phase 3's field test | Moved from Phase 2 item 12 by D75; the links carry IP, so TCP and UDP already run over them |
 | `kouneli-ffi` (UniFFI, WASM) | Phase 2 | |
 | Keys encrypted at rest, OS keystores | Phase 2 | See D10 |
 | Group delivery, store-and-forward | Phase 3 | Spec §16; decided in D76 and D77, built in Phase 3 items 9 and 10 |
 | Interface access codes | Before any internet-exposed deployment | See D12 |
-| Ratchets, if the pinned reference has them | After the MVP, unless interop needs them | Confirmed in ADR 0004 |
+| Ratchets, or forward secrecy for single packets another way | After the MVP, when something needs it | ADR 0004 describes the reference's; Kouneli's needn't match (ADR 0019) |
 | Persistent path tables | When restart convergence hurts | See D13 |
-| Producing stamps (the reference's proof of work) | Before the pin moves to `rns` 1.6.2, which drops traffic without them | Needs a spec §13 change; ADR 0004 |
-| Native mode | When Ithrane needs something compatibility mode can't carry | Spec §4; Kouneli's extensions travel in ordinary packets (D78) |
+| Changing the wire format (native mode) | When something needs more than the format built from 1.6.0 can carry | Spec §4, ADR 0019; Kouneli's extensions travel in ordinary packets (D78) |
 | Announcement spam control beyond rate limits | After Phase 1 field data | Spec §17 default |
 
 ## Left to the human
@@ -2654,6 +2672,5 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 | --- | --- |
 | Branch protection (Phase 0 item 1) | Defer while there is one contributor. Until then the hooks, CI and CODEOWNERS are the guard, and an accidental push to `main` is the risk. |
 | Heartbeat (Phase 0 item 10) | Do it now: it takes about five minutes on healthchecks.io. Until it exists, every nightly run fails at its pings. |
-| Reticulum license review | Defer. The spec §17 default (reimplement only from behavior and public descriptions) stays in force. It must be done before a public release. |
-| Kouneli's own license | Keep the Apache-2.0 OR MIT default, and confirm it before the first public commit. |
+| Reticulum license review | Due now, before the first release is published (D143). `docs/provenance.md` lists what to review: every part for which the reference's source was read. The human also confirms that the list is complete. |
 | Radio regulations (§7 *verify*) | Before any real transmission (Phase 1 item 15). |

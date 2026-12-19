@@ -12,7 +12,7 @@ Status: draft for Phase 0. Values marked *provisional* must be confirmed by meas
 2. Delivery that degrades gracefully: when fast links disappear, slower links keep carrying the same messages, only with less capacity.
 3. Store-and-forward delivery to nodes that are offline or out of range.
 4. A small, stable API that applications such as Ithrane depend on, with internals that can be replaced.
-5. Compatibility with Reticulum's wire protocol while it is useful, as an optional mode.
+5. A wire format of its own, which starts from Reticulum's as of `rns` 1.6.0. Working with Reticulum's network or applications is not a goal (ADR 0019).
 6. Runs on Linux, Android, iOS and in browsers (through a gateway), from one Rust core.
 
 **Non-goals**
@@ -77,18 +77,18 @@ Status: draft for Phase 0. Values marked *provisional* must be confirmed by meas
 
 ## 4. Compatibility and backends
 
-Kouneli implements Reticulum's wire protocol itself, behind a stable API. Its internals stay replaceable, and it may add its own extensions later (§11). Kouneli does not use Reticulum-rs as a backend or dependency (ADR 0002).
+Kouneli implements a wire protocol whose packets, announces, links and single-packet delivery match Reticulum's as of `rns` 1.6.0, behind a stable API. It doesn't follow later Reticulum releases (ADR 0019). "Compatibility mode" in this document means that format. Its internals stay replaceable, and it has its own extensions (§11). Kouneli does not use Reticulum-rs as a backend or dependency (ADR 0002).
 
 | Phase | Backend | Purpose |
 | --- | --- | --- |
-| 1+ | `reticulum` backend: Kouneli's own implementation of Reticulum's wire protocol | Work with existing radios and nodes without depending on another implementation |
-| Later, if needed | `native` mode with Kouneli's own extensions | Only where Ithrane needs something the protocol can't carry |
+| 1+ | `reticulum` backend: Kouneli's own implementation of Reticulum's wire protocol | A proven format, tested against an independent implementation |
+| Later, if needed | `native` mode with Kouneli's own extensions | Only where an application needs something the format can't carry. The first change that breaks compatibility with `rns` 1.6.0 also says how nodes tell the formats apart |
 
 Rules:
 
 - The backend MUST sit behind an internal trait. No backend type appears in the public API.
-- Compatibility mode is pinned to a named release of the reference implementation and tested against it. The reference has no protocol version apart from its release number (ADR 0004).
-- Kouneli MUST NOT copy code or documentation text from the reference Reticulum implementation, whose license adds clauses beyond standard open source. Reimplement from observed behavior and public descriptions, and get the license question reviewed before Phase 1.
+- Compatibility mode is pinned to `rns` 1.6.0 and tested against it, as a check of Kouneli's code. The pin doesn't move (ADR 0004, ADR 0019).
+- Kouneli MUST NOT copy code or documentation text from the reference Reticulum implementation, whose license adds clauses beyond standard open source. Reimplement from observed behavior and public descriptions, and get the license question reviewed before the first release is published, unless the human decides in D143 to publish without it. The reference's source MUST NOT be read for Kouneli's work (ADR 0019).
 - Reticulum-rs describes itself as a port of the reference implementation, so it is treated as possibly derived from it. Kouneli MUST NOT copy or adapt its code or documentation text unless the license review allows it. Kouneli MAY run it as a separate program to observe behavior, for example as an extra interop peer, but MUST NOT add it as a Cargo dependency.
 
 ## 5. Identity and addressing
@@ -104,7 +104,7 @@ The key types and hash sizes below match the pinned reference's public descripti
 
 In compatibility mode, packets follow Reticulum's format: a flags byte (interface access code flag, header type, context flag, propagation type, destination type, packet type), a hop count, an optional interface access code, an optional 16-byte transport ID, the 16-byte destination, a context byte and the payload. Maximum packet size is 500 bytes. The largest payload is 464 bytes in a plain packet and 383 bytes in an encrypted single packet (ADR 0004). The payload of a link packet is about 415 bytes (*verify*).
 
-An interface may have an access code, compatible with the reference's (ADR 0017, ADR 0004). Its keys come from the interface's network name, passphrase or both. On such an interface every packet goes out with the access code flag set, a code of 1 to 64 bytes after the hop count, and every other byte masked. The code is the end of an Ed25519 signature over the packet as it would be sent without one, and its length is the interface's setting. The code isn't counted in the 500 bytes, so a frame may be longer by the code's length. The receiver removes the code and unmasks the packet before parsing it, and a relay adds the outgoing interface's own code, or none.
+An interface may have an access code (ADR 0017). What follows is the scheme built for TCP and UDP, which matches `rns` 1.6.0's (ADR 0004). It needn't stay so: a design of Kouneli's own is decided before other interfaces take codes (ADR 0019). Its keys come from the interface's network name, passphrase or both. On such an interface every packet goes out with the access code flag set, a code of 1 to 64 bytes after the hop count, and every other byte masked. The code is the end of an Ed25519 signature over the packet as it would be sent without one, and its length is the interface's setting. The code isn't counted in the 500 bytes, so a frame may be longer by the code's length. The receiver removes the code and unmasks the packet before parsing it, and a relay adds the outgoing interface's own code, or none.
 
 Parsing rules:
 
@@ -126,7 +126,7 @@ Parsing rules:
 | Browser gateway (WebSocket) | 3 | Browsers can't open raw sockets; a browser runs an Kouneli node and connects to a gateway node (ADR 0014) |
 | Satellite | Later | Only through a gateway node |
 
-TCP listeners and dialled connections, UDP, RNode and KISS interfaces may each have an access code (§6). Its length defaults to the reference's: 16 bytes on TCP and UDP, 8 on RNode and KISS. The browser gateway can't have one, since a code in a public page is public (D12), and Bluetooth LE links don't take one. On an interface configured for amateur use codes are refused, until the regulations review decides whether a masked packet obscures its meaning.
+TCP listeners and dialled connections and UDP interfaces may each have an access code (§6), 16 bytes long by default. RNode and KISS interfaces take one once Kouneli's own design is decided (ADR 0019). The browser gateway can't have one, since a code in a public page is public (D12), and Bluetooth LE links don't take one. On an interface configured for amateur use codes are refused, until the regulations review decides whether a masked packet obscures its meaning.
 
 ### The browser gateway
 
@@ -482,6 +482,6 @@ Measured throughput and latency from real hardware are due before Phase 3's fiel
 
 | Decision | Default | Decide by |
 | --- | --- | --- |
-| License | Apache-2.0 OR MIT dual license | Before first public commit |
-| Reticulum license review outcome | Reimplement only from public behavior | Before Phase 1 |
+| License | Decided (D143): Apache-2.0 OR MIT dual license | Done |
+| Reticulum license review outcome | Reimplement only from public behavior | Before the first release is published, unless the human decides in D143 to publish without it |
 | Spam control for announcements | Rate limits only | After Phase 1 field data |

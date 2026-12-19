@@ -1,6 +1,6 @@
 # ADR 0013: Kouneli mode, and how peers learn of it
 
-Status: accepted (2026-11-21, the human), Phase 3 item 3. It takes effect with the human's spec §8 and §11 patch, a protected change (D78).
+Status: accepted (2026-11-21, the human), Phase 3 item 3. Kouneli won't make stamps (ADR 0019), so what follows about adding one no longer applies. It takes effect with the human's spec §8 and §11 patch, a protected change (D78).
 
 ## Context
 

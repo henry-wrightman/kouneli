@@ -446,7 +446,7 @@ dependencies = [
 
 [[package]]
 name = "kouneli-core"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "bytes",
  "kouneli-crypto",
@@ -459,7 +459,7 @@ dependencies = [
 
 [[package]]
 name = "kouneli-crypto"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "aes",
  "cbc",
@@ -477,7 +477,7 @@ dependencies = [
 
 [[package]]
 name = "kouneli-delivery"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "kouneli-crypto",
  "kouneli-link",
@@ -488,7 +488,7 @@ dependencies = [
 
 [[package]]
 name = "kouneli-ffi"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "bytes",
  "kouneli-core",
@@ -499,7 +499,7 @@ dependencies = [
 
 [[package]]
 name = "kouneli-iface"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "kouneli-radio",
  "kouneli-types",
@@ -510,7 +510,7 @@ dependencies = [
 
 [[package]]
 name = "kouneli-js"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "bytes",
  "js-sys",
@@ -523,7 +523,7 @@ dependencies = [
 
 [[package]]
 name = "kouneli-link"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "kouneli-crypto",
  "kouneli-types",
@@ -532,7 +532,7 @@ dependencies = [
 
 [[package]]
 name = "kouneli-mode"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "kouneli-crypto",
  "kouneli-types",
@@ -541,7 +541,7 @@ dependencies = [
 
 [[package]]
 name = "kouneli-node"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "bytes",
  "kouneli-core",
@@ -557,7 +557,7 @@ dependencies = [
 
 [[package]]
 name = "kouneli-radio"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "kouneli-types",
  "kouneli-wire",
@@ -565,7 +565,7 @@ dependencies = [
 
 [[package]]
 name = "kouneli-route"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "kouneli-types",
  "kouneli-wire",
@@ -573,7 +573,7 @@ dependencies = [
 
 [[package]]
 name = "kouneli-runner"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "bytes",
  "kouneli-core",
@@ -587,7 +587,7 @@ dependencies = [
 
 [[package]]
 name = "kouneli-sim"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "bytes",
  "kouneli-core",
@@ -598,7 +598,7 @@ dependencies = [
 
 [[package]]
 name = "kouneli-transfer"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "kouneli-crypto",
  "kouneli-types",
@@ -606,11 +606,11 @@ dependencies = [
 
 [[package]]
 name = "kouneli-types"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 
 [[package]]
 name = "kouneli-vectors"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "bytes",
  "js-sys",
@@ -624,7 +624,7 @@ dependencies = [
 
 [[package]]
 name = "kouneli-wasm"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "bytes",
  "js-sys",
@@ -639,7 +639,7 @@ dependencies = [
 
 [[package]]
 name = "kouneli-wire"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "kouneli-crypto",
  "kouneli-types",
@@ -647,7 +647,7 @@ dependencies = [
 
 [[package]]
 name = "kouneli-ws"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "kouneli-crypto",
  "kouneli-iface",
@@ -657,7 +657,7 @@ dependencies = [
 
 [[package]]
 name = "kounelid"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "bytes",
  "kouneli-core",
@@ -1434,7 +1434,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "camino",
  "proc-macro2",
