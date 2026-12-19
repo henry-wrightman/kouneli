@@ -18,10 +18,10 @@ Tokio, kept to the edges: its runtime runs only in `kouneli-iface` and `kounelid
 
 ### D2. Crypto libraries
 
-- **Choice:** RustCrypto and dalek crates, all from one release generation (since D35, the generation Ithrane uses):
+- **Choice:** RustCrypto and dalek crates, all from one release generation (since D145, a newer one than D35's):
   - `x25519-dalek` and `ed25519-dalek`
   - `aes` with `cbc`, `hmac`, `hkdf` and `sha2`
-  - `getrandom`, for the operating system's random number generator. The curve crates use `rand_core` for traits only, without its `getrandom` feature.
+  - `getrandom`, for the operating system's random number generator. The curve crates use `rand_core` for traits only, with no operating system generator.
   - `zeroize` for secrets
   - `subtle` for constant-time comparison
 - **Use:** only inside `kouneli-crypto` (spec §9).
@@ -569,6 +569,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
     - The workspace floors are `ed25519-dalek` 2.2, `x25519-dalek` 2.0.1 and `getrandom` 0.2.17.
     - Ithrane should carry the same bans, since Cargo merges features across a binary.
   - **New in the graph:** `generic-array` (with `version_check` at build time), and `zeroize_derive` at build time. Ithrane's graph already has both.
+- **Revisited by D145 (2026-12-19):** an advisory did, so the versions are now D145's, which also lists what is still not wiped. One generation shared with Ithrane stays the rule.
 - **Revisit when:** Ithrane can move to `curve25519-dalek` 5, or an advisory hits the older lines.
 
 ### D36. The control socket
@@ -2649,6 +2650,19 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 - **Access codes:** matching the reference's is no longer the aim. An agent proposes Kouneli's own before radios and `kounelid` take them.
 - **Takes effect** in the spec with the human's §1, §4, §6 and §7 patch. No code changes.
 - **Revisit when:** an application needs Reticulum's network.
+
+### D145. The crypto crates move up a generation, for RUSTSEC-2026-0620
+
+- **Why:** `curve25519-dalek` below 5.1.0 can compute wrong scalar multiplications on its AVX-512 backend. At 4.1.3 that takes a nightly Rust build, which the fuzz crates use, and a CPU with AVX-512 IFMA. The advisory's worst case for `ed25519-dalek` is refusing a valid signature; `x25519-dalek` isn't affected. The fix exists only in the 5.x line.
+- **Choice:**
+  - **Versions:** `ed25519-dalek` 3 and `x25519-dalek` 3, on `curve25519-dalek` 5.1; `sha2` and `sha1` 0.11, `hmac` and `hkdf` 0.13, on `digest` 0.11; `aes` 0.9 and `cbc` 0.2, on `cipher` 0.5. `getrandom` stays at 0.2. The curve crates alone can't move: they need `digest` 0.11, and two versions of a crate are denied.
+  - **`curve25519-dalek` below 5.1.0 is banned.** The dalek 3 crates accept 5.0.0, which can use the faulty backend on stable Rust too.
+  - **New in the graph:** `hybrid-array` in place of `generic-array`, `ctutils` with `cmov`, and `cpubits`. `version_check` and `zeroize_derive` leave it.
+- **Behaviour.** Verification stays strict and cofactorless (D3), and its source is unchanged. A throwaway program, not kept, ran the old and new dalek crates side by side with no difference: 305,008 cases on the 64-bit backend, and 125,008 on the 32-bit one, many of them the same. They cover honest and altered signatures, S + L, mixed-order keys and R, small-order and non-canonical encodings, and X25519 with low-order and non-canonical keys. Both ran on an ARM Mac, so the AVX2 backend that x86_64 uses was not compared. The hash, HMAC, HKDF and AES crates were checked by the published vectors and the reference's known answers only. Tests now also pin mixed-order keys, and that X25519 ignores a key's top bit.
+- **Different code on ARM.** `aes` 0.9 and `sha2` 0.11 pick the CPU's AES and SHA instructions on 64-bit ARM, so Android phones and Raspberry Pi relays may run other code than before.
+- **Wiping, partly regained.** With their `zeroize` features on, the hashes now wipe their state and block buffers when dropped. Source reading shows these still left in freed stack memory, and the list may not be complete: Ed25519's expanded key (the hash of the seed) and nonce scalar, HMAC's key XORed with the pads, HKDF's pseudorandom key and output blocks, the hash functions' working copies of a block, and copies made as values move. Each gives its secret away, so D35's accepted departure from spec §9 stands, and so does `docs/running-kounelid.md`'s advice on core dumps and swap.
+- **Ithrane** can't re-pin Kouneli past this until its own crypto crates move too, since it denies duplicate versions. `ed25519-zebra` 5.0.1, its consensus verifier, is on the new generation. `fips205`, its post-quantum key generation, isn't in any release (0.5.0 is the newest). RustCrypto's `slh-dsa` 0.2.0 is, and Ithrane passed it over only because it was on this generation. Each swap needs its own review there. The human decided on 2026-12-19 not to hold this for Ithrane, which stays on an earlier Kouneli, without its later fixes, until then.
+- **Revisit when:** one of these crates has an advisory, or the Phase 4 external review asks for a change.
 
 ## Deferred past the MVP
 

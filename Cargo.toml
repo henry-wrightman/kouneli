@@ -35,14 +35,16 @@ bytes = "1"
 # Crypto (spec section 9, decision register D2), only for kouneli-crypto. Features
 # are kept narrow: no OS RNG or serde inside the curve crates, since kouneli-crypto
 # draws randomness from getrandom itself.
-# Versions match Ithrane's, so one node binary has one copy of each (D35).
-x25519-dalek = { version = "2.0.1", default-features = false, features = ["precomputed-tables", "static_secrets", "zeroize"] }
-ed25519-dalek = { version = "2.2", default-features = false, features = ["fast", "zeroize"] }
-aes = { version = "0.8", features = ["zeroize"] }
-cbc = { version = "0.1", default-features = false, features = ["block-padding", "zeroize"] }
-hmac = "0.12"
-hkdf = "0.12"
-sha2 = { version = "0.10", default-features = false }
+# All one release generation (D145). Ithrane must be on the same one, so one node
+# binary has one copy of each (D35). `zeroize` in sha2 also covers the curve
+# crates' hashes.
+x25519-dalek = { version = "3", default-features = false, features = ["precomputed-tables", "static_secrets", "zeroize"] }
+ed25519-dalek = { version = "3", default-features = false, features = ["fast", "zeroize"] }
+aes = { version = "0.9", features = ["zeroize"] }
+cbc = { version = "0.2", default-features = false, features = ["block-padding", "zeroize"] }
+hmac = { version = "0.13", features = ["zeroize"] }
+hkdf = "0.13"
+sha2 = { version = "0.11", default-features = false, features = ["zeroize"] }
 getrandom = "0.2.17"
 zeroize = { version = "1", default-features = false }
 subtle = { version = "2", default-features = false }
@@ -61,8 +63,8 @@ nix = { version = "0.30", default-features = false, features = ["term", "fs"] }
 # SHA-1, only for the browser gateway's WebSocket handshake (RFC 6455's
 # accept key), and only through kouneli-crypto (D81). Not protocol crypto. Kouneli
 # writes the server side itself rather than take a WebSocket library, whose
-# rand would turn on rand_core's OS RNG, which the deny policy bans.
-sha1 = { version = "0.10", default-features = false }
+# rand would bring an OS RNG beside Kouneli's own.
+sha1 = { version = "0.11", default-features = false }
 
 # The browser node (ADR 0014, D81), only in kouneli-wasm and only for wasm32.
 # Narrow features: no default features, and only the Web APIs it uses.
