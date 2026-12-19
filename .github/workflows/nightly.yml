@@ -5,8 +5,8 @@
 # The heartbeat needs the repository secret HEARTBEAT_URL: a check URL from a
 # monitor that alerts when no ping arrives on time, and that understands
 # `<url>/start` and `<url>/fail` (healthchecks.io does). Configure it as a
-# cron check with schedule `17 3 * * *` (UTC) and about 6 hours of grace, since
-# GitHub can start scheduled runs late and the longest job may take 4 hours.
+# cron check with schedule `17 3 * * *` (UTC) and about 8 hours of grace, since
+# GitHub can start scheduled runs late and the longest job may take 6 hours.
 # Only scheduled runs on main ping it, so a manual run from a branch can't
 # reset the monitor. Until the secret exists, the heartbeat jobs fail on purpose.
 
@@ -58,7 +58,10 @@ jobs:
   fuzz:
     name: Long fuzz
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    # Ten minutes for each target (26 on 2026-12-19), plus a build for each
+    # crate. GitHub stops any job at 360, so more than about 32 targets need
+    # this job split.
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

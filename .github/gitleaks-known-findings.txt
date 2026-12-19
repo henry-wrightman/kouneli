@@ -1,0 +1,16 @@
+# False alarms in the secret scan's history, as gitleaks fingerprints
+# (commit:file:rule:line). Each names one line of one commit, so nothing else
+# is let through. Add one only after checking the value isn't a secret, and
+# say here what it is.
+
+# Sec-WebSocket-Key in tests: RFC 6455's example, "the sample nonce" in base64.
+887d4cf9b3d34b11114417f2d38022c0c4459e45:crates/kounelid/tests/gateway.rs:generic-api-key:77
+c39dac150c80de97cbfdcb63f9d7ce730478c782:crates/kouneli-ws/tests/common/mod.rs:generic-api-key:30
+ac88f9b50e92516ecba79ce2c6599af07881a24e:crates/kouneli-ws/src/handshake/tests.rs:generic-api-key:11
+ac88f9b50e92516ecba79ce2c6599af07881a24e:crates/kouneli-ws/src/handshake/tests.rs:generic-api-key:175
+
+# Known-answer fixtures: keys that are runs of consecutive bytes, and a sample
+# token made with one (interop/known_answers.py).
+4c2d2c5e2269ff6381b8b5bb540cef1f91dc5814:crates/ami-wire/tests/fixtures/reference.txt:generic-api-key:2
+4c2d2c5e2269ff6381b8b5bb540cef1f91dc5814:crates/ami-crypto/tests/fixtures/reference.txt:generic-api-key:18
+4c2d2c5e2269ff6381b8b5bb540cef1f91dc5814:crates/ami-crypto/tests/fixtures/reference.txt:generic-api-key:20

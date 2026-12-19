@@ -26,7 +26,10 @@ jobs:
   check:
     name: just check, full deny, fixtures
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
+    env:
+      # The runner image's own, which matches its Chrome. Node 22 is there too.
+      CHROMEDRIVER: /usr/local/share/chromedriver-linux64/chromedriver
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,6 +41,13 @@ jobs:
       - uses: taiki-e/install-action@5488ac5a951645ce95062214902ac4b6bc1a1037 # v2.87.32
         with:
           tool: just@1.59.0,cargo-deny@0.20.2
+      - name: Install wasm-bindgen at the lockfile's version, for the browser tests
+        run: |
+          version="$(awk '/^name = "wasm-bindgen"$/ {getline; gsub(/"/, "", $3); print $3}' Cargo.lock)"
+          cargo install wasm-bindgen-cli --version "$version" --locked
+      # `just deny` runs offline over every platform's crates, and a build
+      # downloads only this one's.
+      - run: cargo fetch --locked
       - run: just check
       - run: just deny-full
       - run: just fixtures --online
@@ -66,7 +76,8 @@ jobs:
   fuzz:
     name: Short fuzz
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # A minute for each target (26 on 2026-12-19), plus a build for each crate.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -95,5 +106,8 @@ jobs:
             https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
           echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+      # The list names single lines of single commits, each checked by a human.
+      # A new finding still fails. `xtask check-ci` rejects gitleaks' default
+      # config files, so the list is here, where CODEOWNERS covers it.
       - name: Scan the whole history, merge commits included
-        run: '"$RUNNER_TEMP/gitleaks" git --redact --no-banner --verbose .'
+        run: '"$RUNNER_TEMP/gitleaks" git --redact --no-banner --verbose --gitleaks-ignore-path .github/gitleaks-known-findings.txt .'
