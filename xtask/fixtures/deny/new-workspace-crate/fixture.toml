@@ -1,2 +1,2 @@
 description = "A new workspace crate that deny.toml doesn't approve."
-expect = "error[not-allowed]: crate 'kouneli-extra = "
+expect = "'kouneli-extra = 0.0.0' is not explicitly allowed"
