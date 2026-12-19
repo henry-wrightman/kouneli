@@ -2637,7 +2637,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **Apache-2.0 OR MIT,** spec §17's default, which every workspace crate already declared. It is the usual choice for Rust libraries, and Apache-2.0 adds a patent grant. `LICENSE-APACHE` and `LICENSE-MIT` are at the root, copyright "The Kouneli contributors".
   - **`v0.1.0-alpha.1`,** a pre-release on GitHub, source only. The workspace's version follows it (the human's patch). `publish = false` stays, so nothing goes to crates.io.
   - **`docs/provenance.md`** says where Kouneli's knowledge of the protocol comes from, and lists every part for which the records say the reference's source was read. Spec §4 asks for observed behaviour and public descriptions only, so each of those went past it, for a description rather than for code.
-- **The Reticulum licence review (Phase 1 item 2) is still the human's.** Phase 1 item 2 asks for it before a public release. `provenance.md` gives it the facts; it is not a legal opinion. So the release isn't published until the human has done the review, or decides here to publish without it, which the release notes then say.
+- **The Reticulum licence review (Phase 1 item 2) is still the human's.** Phase 1 item 2 asks for it before a public release. `provenance.md` gives it the facts; it is not a legal opinion. **The human decided on 2026-12-19 to publish `v0.1.0-alpha.1` without it.** The release notes say that no lawyer has reviewed where the source was read. The review is still owed, and comes before any release after this one or any package or binary, unless the human decides otherwise here.
 - **Not yet:** crates.io, npm and Maven packages; binaries, which need the notices of the crates built into them; a security contact.
 - **Alternatives:** GPL, which would generally put an application that links Kouneli in-process, as Ithrane does, under the GPL when it is distributed; MIT alone, which has no patent grant.
 - **Revisit when:** the licence review finds something, or a package or binary is to be published.
@@ -2672,5 +2672,5 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 | --- | --- |
 | Branch protection (Phase 0 item 1) | Defer while there is one contributor. Until then the hooks, CI and CODEOWNERS are the guard, and an accidental push to `main` is the risk. |
 | Heartbeat (Phase 0 item 10) | Do it now: it takes about five minutes on healthchecks.io. Until it exists, every nightly run fails at its pings. |
-| Reticulum license review | Due now, before the first release is published (D143). `docs/provenance.md` lists what to review: every part for which the reference's source was read. The human also confirms that the list is complete. |
+| Reticulum license review | Still owed: the human chose to publish `v0.1.0-alpha.1` without it (D143). Due before the next release. `docs/provenance.md` lists what to review: every part for which the reference's source was read. The human also confirms that the list is complete. |
 | Radio regulations (§7 *verify*) | Before any real transmission (Phase 1 item 15). |

@@ -35,7 +35,7 @@ Goal (spec §16): Kouneli on Android, behind the same public API (spec §12); Bl
 - **A link's proofs and acknowledgements on its own interface only** (D63). *Done.*
 - **Ithrane's next re-pin** measures proof traffic before choosing `prove_deliveries`; Kouneli's proof budgets (D62, D63) are what it will see.
 - **Before Phase 3's field test** (D69, D75): the radio on, real-radio measurements, Wi-Fi HaLow and long-range Wi-Fi measurements (item 12), the amateur policy and §7's regulation questions, and keeping airtime across restarts (D64, D67). The two relay behaviours ADR 0004 still listed to observe were dropped (D144).
-- **Before a public release:** the licence review (Phase 1 item 2). Kouneli's own licence is settled (D143).
+- **Before the next public release:** the licence review (Phase 1 item 2), still owed; the human chose to publish `v0.1.0-alpha.1` without it (D143). Kouneli's own licence is settled.
 - **Deferred, unchanged:** persistent path tables (D13), interface access codes before any internet-exposed deployment (D12).
 
 ## Decided
