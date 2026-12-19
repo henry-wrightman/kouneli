@@ -38,13 +38,6 @@ ignore = [
     # and it never reads untrusted input. Accepted by the human on 2026-11-20.
     # Revisit when uniffi_bindgen or askama drops it.
     { id = "RUSTSEC-2026-0374", reason = "basic-toml unmaintained: build time only, in xtask's bindgen through askama_derive" },
-    # curve25519-dalek 4.1.3 can multiply wrongly on its AVX-512 backend. That
-    # version uses the backend only when built with nightly Rust and run on a
-    # CPU with AVX-512 IFMA; Kouneli pins stable. The advisory's worst case
-    # for ed25519-dalek is refusing a valid signature, and x25519-dalek is
-    # unaffected. The fix, 5.1.0, needs ed25519-dalek and x25519-dalek 3.
-    # Accepted by the human on 2026-12-19. Revisit with that upgrade.
-    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek AVX-512 bug: nightly builds only at 4.1.3, and Kouneli pins stable" },
 ]
 
 [licenses]
@@ -137,41 +130,43 @@ allow = [
     { crate = "serde_spanned@1", reason = "xtask only, and kouneli-vectors (dev-only, D142): required by toml; build time only inside uniffi_macros" },
     { crate = "winnow@1", reason = "xtask only, and kouneli-vectors (dev-only, D142): required by toml; build time only inside uniffi_macros" },
     # syn and its helpers run only at compile time, inside proc macros, so no
-    # code from them ships. Besides xtask, curve25519-dalek-derive and
-    # zeroize_derive use them.
-    { crate = "syn@2", reason = "build time only: xtask's source checks, curve25519-dalek-derive, zeroize_derive, UniFFI's macros" },
+    # code from them ships. Besides xtask, curve25519-dalek-derive uses them.
+    { crate = "syn@2", reason = "build time only: xtask's source checks, curve25519-dalek-derive, UniFFI's macros" },
     { crate = "proc-macro2@1", reason = "build time only: required by syn" },
     { crate = "quote@1", reason = "build time only: required by syn" },
     { crate = "unicode-ident@1", reason = "build time only: required by syn and proc-macro2" },
     # Crypto for kouneli-crypto only (spec section 9, decision register D2).
-    # Approved by the human on 2026-11-14 by applying this list. Versions
-    # match Ithrane's, so one node binary has one copy of each (D35).
-    { crate = "x25519-dalek@2", reason = "X25519 key agreement for identities and links" },
-    { crate = "ed25519-dalek@2", reason = "Ed25519 signatures, verified strictly (register D3)" },
-    { crate = "aes@0.8", reason = "AES-256 in the token format (spec section 9)" },
-    { crate = "cbc@0.1", reason = "CBC mode with PKCS7 padding for the token format" },
-    { crate = "hmac@0.12", reason = "HMAC-SHA256 for the token format" },
-    { crate = "hkdf@0.12", reason = "HKDF key derivation for links and tokens" },
-    { crate = "sha2@0.10", reason = "SHA-256 for identity, destination and packet hashes" },
+    # First approved by the human on 2026-11-14 by applying this list. These
+    # versions, for RUSTSEC-2026-0620, approved by the human on 2026-12-19
+    # (D145). Ithrane must move to the same ones before it takes this, so one
+    # node binary has one copy of each (D35).
+    { crate = "x25519-dalek@3", reason = "X25519 key agreement for identities and links" },
+    { crate = "ed25519-dalek@3", reason = "Ed25519 signatures, verified strictly (register D3)" },
+    { crate = "aes@0.9", reason = "AES-256 in the token format (spec section 9)" },
+    { crate = "cbc@0.2", reason = "CBC mode with PKCS7 padding for the token format" },
+    { crate = "hmac@0.13", reason = "HMAC-SHA256 for the token format" },
+    { crate = "hkdf@0.13", reason = "HKDF key derivation for links and tokens" },
+    { crate = "sha2@0.11", reason = "SHA-256 for identity, destination and packet hashes" },
     { crate = "getrandom@0.2", reason = "operating system random numbers for keys and IVs" },
     { crate = "zeroize@1", reason = "wipes secret keys from memory (spec section 9)" },
-    { crate = "zeroize_derive@1", reason = "build time only: derive macro for zeroize, required by x25519-dalek" },
     { crate = "subtle@2", reason = "constant-time comparison of MACs (spec section 9)" },
-    { crate = "curve25519-dalek@4", reason = "required by x25519-dalek and ed25519-dalek" },
+    { crate = "curve25519-dalek@5", reason = "required by x25519-dalek and ed25519-dalek" },
     { crate = "curve25519-dalek-derive@0.1", reason = "build time only: proc macro for curve25519-dalek's SIMD backend" },
-    { crate = "ed25519@2", reason = "required by ed25519-dalek: signature types" },
-    { crate = "signature@2", reason = "required by ed25519: signing traits" },
-    { crate = "digest@0.10", reason = "required by sha2, hmac and the curve crates" },
-    { crate = "block-buffer@0.10", reason = "required by digest" },
-    { crate = "crypto-common@0.1", reason = "required by digest and cipher" },
-    { crate = "generic-array@0.14", reason = "required by the RustCrypto crates: fixed-size arrays" },
-    { crate = "typenum@1", reason = "required by generic-array" },
-    { crate = "version_check@0.9", reason = "build time only: generic-array's build script" },
-    { crate = "cipher@0.4", reason = "required by aes and cbc" },
-    { crate = "inout@0.1", reason = "required by cipher" },
-    { crate = "block-padding@0.3", reason = "required by cbc: PKCS7 padding" },
-    { crate = "cpufeatures@0.2", reason = "required by aes and sha2: CPU feature detection" },
-    { crate = "rand_core@0.6", reason = "required by x25519-dalek and curve25519-dalek: RNG traits only" },
+    { crate = "ed25519@3", reason = "required by ed25519-dalek: signature types" },
+    { crate = "signature@3", reason = "required by ed25519: signing traits" },
+    { crate = "digest@0.11", reason = "required by sha2, sha1, hmac and the curve crates" },
+    { crate = "block-buffer@0.12", reason = "required by digest" },
+    { crate = "crypto-common@0.2", reason = "required by digest and cipher" },
+    { crate = "hybrid-array@0.4", reason = "required by the RustCrypto crates: fixed-size arrays, in place of generic-array" },
+    { crate = "typenum@1", reason = "required by hybrid-array" },
+    { crate = "ctutils@0.4", reason = "required by digest: constant-time MAC comparison" },
+    { crate = "cmov@0.5", reason = "required by ctutils: constant-time conditional moves" },
+    { crate = "cipher@0.5", reason = "required by aes and cbc" },
+    { crate = "inout@0.2", reason = "required by cipher" },
+    { crate = "block-padding@0.4", reason = "required by inout: PKCS7 padding" },
+    { crate = "cpubits@0.1", reason = "required by aes: picks the word size of its software backend" },
+    { crate = "cpufeatures@0.3", reason = "required by aes, sha1, sha2 and curve25519-dalek: CPU feature detection" },
+    { crate = "rand_core@0.10", reason = "required by x25519-dalek: RNG traits only" },
     { crate = "cfg-if@1", reason = "required by curve25519-dalek and getrandom" },
     { crate = "libc@0.2", reason = "required by getrandom, cpufeatures, tokio, mio and socket2" },
     # Tokio, kept to the edges (decision register D1, D4, ADR 0003): the runtime
@@ -249,11 +244,11 @@ allow = [
     { crate = "smawk@0.3", reason = "xtask only: required by textwrap" },
     # The browser gateway and the browser node (ADR 0014, D81). Approved by
     # the human on 2026-11-21 by applying this list. No WebSocket library: its
-    # rand would turn on rand_core's OS RNG, banned below, so kouneli-ws writes the
+    # rand would bring an OS RNG beside Kouneli's own, so kouneli-ws writes the
     # server side itself and needs only SHA-1, through kouneli-crypto. The rest is
     # for wasm32 only, in kouneli-wasm and its JavaScript bindings, kouneli-js (D140),
     # and getrandom's `js` feature in kouneli-crypto.
-    { crate = "sha1@0.10", reason = "kouneli-crypto: SHA-1 for the WebSocket handshake's accept key only, not protocol crypto" },
+    { crate = "sha1@0.11", reason = "kouneli-crypto: SHA-1 for the WebSocket handshake's accept key only, not protocol crypto" },
     { crate = "wasm-bindgen@0.2", reason = "kouneli-wasm and kouneli-js, and kouneli-vectors' browser test, wasm32 only: Rust and JavaScript bindings for the browser node" },
     { crate = "wasm-bindgen-macro@0.2", reason = "build time only: required by wasm-bindgen" },
     { crate = "wasm-bindgen-macro-support@0.2", reason = "build time only: required by wasm-bindgen-macro" },
@@ -281,8 +276,11 @@ allow = [
     { crate = "oorandom@11", reason = "kouneli-wasm's and kouneli-vectors' tests only: required by wasm-bindgen-test; never for keys" },
 ]
 deny = [
-    # RUSTSEC-2024-0344: timing leak in scalar subtraction, fixed in 4.1.3 (D35).
-    { crate = "curve25519-dalek:<4.1.3", reason = "RUSTSEC-2024-0344" },
+    # RUSTSEC-2026-0620: the AVX-512 backend can multiply wrongly, fixed in
+    # 5.1.0 (D145). ed25519-dalek and x25519-dalek 3 also accept 5.0.0, which
+    # can use that backend on stable Rust. The range also covers
+    # RUSTSEC-2024-0344, a timing leak fixed in 4.1.3 (D35).
+    { crate = "curve25519-dalek:<5.1.0", reason = "RUSTSEC-2026-0620 and RUSTSEC-2024-0344" },
 ]
 # A second version of a crate, each with a reason. cargo-deny takes only an
 # exact version here, so a new release is reviewed again. Both come with UniFFI.
@@ -308,9 +306,10 @@ deny = ["serde", "getrandom"]
 crate = "curve25519-dalek"
 deny = ["serde", "rand_core"]
 
+# rand_core 0.10 has no features: its OS RNG is now getrandom 0.4's `sys_rng`.
 [[bans.features]]
-crate = "rand_core"
-deny = ["getrandom", "serde"]
+crate = "getrandom@0.4"
+deny = ["sys_rng"]
 
 # UniFFI as a library only. xtask uses uniffi_bindgen directly, so the CLI
 # (`cli`, `bindgen`) and clap stay out. No UDL (`build`), no cargo_metadata

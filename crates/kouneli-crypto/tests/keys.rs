@@ -199,6 +199,63 @@ fn ed25519_rejects_s_plus_l() {
     );
 }
 
+/// A key with a small-order part: aB + T, for T of order 8. It isn't weak, so
+/// it decodes. The vectors below were made for it; its secret isn't a seed.
+const MIXED_KEY: &str = "2f9d4cea0de659f6524ffc42001d0ead59cf06df8424e4c862f221f4f3753c2f";
+
+#[test]
+fn ed25519_accepts_a_mixed_order_key_where_the_plain_equation_holds() {
+    let public = Ed25519Public::from_bytes(hex_array(MIXED_KEY)).unwrap();
+    let vectors = [
+        // R in the prime-order group.
+        (
+            "kouneli 1",
+            concat!(
+                "41590bd70a88c4e9343b07d8273cd670853c70889c78962d79ed1992e339caee",
+                "fdec549193e312cdaea752d85412a673504f2c9cdb9e0b533d99edab0ad13c06"
+            ),
+        ),
+        // R with a small-order part that cancels the key's.
+        (
+            "kouneli 2",
+            concat!(
+                "98b932eb11039c42a06ea7c44141fb896b7c0702beeba6b348d49d2c81966f9f",
+                "d0f114bf51d6981e51a914fc8e26ad2b0f6023eaeac26ea3f1c6f758c2d6fc08"
+            ),
+        ),
+    ];
+    for (message, signature) in vectors {
+        let signature = Signature::from_bytes(hex_array(signature));
+        assert_eq!(public.verify(message.as_bytes(), &signature), Ok(()));
+    }
+}
+
+#[test]
+fn ed25519_rejects_a_signature_only_the_cofactored_equation_accepts() {
+    // Verifiers that multiply by the cofactor, such as ZIP 215's, accept this.
+    let public = Ed25519Public::from_bytes(hex_array(MIXED_KEY)).unwrap();
+    let signature = Signature::from_bytes(hex_array(concat!(
+        "65d63a5f2a996affdd6e914f9f574872b031624147cccd642eb756e81775b836",
+        "dcc37a2193975d97abb091f7eba458bb5676301c687fd6e28eeebb7d5e96da03"
+    )));
+    assert_eq!(
+        public.verify(b"kouneli 0", &signature),
+        Err(CryptoError::BadSignature)
+    );
+}
+
+#[test]
+fn x25519_ignores_a_peer_keys_top_bit() {
+    // RFC 7748 section 5: the bit is masked, so the shared secret is the same.
+    let alice = X25519Secret::from_bytes(hex_array(ALICE));
+    let mut bob: [u8; 32] = hex_array(BOB_PUBLIC);
+    bob[31] |= 0x80;
+    let shared = alice
+        .diffie_hellman(&X25519Public::from_bytes(bob))
+        .unwrap();
+    assert_eq!(shared.as_bytes(), &hex_array::<32>(SHARED));
+}
+
 #[test]
 fn shared_keys_never_print_their_bytes() {
     let a = X25519Secret::from_bytes(hex_array(ALICE));

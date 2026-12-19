@@ -96,3 +96,13 @@ fn constant_time_eq_compares_length_and_content() {
     assert!(!constant_time_eq(b"abc", b"abd"));
     assert!(!constant_time_eq(b"abc", b"ab"));
 }
+
+/// The hash crates wipe their state only with their `zeroize` feature on. This
+/// stops compiling if a manifest drops it (register D145).
+#[test]
+fn hash_states_are_wiped_when_dropped() {
+    const fn wiped_on_drop<T: zeroize::ZeroizeOnDrop>() {}
+    wiped_on_drop::<sha2::Sha256>();
+    // Ed25519's hash, through the same crate.
+    wiped_on_drop::<sha2::Sha512>();
+}
