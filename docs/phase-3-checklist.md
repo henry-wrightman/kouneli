@@ -73,7 +73,7 @@ Goal (spec §16): group delivery, store-and-forward, a browser gateway, serial a
 ## Carried, not gating Phase 3
 
 - **Phase 2's gate,** until Bluetooth LE between two phones runs (Phase 2 item 11).
-- **Before a public release:** the licence review (Phase 1 item 2). Kouneli's own licence is settled (D143).
+- **Before the next public release:** the licence review (Phase 1 item 2), still owed; the human chose to publish `v0.1.0-alpha.1` without it (D143). Kouneli's own licence is settled.
 - **Before any internet-exposed deployment:** interface access codes (D12), proposed with the other listener limits in item 21. The gateway (item 13) may be the first deployment; access codes don't suit it, and it waits for its shared budgets and the announce rule instead (D116).
 - **Deferred, unchanged:** persistent path tables (D13), announcement spam control beyond rate limits (spec §17, after field data), ratchets.
 
