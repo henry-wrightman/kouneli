@@ -6,6 +6,7 @@
 #![cfg(test)]
 #![cfg(all(feature = "serial", unix))]
 
+use std::fmt::Debug;
 use std::io::ErrorKind;
 
 use kouneli_iface::serial::{BAUD_RATES, open_port_at};
@@ -26,9 +27,14 @@ fn a_port_opens_at_each_baud_rate_it_takes() {
         let path = ttyname(&pair.slave).unwrap();
         let port = open_port_at(&path, baud).unwrap();
         let settings = tcgetattr(&port).unwrap();
-        assert_eq!(cfgetospeed(&settings), speed.into(), "{baud}");
-        assert_eq!(cfgetispeed(&settings), speed.into(), "{baud}");
+        assert_speed(cfgetospeed(&settings), speed, baud);
+        assert_speed(cfgetispeed(&settings), speed, baud);
     }
+}
+
+/// nix reads a speed back as a `BaudRate` on Linux and as a number on macOS.
+fn assert_speed<T: From<BaudRate> + PartialEq + Debug>(read: T, set: BaudRate, baud: u32) {
+    assert_eq!(read, T::from(set), "{baud}");
 }
 
 #[test]
