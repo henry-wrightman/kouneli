@@ -9,9 +9,11 @@
 mod common;
 
 use common::{LINK, NOW, aspect, engine, keys, pump};
+use kouneli_core::{InboundConfig, Inboxes};
 use kouneli_link::seal_single;
-use kouneli_node::INBOUND_PACKETS_PER_SECOND;
+use kouneli_node::{Engine, INBOUND_PACKETS_PER_SECOND, INBOUND_PACKETS_PER_SECOND_FAST};
 use kouneli_route::Millis;
+use kouneli_route::RouterConfig;
 use kouneli_types::{Aspect, InterfaceId, Priority, SendError};
 use kouneli_wire::{
     Announce, DestinationType, Flags, Packet, PacketType, Propagation, packet_hash,
@@ -69,33 +71,58 @@ fn junk_never_enters_the_duplicate_cache() {
     assert_eq!(b.seen(), 0);
 }
 
-#[test]
-fn res_1_an_interface_past_its_budget_is_ignored_until_the_next_second() {
-    let (mut a, _) = engine(1);
+/// Sends `budget + 10` single packets from A to B over an interface of
+/// `bitrate_bps` in one second, then again in the next, and checks what B
+/// delivers.
+fn flood(bitrate_bps: u64, budget: u32) {
+    let make = |seed| {
+        let inboxes = Inboxes::new(InboundConfig::default());
+        let mut engine = Engine::new(keys(seed), RouterConfig::default(), inboxes.clone()).unwrap();
+        assert!(engine.open_interface(LINK, bitrate_bps, false, NOW));
+        (engine, inboxes)
+    };
+    let (mut a, _) = make(1);
     // Single packets only: a link request would take a frame and a budget slot.
     a.set_open_links(false);
-    let (mut b, b_inboxes) = engine(10);
+    let (mut b, b_inboxes) = make(10);
     let to = b.register(&aspect(), NOW);
     let stream = b_inboxes.stream(to, &aspect());
     pump(&mut b, &mut a);
-    let budget = usize::try_from(INBOUND_PACKETS_PER_SECOND).unwrap();
-    for _ in 0..budget + 10 {
-        a.send(&to, Priority::Bulk, b"m", NOW).unwrap();
-    }
-    let frames: Vec<Vec<u8>> = std::iter::from_fn(|| a.next_frame(NOW))
-        .map(|f| f.1)
+    let budget = usize::try_from(budget).unwrap();
+    let sent = budget.checked_add(10).unwrap();
+    // Each taken as it is sent, so the sender's queue limit doesn't count.
+    let frames: Vec<Vec<u8>> = (0..sent)
+        .map(|_| {
+            a.send(&to, Priority::Bulk, b"m", NOW).unwrap();
+            a.next_frame(NOW).unwrap().1
+        })
         .collect();
+    // Taken as they arrive, so the stream's limit doesn't count.
+    let mut got: usize = 0;
     for frame in &frames {
         b.receive(LINK, frame, NOW);
+        got = got
+            .checked_add(std::iter::from_fn(|| stream.try_recv()).count())
+            .unwrap();
     }
     // One flow alone gets all but the tenth kept for others' first
     // packets (ADR 0020).
-    let kept = budget - budget / 10;
-    assert_eq!(stream.len(), kept);
+    let kept = budget.checked_sub(budget / 10).unwrap();
+    assert_eq!(got, kept);
     for frame in &frames {
-        b.receive(LINK, frame, Millis(NOW.0 + 1_000));
+        b.receive(LINK, frame, Millis(NOW.0.checked_add(1_000).unwrap()));
+        got = got
+            .checked_add(std::iter::from_fn(|| stream.try_recv()).count())
+            .unwrap();
     }
-    assert_eq!(stream.len(), budget + 10);
+    assert_eq!(got, sent);
+}
+
+/// A fast interface has ten times a slow one's budget (ADR 0020).
+#[test]
+fn res_1_an_interface_past_its_budget_is_ignored_until_the_next_second() {
+    flood(10_000_000, INBOUND_PACKETS_PER_SECOND_FAST);
+    flood(500_000, INBOUND_PACKETS_PER_SECOND);
 }
 
 #[test]
@@ -197,24 +224,30 @@ fn packets_in_one_second_share_its_budget_and_a_reopened_interface_starts_afresh
     let to = b.register(&aspect(), NOW);
     let stream = b_inboxes.stream(to, &aspect());
     pump(&mut b, &mut a);
-    let budget = usize::try_from(INBOUND_PACKETS_PER_SECOND).unwrap();
-    for _ in 0..budget + 2 {
-        a.send(&to, Priority::Bulk, b"m", NOW).unwrap();
-    }
-    let frames: Vec<Vec<u8>> = std::iter::from_fn(|| a.next_frame(NOW))
-        .map(|f| f.1)
+    let budget = usize::try_from(INBOUND_PACKETS_PER_SECOND_FAST).unwrap();
+    // Each taken as it is sent, so the sender's queue limit doesn't count.
+    let frames: Vec<Vec<u8>> = (0..budget + 2)
+        .map(|_| {
+            a.send(&to, Priority::Bulk, b"m", NOW).unwrap();
+            a.next_frame(NOW).unwrap().1
+        })
         .collect();
     // One flow alone gets all but a tenth (ADR 0020).
     let kept = budget - budget / 10;
+    // Taken as they arrive, so the stream's limit doesn't count.
+    let mut got = 0;
     for frame in &frames[..kept] {
         b.receive(LINK, frame, NOW);
+        got += std::iter::from_fn(|| stream.try_recv()).count();
     }
     b.receive(LINK, &frames[kept], Millis(NOW.0 + 500));
-    assert_eq!(stream.len(), kept);
+    got += std::iter::from_fn(|| stream.try_recv()).count();
+    assert_eq!(got, kept);
     b.close_interface(LINK);
     assert!(b.open_interface(LINK, 10_000_000, false, Millis(NOW.0 + 600)));
     b.receive(LINK, &frames[kept + 1], Millis(NOW.0 + 700));
-    assert_eq!(stream.len(), kept + 1);
+    got += std::iter::from_fn(|| stream.try_recv()).count();
+    assert_eq!(got, kept + 1);
 }
 
 #[test]

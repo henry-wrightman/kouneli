@@ -170,8 +170,9 @@ impl Transfers {
     }
 
     /// Settles the transfer a responder answered on `link`, if it is the
-    /// one in progress there; anything else is ignored.
-    pub(crate) fn answer(&mut self, link: LinkId, answer: Answer) {
+    /// one in progress there, and says whether it was; anything else is
+    /// ignored.
+    pub(crate) fn answer(&mut self, link: LinkId, answer: Answer) -> bool {
         let (id, delivered) = match answer {
             Answer::Received(id) => (id, true),
             Answer::Refused(id) => (id, false),
@@ -183,6 +184,7 @@ impl Transfers {
         if let Some(to) = to {
             self.finish(&to, delivered);
         }
+        to.is_some()
     }
 
     /// Ends every transfer in progress past its deadline.

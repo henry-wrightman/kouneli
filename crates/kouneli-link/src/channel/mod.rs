@@ -16,20 +16,33 @@ use crate::{DeliveryProof, Envelope, LinkError, LinkId, LinkPacket};
 /// Context byte of a numbered message (*observe*).
 pub const CONTEXT_CHANNEL: u8 = 0x0E;
 
-/// Messages outstanding at once in each direction (*provisional*).
+/// Messages outstanding at once in each direction, unless the receiver
+/// allows more (*provisional*).
 pub const CHANNEL_WINDOW: usize = 8;
+
+/// The most a receiver allows: on links carrying a transfer (*provisional*,
+/// ADR 0020).
+pub const CHANNEL_WINDOW_MAX: usize = 64;
 
 /// Transmissions of one message before the link counts as failed
 /// (*provisional*).
 pub const MAX_TRIES: u8 = 5;
 
+/// Signature checks of acknowledgements a message's first transmission
+/// covers: sending it pays for checking its acknowledgement, so that check
+/// needs spend no budget. Further checks, and those of retries, spend the
+/// node's budgets (ADR 0020).
+pub const CHECKS_PER_TRANSMISSION: u8 = 1;
+
 /// Shortest and longest wait for an acknowledgement, in microseconds.
 const RETRY_MIN_US: u64 = 500_000;
 const RETRY_MAX_US: u64 = 60_000_000;
 
-/// The window as a sequence distance.
+/// The window as a sequence distance, and the most it can be.
 const WINDOW_SPAN: u32 = 8;
+const SPAN_MAX: u32 = 64;
 const _: () = assert!(CHANNEL_WINDOW == 8 && WINDOW_SPAN == 8);
+const _: () = assert!(CHANNEL_WINDOW_MAX == 64 && SPAN_MAX == 64);
 
 /// Which end of the link this is, which fixes the message type it sends and
 /// the one it accepts.
@@ -66,14 +79,26 @@ pub(crate) struct Channel {
     next_receive: u32,
     /// Messages that arrived ahead of `next_receive`, within the window.
     early: BTreeMap<u32, Vec<u8>>,
+    /// Whether messages more than the window ahead may wait in `early`.
+    far: bool,
+    /// How far ahead of `next_receive` a message is taken (ADR 0020).
+    accept_span: u32,
+    /// The widest `accept_span` has been, so a late duplicate from when
+    /// it was wider is still answered.
+    granted_span: u32,
+    /// How far the peer lets this end send ahead of its oldest message.
+    send_limit: u32,
+    /// How far this end sends ahead: one more for each acknowledgement, up
+    /// to `send_limit`, and halved after a retry, never under the window.
+    congestion: u32,
 }
 
 #[derive(Debug)]
 struct Outstanding {
     sequence: u32,
     envelope: Vec<u8>,
-    /// The hash of every transmission, at most [`MAX_TRIES`].
-    hashes: Vec<[u8; SHA256_LEN]>,
+    /// Every transmission, at most [`MAX_TRIES`].
+    hashes: Vec<Sent>,
     first_sent_us: u64,
     last_sent_us: u64,
     tries: u8,
@@ -81,6 +106,25 @@ struct Outstanding {
     /// while this one was outstanding, which the receiver may be holding
     /// for it (D60).
     tag: Option<u8>,
+}
+
+/// One transmission's hash, and the acknowledgements of it checked so far.
+#[derive(Debug)]
+struct Sent {
+    hash: [u8; SHA256_LEN],
+    checks: u8,
+}
+
+impl Sent {
+    const fn new(hash: [u8; SHA256_LEN]) -> Self {
+        Self { hash, checks: 0 }
+    }
+
+    /// Whether the next check of an acknowledgement with `hash` is one this
+    /// transmission covers.
+    fn covers(&self, hash: &[u8; SHA256_LEN]) -> bool {
+        self.hash == *hash && self.checks < CHECKS_PER_TRANSMISSION
+    }
 }
 
 impl Channel {
@@ -95,6 +139,11 @@ impl Channel {
             outstanding: Vec::new(),
             next_receive: 0,
             early: BTreeMap::new(),
+            far: true,
+            accept_span: WINDOW_SPAN,
+            granted_span: WINDOW_SPAN,
+            send_limit: WINDOW_SPAN,
+            congestion: WINDOW_SPAN,
         }
     }
 
@@ -112,7 +161,11 @@ impl Channel {
         // The window spans sequence numbers from the oldest unacknowledged
         // message, as the receiver's does, not a count of messages.
         let oldest = self.outstanding.iter().map(|o| o.sequence).min();
-        if self.next_send >= oldest.unwrap_or(self.next_send).saturating_add(WINDOW_SPAN) {
+        if self.next_send
+            >= oldest
+                .unwrap_or(self.next_send)
+                .saturating_add(self.window())
+        {
             return Err(LinkError::WindowFull);
         }
         let sequence = u16::try_from(self.next_send).map_err(|_| LinkError::Exhausted)?;
@@ -126,7 +179,7 @@ impl Channel {
         self.outstanding.push(Outstanding {
             sequence: self.next_send,
             envelope,
-            hashes: vec![packet_hash(&packet.packet())],
+            hashes: vec![Sent::new(packet_hash(&packet.packet()))],
             first_sent_us: now_us,
             last_sent_us: now_us,
             tries: 1,
@@ -151,16 +204,23 @@ impl Channel {
         }
         let sequence = u32::from(envelope.sequence);
         if sequence < self.next_receive {
-            if sequence.saturating_add(WINDOW_SPAN) < self.next_receive {
+            if sequence.saturating_add(self.granted_span) < self.next_receive {
                 return Err(LinkError::Malformed);
             }
             return Ok(None);
         }
-        if sequence >= self.next_receive.saturating_add(WINDOW_SPAN) {
-            return Err(LinkError::Malformed);
-        }
+        // One already waiting is a duplicate, to be proved again, wherever
+        // the span has moved since.
         if self.early.contains_key(&sequence) {
             return Ok(None);
+        }
+        let span = if self.far {
+            self.accept_span
+        } else {
+            WINDOW_SPAN
+        };
+        if sequence >= self.next_receive.saturating_add(span) {
+            return Err(LinkError::Malformed);
         }
         self.early.insert(sequence, envelope.message.to_vec());
         let mut delivered = Vec::new();
@@ -174,7 +234,18 @@ impl Channel {
     /// Whether a message sent as a packet with this hash is still awaiting
     /// its acknowledgement.
     pub(crate) fn awaits(&self, hash: &[u8; SHA256_LEN]) -> bool {
-        self.outstanding.iter().any(|o| o.hashes.contains(hash))
+        self.outstanding
+            .iter()
+            .any(|o| o.hashes.iter().any(|sent| sent.hash == *hash))
+    }
+
+    /// Whether checking an acknowledgement with this hash is one its
+    /// transmission covers (see [`CHECKS_PER_TRANSMISSION`]): only a
+    /// message's first, since the peer can force retries by not answering.
+    pub(crate) fn covers(&self, hash: &[u8; SHA256_LEN]) -> bool {
+        self.outstanding
+            .iter()
+            .any(|o| o.hashes.first().is_some_and(|sent| sent.covers(hash)))
     }
 
     /// Clears the message `proof` acknowledges, once the peer's signature
@@ -187,13 +258,19 @@ impl Channel {
         now_us: u64,
     ) -> Result<(u32, Option<u64>), LinkError> {
         let hash = proof.packet_hash();
-        let index = self
+        let (index, sent) = self
             .outstanding
-            .iter()
-            .position(|o| o.hashes.contains(&hash))
+            .iter_mut()
+            .enumerate()
+            .find_map(|(index, o)| {
+                let sent = o.hashes.iter_mut().find(|sent| sent.hash == hash)?;
+                Some((index, sent))
+            })
             .ok_or(LinkError::Malformed)?;
+        sent.checks = sent.checks.saturating_add(1);
         proof.verify_key(peer, &hash)?;
         let acked = self.outstanding.swap_remove(index);
+        self.grow();
         // The receiver may hold it until the earlier ones arrive, so their
         // retries take its class (D60).
         for earlier in &mut self.outstanding {
@@ -234,9 +311,14 @@ impl Channel {
             let packet = seal_packet(key, id, CONTEXT_CHANNEL, &outstanding.envelope)?;
             sealed.push((index, packet.tagged(tag)));
         }
+        if !sealed.is_empty() {
+            self.shrink();
+        }
         for (index, packet) in &sealed {
             if let Some(outstanding) = self.outstanding.get_mut(*index) {
-                outstanding.hashes.push(packet_hash(&packet.packet()));
+                outstanding
+                    .hashes
+                    .push(Sent::new(packet_hash(&packet.packet())));
                 outstanding.tries = outstanding.tries.saturating_add(1);
                 outstanding.last_sent_us = now_us;
             }
@@ -304,6 +386,8 @@ pub(crate) fn seal_packet(
         token.into_bytes(),
     ))
 }
+
+mod window;
 
 #[cfg(test)]
 mod tests;

@@ -28,7 +28,9 @@ mod shape;
 mod single;
 mod table;
 
-pub use channel::{CHANNEL_WINDOW, CONTEXT_CHANNEL, MAX_TRIES};
+pub use channel::{
+    CHANNEL_WINDOW, CHANNEL_WINDOW_MAX, CHECKS_PER_TRANSMISSION, CONTEXT_CHANNEL, MAX_TRIES,
+};
 pub use control::{CONTEXT_KEEPALIVE, CONTEXT_LINK_CLOSE};
 pub use envelope::{ENVELOPE_LEN, Envelope, INITIATOR_MESSAGE_TYPE, RESPONDER_MESSAGE_TYPE};
 pub use error::LinkError;
@@ -41,6 +43,6 @@ pub use proof_packet::ProofPacket;
 pub use session::{Link, Received};
 pub use single::{EncryptedPayload, SINGLE_OVERHEAD_MIN, open_single, seal_single};
 pub use table::{
-    Classifier, CloseReason, HANDSHAKE_TIMEOUT_US, KEEPALIVE_US, LinkEvent, LinkTable, Output,
-    STALE_US,
+    Classifier, CloseReason, EARLY_AHEAD_MAX, HANDSHAKE_TIMEOUT_US, KEEPALIVE_US, LinkEvent,
+    LinkTable, Output, STALE_US,
 };

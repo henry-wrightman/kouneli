@@ -26,4 +26,21 @@ impl LinkTable {
             None => false,
         }
     }
+
+    /// Whether the check [`LinkTable::needs_signature_check`] finds is one
+    /// the node's own transmission covers: on a link this table started,
+    /// the first [`crate::CHECKS_PER_TRANSMISSION`] of acknowledgements of a
+    /// message's first transmission. Such a check spends no budget (ADR
+    /// 0020); the proof of a link is never covered.
+    #[must_use]
+    pub fn check_is_covered(&self, packet: &Packet<'_>) -> bool {
+        let id = LinkId::from_destination(packet.destination);
+        match self.entries.get(&id) {
+            Some(Entry::Open(open)) => {
+                (packet.flags.packet_type, packet.context) == (PacketType::Proof, CONTEXT_NONE)
+                    && open.link.ack_check_is_covered(packet)
+            }
+            _ => false,
+        }
+    }
 }

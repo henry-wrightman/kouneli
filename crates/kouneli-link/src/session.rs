@@ -269,6 +269,17 @@ impl Link {
                 .is_ok_and(|proof| self.channel.awaits(&proof.packet_hash()))
     }
 
+    /// Whether that check is one the acknowledged transmission covers, so
+    /// it needs no budget (ADR 0020): only on a link this end opened, since
+    /// a responder's messages answer what its peer sent.
+    pub(crate) fn ack_check_is_covered(&self, packet: &Packet<'_>) -> bool {
+        self.is_initiator()
+            && self.ack_needs_check(packet)
+            && self
+                .ack_in(packet)
+                .is_ok_and(|proof| self.channel.covers(&proof.packet_hash()))
+    }
+
     /// The acknowledgement `packet` carries, if it is addressed as one on
     /// this link and parses. Nothing in it is trusted yet.
     fn ack_in(&self, packet: &Packet<'_>) -> Result<DeliveryProof, LinkError> {
@@ -313,6 +324,30 @@ impl Link {
     #[must_use]
     pub fn outstanding(&self) -> usize {
         self.channel.outstanding()
+    }
+
+    /// How far ahead of its oldest unacknowledged message this end may
+    /// send now (ADR 0020).
+    #[must_use]
+    pub fn window(&self) -> usize {
+        usize::try_from(self.channel.window()).unwrap_or(crate::CHANNEL_WINDOW)
+    }
+
+    /// How far ahead of the next expected message this end takes one.
+    #[must_use]
+    pub fn accept_span(&self) -> usize {
+        usize::try_from(self.channel.accept_span()).unwrap_or(crate::CHANNEL_WINDOW)
+    }
+
+    /// The channel, for the table to set how far ahead each end goes.
+    pub(crate) const fn channel_mut(&mut self) -> &mut Channel {
+        &mut self.channel
+    }
+
+    /// Messages that arrived ahead of one still missing, waiting for it.
+    #[must_use]
+    pub fn early_len(&self) -> usize {
+        self.channel.early_len()
     }
 
     /// Seals `plaintext` on the link in `context`.

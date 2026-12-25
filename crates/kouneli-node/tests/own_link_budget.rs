@@ -9,7 +9,7 @@
 mod common;
 
 use common::{LINK, NOW, aspect, engine, engine_with, keys, pump};
-use kouneli_core::Inbound;
+use kouneli_core::{Inbound, InboundConfig, Inboxes};
 use kouneli_node::Engine;
 use kouneli_route::{AdmissionConfig, Millis, Rate, RouterConfig};
 use kouneli_types::{Delivery, Destination, InterfaceId, Priority};
@@ -115,6 +115,45 @@ fn forged_proofs_of_a_link_the_node_started_spend_the_proofs_budget() {
     assert!(a.next_frame(NOW).is_none(), "no budget left this instant");
     a.receive(LINK, &proof, later(3_000));
     assert!(a.next_frame(later(3_000)).is_some(), "the link opens");
+}
+
+/// A with a small proofs' budget and B, on an interface of `bitrate_bps`,
+/// with a link between them. A forges `forged` acknowledgements of a message
+/// it sent, then has the real one: what the receipt says then.
+fn after_forged_acks(bitrate_bps: u64, forged: usize) -> Delivery {
+    let make = |seed, config| {
+        let inboxes = Inboxes::new(InboundConfig::default());
+        let mut engine = Engine::new(keys(seed), config, inboxes.clone()).unwrap();
+        assert!(engine.open_interface(LINK, bitrate_bps, false, NOW));
+        (engine, inboxes)
+    };
+    let (mut a, _) = make(1, small_budget());
+    let (mut b, inboxes) = make(10, RouterConfig::default());
+    let to = b.register(&aspect(), NOW);
+    let _stream = inboxes.stream(to, &aspect());
+    pump(&mut b, &mut a);
+    a.send(&to, Priority::Bulk, b"open", NOW).unwrap();
+    while pump(&mut a, &mut b) > 0 || pump(&mut b, &mut a) > 0 {}
+    let receipt = a.send(&to, Priority::Payment, b"m", NOW).unwrap();
+    pump(&mut a, &mut b);
+    let ack = link_proof(&mut b);
+    for _ in 0..forged {
+        a.receive(LINK, &forge(&ack, true), NOW);
+    }
+    a.receive(LINK, &ack, NOW);
+    receipt.delivery()
+}
+
+/// The first check of a message's acknowledgements is covered on a fast
+/// interface (ADR 0020). Opening the link spent two of the burst of 40, so
+/// 38 forgeries leave room for the real acknowledgement there, and on a
+/// slow interface, where nothing is covered, 37 do.
+#[test]
+fn res_3_only_a_fast_interface_covers_checks_of_a_messages_acknowledgements() {
+    assert_eq!(after_forged_acks(10_000_000, 38), Delivery::Delivered);
+    assert_eq!(after_forged_acks(10_000_000, 39), Delivery::Pending);
+    assert_eq!(after_forged_acks(500_000, 37), Delivery::Delivered);
+    assert_eq!(after_forged_acks(500_000, 38), Delivery::Pending);
 }
 
 #[test]

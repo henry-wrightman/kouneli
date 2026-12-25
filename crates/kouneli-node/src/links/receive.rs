@@ -55,6 +55,9 @@ impl Links {
             return;
         };
         if info.peer.is_some() {
+            for bytes in messages {
+                self.take_window(id, bytes);
+            }
             produced.answers.extend(
                 messages
                     .iter()
@@ -103,6 +106,7 @@ impl Links {
             Ok(_) => None,
             Err(refused) => refused.id.map(|transfer| Frame::Refuse { id: transfer }),
         };
+        self.sync_window(id, now_us, produced);
         let reply = reply.and_then(|frame| self.reply(id, &frame, now_us));
         produced.frames.extend(reply);
     }

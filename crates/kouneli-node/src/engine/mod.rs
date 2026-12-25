@@ -86,8 +86,6 @@ pub struct Engine {
     open_links: bool,
     /// Transfers this node sends (D137).
     transfers: Transfers,
-    /// Interfaces under [`LOW_BANDWIDTH_BPS`] (spec §13).
-    low_bandwidth: BTreeSet<InterfaceId>,
     forwarded: SeenPackets,
     relay_links: RelayLinks,
     reverses: ReverseTable,
@@ -134,7 +132,6 @@ impl Engine {
             links: Links::new(),
             open_links: true,
             transfers: Transfers::default(),
-            low_bandwidth: BTreeSet::new(),
             forwarded: SeenPackets::new(FORWARDED_MAX),
             relay_links: RelayLinks::default(),
             reverses: ReverseTable::default(),
@@ -196,11 +193,9 @@ impl Engine {
             return false;
         }
         self.interfaces.insert(interface);
-        if bitrate_bps < LOW_BANDWIDTH_BPS {
-            self.low_bandwidth.insert(interface);
-        } else {
-            self.low_bandwidth.remove(&interface);
-        }
+        let slow = bitrate_bps < LOW_BANDWIDTH_BPS;
+        self.budget.set_fast(interface, !slow);
+        self.links.set_slow(interface, slow);
         self.outbound.set_shared(self.interfaces.len() > 1);
         // The periodic announce keeps its time: opening an interface, which
         // a peer can make happen by connecting, mustn't put it off for the
@@ -214,7 +209,6 @@ impl Engine {
     /// Forgets an interface that has closed, and anything queued for it.
     pub fn close_interface(&mut self, interface: InterfaceId) {
         self.interfaces.remove(&interface);
-        self.low_bandwidth.remove(&interface);
         self.outbound.set_shared(self.interfaces.len() > 1);
         self.router.remove_interface(interface);
         self.outbound.forget(interface);

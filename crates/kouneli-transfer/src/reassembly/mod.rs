@@ -55,6 +55,12 @@ pub enum Delivered {
         /// That transfer.
         id: u32,
     },
+    /// The peer takes this end's messages up to `span` ahead on its link
+    /// (ADR 0020).
+    Window {
+        /// The span, in messages.
+        span: u16,
+    },
 }
 
 /// Transfers in progress from every peer. `P` names a peer: for now, the
@@ -95,6 +101,15 @@ impl<P: Ord + Copy> Reassembly<P> {
             reserved: 0,
             dropped: Vec::new(),
         }
+    }
+
+    /// Whether `peer` has a transfer in progress.
+    #[must_use]
+    pub fn holds(&self, peer: P) -> bool {
+        self.partial
+            .range((peer, 0)..=(peer, u32::MAX))
+            .next()
+            .is_some()
     }
 
     /// Transfers in progress.
@@ -140,6 +155,7 @@ impl<P: Ord + Copy> Reassembly<P> {
             }
             Frame::Refuse { id } => Ok(Some(Delivered::Refused { id })),
             Frame::Received { id } => Ok(Some(Delivered::Received { id })),
+            Frame::Window { span } => Ok(Some(Delivered::Window { span })),
         }
     }
 

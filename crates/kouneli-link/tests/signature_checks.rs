@@ -106,3 +106,46 @@ fn an_acknowledgement_of_nothing_awaited_costs_nothing() {
     // The receiver awaits nothing on this link.
     assert!(!p.b.needs_signature_check(&ack.packet()));
 }
+
+#[test]
+fn a_first_transmission_covers_a_check_and_later_ones_still_check() {
+    let mut p = peers();
+    let id = open(&mut p);
+    let message = p.a.send(id, b"m", 3_000).unwrap();
+    let out = p.b.handle(&message.packet(), 3_000).unwrap();
+    let ack = only(&out);
+    let last = ack.packet().payload.len().checked_sub(1).unwrap();
+    let payload = flipped(ack, last);
+    let forged = Packet {
+        payload: &payload,
+        ..ack.packet()
+    };
+    // Sending the message pays for one check (ADR 0020).
+    assert!(p.a.check_is_covered(&forged));
+    assert_eq!(p.a.handle(&forged, 3_000).err(), Some(LinkError::BadProof));
+    // Past it a check isn't covered, so it spends the node's budget, but
+    // the real acknowledgement is still checked and taken.
+    assert!(p.a.needs_signature_check(&ack.packet()));
+    assert!(!p.a.check_is_covered(&ack.packet()));
+    p.a.handle(&ack.packet(), 3_000).unwrap();
+    assert!(!p.a.needs_signature_check(&ack.packet()));
+    // A retry's acknowledgement is never covered: the peer can force
+    // retries by not answering.
+    p.a.send(id, b"n", 3_000).unwrap();
+    let retry = p.a.poll(60_000_000).send.pop().unwrap();
+    let out = p.b.handle(&retry.packet(), 60_000_000).unwrap();
+    assert!(p.a.needs_signature_check(&only(&out).packet()));
+    assert!(!p.a.check_is_covered(&only(&out).packet()));
+    // Nor is one of a responder's message: it answers what the peer sent.
+    let reply = p.b.send(id, b"r", 60_000_000).unwrap();
+    let out = p.a.handle(&reply.packet(), 60_000_000).unwrap();
+    assert!(p.b.needs_signature_check(&only(&out).packet()));
+    assert!(!p.b.check_is_covered(&only(&out).packet()));
+    // A link's proof is never covered.
+    let (_, request) = p.a.initiate(common::dest(), &p.keys.public(), 0).unwrap();
+    let out =
+        p.b.accept_request(&p.keys, common::dest(), &request.packet(), 0)
+            .unwrap();
+    assert!(p.a.needs_signature_check(&only(&out).packet()));
+    assert!(!p.a.check_is_covered(&only(&out).packet()));
+}

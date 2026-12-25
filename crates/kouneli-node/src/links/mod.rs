@@ -2,7 +2,7 @@
 //! plus which interface each link uses, which destination it serves, and
 //! which peer the node opened it to.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use kouneli_link::{KEEPALIVE_US, LinkError, LinkId, LinkPacket, LinkTable};
 use kouneli_transfer::{Frame, Reassembly, message};
@@ -15,6 +15,7 @@ use kouneli_delivery::LinkReceipts;
 mod quality;
 mod receive;
 mod transfer;
+mod window;
 
 pub(crate) use receive::Answer;
 pub(crate) use transfer::LinkState;
@@ -85,6 +86,8 @@ pub(crate) struct Links {
     /// Transfers arriving on links this node answered, keyed by the link
     /// (D26, D137).
     reassembly: Reassembly<Destination>,
+    /// Interfaces too slow to widen a link's window on (ADR 0020).
+    slow: BTreeSet<InterfaceId>,
 }
 
 impl Links {
@@ -95,6 +98,7 @@ impl Links {
             opened: BTreeMap::new(),
             receipts: LinkReceipts::default(),
             reassembly: Reassembly::new(),
+            slow: BTreeSet::new(),
         }
     }
 
@@ -300,6 +304,9 @@ impl Links {
         // others' room are refused (D26, ADR 0020).
         let expired = self.reassembly.poll(now_us);
         self.refuse_transfers(&expired, now_us, &mut produced);
+        for &(link, _) in &expired {
+            closes.extend(self.close_if_stuck(link));
+        }
         closes.append(&mut produced.frames);
         produced.frames = closes;
         produced
@@ -314,6 +321,7 @@ impl Links {
     ) {
         for &(link, transfer) in transfers {
             if let Some(id) = self.info.get(&link).map(|info| info.id) {
+                self.sync_window(id, now_us, produced);
                 let refusal = self.reply(id, &Frame::Refuse { id: transfer }, now_us);
                 produced.frames.extend(refusal);
             }
@@ -364,6 +372,7 @@ impl Links {
             let _ = self.table.close(id);
             self.forget(link);
         }
+        self.slow.remove(&interface);
     }
 
     /// Drops a link's record, and its entry among those this node opened.

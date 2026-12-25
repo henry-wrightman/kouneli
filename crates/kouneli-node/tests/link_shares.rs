@@ -9,7 +9,7 @@ mod common;
 
 use bytes::Bytes;
 use common::{LINK, NOW, aspect, engine, pump};
-use kouneli_node::Engine;
+use kouneli_node::{Engine, INBOUND_PACKETS_PER_SECOND_FAST};
 use kouneli_route::Millis;
 use kouneli_types::Priority;
 
@@ -97,7 +97,7 @@ fn packets_on_a_link_spend_the_interface_budget() {
     // Nothing else asked last second, so the link may take all the budget
     // but the reserve, which serves only each flow's first packets.
     let later = Millis(NOW.0.checked_add(2_000).unwrap());
-    for _ in 0..100 {
+    for _ in 0..INBOUND_PACKETS_PER_SECOND_FAST {
         node.receive(LINK, &replayed, later);
     }
     for single in &singles {

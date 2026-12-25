@@ -8,6 +8,7 @@
 mod checks;
 mod output;
 mod timers;
+mod window;
 
 use std::collections::BTreeMap;
 
@@ -22,6 +23,7 @@ use crate::{Link, LinkError, LinkId, LinkPacket, PendingLink, respond};
 
 pub use output::{CloseReason, LinkEvent, Output};
 pub use timers::{HANDSHAKE_TIMEOUT_US, KEEPALIVE_US, STALE_US};
+pub use window::EARLY_AHEAD_MAX;
 
 /// Reads the tag of a link message (D60): the node's class for it, which
 /// the message and its retries carry. A lower tag is a higher class, and an
@@ -39,6 +41,8 @@ pub struct LinkTable {
     entries: BTreeMap<LinkId, Entry>,
     capacity: usize,
     classify: Classifier,
+    /// Messages waiting for an earlier one, over every link (ADR 0020).
+    early: usize,
 }
 
 #[derive(Debug)]
@@ -74,6 +78,7 @@ impl LinkTable {
             entries: BTreeMap::new(),
             capacity: capacity.min(LINK_TABLE_MAX),
             classify: untagged,
+            early: 0,
         }
     }
 
@@ -209,12 +214,19 @@ impl LinkTable {
                 })
             }
             Entry::Open(open) => {
-                let output = open.handle(id, packet, now_us)?;
+                let before = open.link.early_len();
+                open.link
+                    .channel_mut()
+                    .set_far(self.early < EARLY_AHEAD_MAX);
+                let output = open.handle(id, packet, now_us);
+                let after = open.link.early_len();
+                self.early = self.early.saturating_add(after).saturating_sub(before);
+                let output = output?;
                 if output
                     .events
                     .contains(&LinkEvent::Closed(id, CloseReason::Remote))
                 {
-                    self.entries.remove(&id);
+                    self.forget(id);
                 }
                 Ok(output)
             }
@@ -278,7 +290,7 @@ impl LinkTable {
     ///
     /// [`LinkError::NoLink`].
     pub fn close(&mut self, id: LinkId) -> Result<Option<LinkPacket>, LinkError> {
-        match self.entries.remove(&id).ok_or(LinkError::NoLink)? {
+        match self.forget(id).ok_or(LinkError::NoLink)? {
             Entry::Open(open) => Ok(open.link.close_packet().ok()),
             Entry::Pending { .. } => Ok(None),
         }

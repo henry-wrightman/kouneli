@@ -1,6 +1,6 @@
 //! Frames on an Kouneli link (decision register D26): one frame byte, then a
-//! message, a transfer's start, a chunk, an abort, a refusal or a receipt
-//! (D137). Parsing is
+//! message, a transfer's start, a chunk, an abort, a refusal, a receipt
+//! (D137) or a window (ADR 0020). Parsing is
 //! strict and encoding reproduces the bytes (invariants WIRE-1, WIRE-3).
 
 // Marks this file as test code, so Clippy lets it unwrap and index.
@@ -12,7 +12,7 @@ use kouneli_types::limits::CHANNEL_MDU;
 #[test]
 fn every_frame_round_trips_with_its_layout() {
     let hash = [9; 32];
-    let cases: [(Frame<'_>, Vec<u8>); 6] = [
+    let cases: [(Frame<'_>, Vec<u8>); 7] = [
         (Frame::Message(b"hi"), vec![0, b'h', b'i']),
         (
             Frame::Start {
@@ -32,6 +32,7 @@ fn every_frame_round_trips_with_its_layout() {
         (Frame::Abort { id: 7 }, vec![3, 0, 0, 0, 7]),
         (Frame::Refuse { id: 7 }, vec![4, 0, 0, 0, 7]),
         (Frame::Received { id: 7 }, vec![5, 0, 0, 0, 7]),
+        (Frame::Window { span: 64 }, vec![6, 0, 64]),
     ];
     for (frame, bytes) in cases {
         assert_eq!(frame.encode(), Ok(bytes.clone()), "{frame:?}");
@@ -128,5 +129,16 @@ fn errors_have_distinct_messages() {
     ];
     for (error, text) in errors {
         assert!(error.to_string().contains(text), "{error:?}");
+    }
+}
+
+#[test]
+fn a_window_frame_is_exactly_a_two_byte_span() {
+    for bytes in [&[6][..], &[6, 0], &[6, 0, 64, 0], &[6, 0, 0, 0, 7]] {
+        assert_eq!(
+            Frame::parse(bytes),
+            Err(TransferError::Malformed),
+            "{bytes:?}"
+        );
     }
 }

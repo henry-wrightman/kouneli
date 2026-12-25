@@ -16,7 +16,9 @@ use common::{LINK, NOW, aspect, engine, keys, pump};
 use kouneli_core::{Inbound, Inboxes};
 use kouneli_crypto::Signature;
 use kouneli_mode::{GroupContents, GroupKey, KeyMessage, expected_map, member_index, rank};
-use kouneli_node::{AirTiming, Capabilities, Engine, INBOUND_PACKETS_PER_SECOND, SLOT_PROOFS_MAX};
+use kouneli_node::{
+    AirTiming, Capabilities, Engine, INBOUND_PACKETS_PER_SECOND_FAST, SLOT_PROOFS_MAX,
+};
 use kouneli_route::Millis;
 use kouneli_types::limits::MTU;
 use kouneli_types::{Aspect, Destination, GroupId, Priority};
@@ -263,13 +265,13 @@ fn each_mac_check_spends_the_inbound_budget_and_a_duplicate_none() {
     let all = s.all();
     let at = later(10_000);
     let first = s.packet(1, &all, SLOT);
-    for _ in 0..2 * INBOUND_PACKETS_PER_SECOND {
+    for _ in 0..2 * INBOUND_PACKETS_PER_SECOND_FAST {
         s.b.receive(LINK, &first, at);
     }
     s.b.receive(LINK, &s.packet(2, &all, SLOT), at);
     assert_eq!(messages(&stream).len(), 2, "duplicates cost no check");
     let stranger = GroupKey::generate().unwrap();
-    for counter in 0..u64::from(INBOUND_PACKETS_PER_SECOND) {
+    for counter in 0..u64::from(INBOUND_PACKETS_PER_SECOND_FAST) {
         let contents = GroupContents {
             counter,
             expected: expected_map(all),

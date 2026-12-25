@@ -9,6 +9,7 @@
 //! | 0x03 | Abort, from the sender | 4-byte ID |
 //! | 0x04 | Refusal, from the receiver | 4-byte ID |
 //! | 0x05 | Receipt, from the receiver: the whole transfer arrived, checked and was queued (D137, D138) | 4-byte ID |
+//! | 0x06 | Window, from the receiver: how far ahead the sender may send on the link (ADR 0020) | 2-byte span |
 //!
 //! Numbers are big-endian. Parsing is exact: no trailing bytes, no empty
 //! chunks, nothing longer than a channel message allows.
@@ -34,6 +35,7 @@ const CHUNK: u8 = 0x02;
 const ABORT: u8 = 0x03;
 const REFUSE: u8 = 0x04;
 const RECEIVED: u8 = 0x05;
+const WINDOW: u8 = 0x06;
 
 /// One frame, borrowing its bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +74,12 @@ pub enum Frame<'a> {
         /// The transfer.
         id: u32,
     },
+    /// How far ahead of its oldest unacknowledged message the receiver
+    /// takes the sender's messages on the link (ADR 0020).
+    Window {
+        /// The span, in messages.
+        span: u16,
+    },
 }
 
 impl<'a> Frame<'a> {
@@ -88,6 +96,12 @@ impl<'a> Frame<'a> {
         let (&kind, rest) = bytes.split_first().ok_or(TransferError::Malformed)?;
         if kind == MESSAGE {
             return Ok(Self::Message(rest));
+        }
+        if kind == WINDOW {
+            let span: [u8; 2] = rest.try_into().map_err(|_| TransferError::Malformed)?;
+            return Ok(Self::Window {
+                span: u16::from_be_bytes(span),
+            });
         }
         let (id, rest) = rest
             .split_first_chunk::<4>()
@@ -148,6 +162,10 @@ impl<'a> Frame<'a> {
             Self::Received { id } => {
                 out.push(RECEIVED);
                 out.extend_from_slice(&id.to_be_bytes());
+            }
+            Self::Window { span } => {
+                out.push(WINDOW);
+                out.extend_from_slice(&span.to_be_bytes());
             }
         }
         Ok(out)

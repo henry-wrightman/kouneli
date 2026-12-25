@@ -17,8 +17,12 @@ pub(crate) enum LinkState {
     /// Its handshake hasn't finished.
     Opening,
     /// It carries messages: `left` more, with `outstanding` awaiting
-    /// acknowledgement.
-    Open { left: u32, outstanding: usize },
+    /// acknowledgement, of the `window` it may have (ADR 0020).
+    Open {
+        left: u32,
+        outstanding: usize,
+        window: usize,
+    },
 }
 
 impl Links {
@@ -45,6 +49,7 @@ impl Links {
                     .next_sequence(id)
                     .map_or(0, |next| SEQUENCES.saturating_sub(next)),
                 outstanding: link.outstanding(),
+                window: link.window(),
             },
         }
     }
