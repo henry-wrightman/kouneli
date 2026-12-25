@@ -3,7 +3,7 @@
 //! destination, each frame in the transfer's class and only once its queue
 //! has room.
 
-use kouneli_link::LinkId;
+use kouneli_link::{CHANNEL_WINDOW, LinkId};
 use kouneli_route::Millis;
 use kouneli_types::limits::{MTU, TRANSFER_PAYLOAD_MAX};
 use kouneli_types::{Destination, InterfaceId, Priority, SendError, SendReceipt, Urgency};
@@ -14,6 +14,14 @@ use crate::links::{LinkSend, LinkState};
 /// Interfaces slower than this, in bits a second, carry only transfers
 /// marked necessary (spec §13).
 pub const LOW_BANDWIDTH_BPS: u64 = 1_000_000;
+
+/// Window places a transfer leaves for messages to the same destination,
+/// so they go on the link, in their class, and are sent again if lost,
+/// rather than as single packets (ADR 0020).
+const MESSAGE_PLACES: usize = 2;
+
+/// Messages a transfer may have awaiting acknowledgement on its link.
+const TRANSFER_WINDOW: usize = CHANNEL_WINDOW - MESSAGE_PLACES;
 
 /// What the transfer in progress to a destination does next.
 enum Next {
@@ -205,6 +213,12 @@ impl Engine {
                 return;
             }
             if !self.outbound.has_room(class, on) {
+                return;
+            }
+            if matches!(
+                self.links.state(id),
+                LinkState::Open { outstanding, .. } if outstanding >= TRANSFER_WINDOW
+            ) {
                 return;
             }
             let Some(frame) = sending.next_frame(micros(now)) else {

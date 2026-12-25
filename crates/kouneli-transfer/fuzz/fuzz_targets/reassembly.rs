@@ -1,7 +1,8 @@
 //! A real transfer from one peer, interleaved with arbitrary frames from
 //! three others, fed to reassembly with small limits (invariants WIRE-1,
-//! RES-1): never panics, never holds more than its limits, delivers the real
-//! transfer byte for byte, and frees everything once the rest stall.
+//! RES-1, RES-2): never panics, never holds more than its limits, never drops
+//! the real transfer, which stays within its share (D146), delivers it byte
+//! for byte, and frees everything once the rest stall.
 
 #![no_main]
 
@@ -12,9 +13,11 @@ fuzz_target!(|data: &[u8]| {
     let Some((&size, data)) = data.split_first() else {
         return;
     };
-    let payload: Vec<u8> = data.iter().copied().cycle().take(usize::from(size) * 4).collect();
+    // At most 765 bytes: within the real peer's share of 768 below.
+    let payload: Vec<u8> = data.iter().copied().cycle().take(usize::from(size) * 3).collect();
     let mut real = Outgoing::new(1, payload.clone()).unwrap();
-    let limits = TransferLimits::new(2, 4, 1_024, 1_024, 2_048);
+    // Four peers share 3,072 bytes, which the others' 3 × 1,024 can fill.
+    let limits = TransferLimits::new(2, 4, 1_024, 1_024, 3_072);
     let mut table: Reassembly<u8> = Reassembly::with_limits(limits);
     let mut delivered = false;
     let mut now = 0_u64;
@@ -41,7 +44,8 @@ fuzz_target!(|data: &[u8]| {
         let (junk, after) = after.split_at(len);
         let _ = table.receive(1 + peer % 3, junk, now);
         assert!(table.len() <= 4);
-        assert!(table.reserved_bytes() <= 2_048);
+        assert!(table.reserved_bytes() <= 3_072);
+        assert!(table.take_dropped().iter().all(|&(p, _)| p != 0));
         now = now.saturating_add(1_000);
         rest = after;
     }

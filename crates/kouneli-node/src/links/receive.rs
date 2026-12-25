@@ -81,7 +81,11 @@ impl Links {
         now_us: u64,
         produced: &mut Produced,
     ) {
-        let reply = match self.reassembly.receive(id.destination(), bytes, now_us) {
+        let received = self.reassembly.receive(id.destination(), bytes, now_us);
+        // A start may drop other links' transfers to make room (ADR 0020).
+        let dropped = self.reassembly.take_dropped();
+        self.refuse_transfers(&dropped, now_us, produced);
+        let reply = match received {
             Ok(Some(Delivered::Message(body))) => {
                 produced.arrivals.extend(arrival(destination, body, None));
                 None

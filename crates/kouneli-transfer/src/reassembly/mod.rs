@@ -10,8 +10,12 @@
 //! Each peer's transfer IDs must increase and are never reused, so a stale
 //! refusal can't name a newer transfer. A refusal is sent at most once per
 //! ID, and only for an ID that was started, so junk chunks earn no replies.
+//!
+//! A start that doesn't fit may drop transfers from peers over their fair
+//! share (ADR 0020, [`share`]). The caller sends each a refusal.
 
 mod partial;
+mod share;
 
 use std::collections::BTreeMap;
 
@@ -63,6 +67,8 @@ pub struct Reassembly<P> {
     partial: BTreeMap<(P, u32), Partial>,
     peers: BTreeMap<P, PeerIds>,
     reserved: usize,
+    /// Transfers dropped to make room for others, not yet reported.
+    dropped: Vec<(P, u32)>,
 }
 
 /// The IDs a peer has used: the highest started, and the last refused.
@@ -87,6 +93,7 @@ impl<P: Ord + Copy> Reassembly<P> {
             partial: BTreeMap::new(),
             peers: BTreeMap::new(),
             reserved: 0,
+            dropped: Vec::new(),
         }
     }
 
@@ -108,7 +115,9 @@ impl<P: Ord + Copy> Reassembly<P> {
         self.reserved
     }
 
-    /// Takes a frame from `peer` at `now_us`.
+    /// Takes a frame from `peer` at `now_us`. A start may drop other
+    /// peers' transfers to make room; the caller sends each of
+    /// [`Reassembly::take_dropped`] a refusal.
     ///
     /// # Errors
     ///
@@ -134,10 +143,17 @@ impl<P: Ord + Copy> Reassembly<P> {
         }
     }
 
+    /// Transfers dropped to make room for others since last asked. The
+    /// caller sends the peer a [`Frame::Refuse`] for each.
+    pub fn take_dropped(&mut self) -> Vec<(P, u32)> {
+        std::mem::take(&mut self.dropped)
+    }
+
     /// Drops every transfer that stalled or ran out of time at `now_us`, and
-    /// returns them. The caller sends the peer a [`Frame::Refuse`] for each.
+    /// returns them, with any dropped to make room and not yet taken. The
+    /// caller sends the peer a [`Frame::Refuse`] for each.
     pub fn poll(&mut self, now_us: u64) -> Vec<(P, u32)> {
-        let expired: Vec<(P, u32)> = self
+        let mut expired: Vec<(P, u32)> = self
             .partial
             .iter()
             .filter(|(_, p)| now_us >= p.deadline())
@@ -147,6 +163,7 @@ impl<P: Ord + Copy> Reassembly<P> {
             self.take(peer, id);
             self.mark_refused(peer, id);
         }
+        expired.append(&mut self.dropped);
         expired
     }
 
@@ -193,19 +210,33 @@ impl<P: Ord + Copy> Reassembly<P> {
                 .map_err(|_| TransferError::TooLarge {
                     max: self.limits.bytes_each(),
                 })
-                .and_then(|total| self.check_room(peer, total).map(|()| total))
+                .and_then(|total| self.check_room(peer, total, hash).map(|room| (total, room)))
         } else {
             self.take(peer, id);
             Err(TransferError::Duplicate)
         };
-        let total = checked.map_err(|reason| self.refuse(peer, id, reason))?;
+        let (total, room) = checked.map_err(|reason| self.refuse(peer, id, reason))?;
+        for (other, dropped) in room {
+            self.take(other, dropped);
+            self.mark_refused(other, dropped);
+            if self.dropped.len() < self.limits.total() {
+                self.dropped.push((other, dropped));
+            }
+        }
         self.reserved = self.reserved.saturating_add(total);
         self.partial
             .insert((peer, id), Partial::new(total, hash, now_us));
         self.finish_if_complete(peer, id)
     }
 
-    fn check_room(&self, peer: P, total: usize) -> Result<(), TransferError> {
+    /// Checks the size and `peer`'s own limits, and returns the transfers
+    /// to drop from peers over their share to make room in all.
+    fn check_room(
+        &self,
+        peer: P,
+        total: usize,
+        hash: [u8; SHA256_LEN],
+    ) -> Result<Vec<(P, u32)>, TransferError> {
         if total > self.limits.bytes_each() {
             return Err(TransferError::TooLarge {
                 max: self.limits.bytes_each(),
@@ -218,15 +249,24 @@ impl<P: Ord + Copy> Reassembly<P> {
             .fold((0_usize, 0_usize), |(n, b), (_, t)| {
                 (n.saturating_add(1), b.saturating_add(t.total))
             });
-        if count >= self.limits.per_peer() || self.partial.len() >= self.limits.total() {
+        if count >= self.limits.per_peer() {
             return Err(TransferError::TooMany);
         }
-        let over_peer = bytes.saturating_add(total) > self.limits.bytes_per_peer();
-        let over_all = self.reserved.saturating_add(total) > self.limits.bytes_total();
-        if over_peer || over_all {
+        if bytes.saturating_add(total) > self.limits.bytes_per_peer() {
             return Err(TransferError::NoRoom);
         }
-        Ok(())
+        // An empty transfer is whole at once and gives its place straight
+        // back, so it never makes room.
+        if total == 0 {
+            if sha256(&[]) != hash {
+                return Err(TransferError::Corrupt);
+            }
+            if self.partial.len() >= self.limits.total() {
+                return Err(TransferError::TooMany);
+            }
+            return Ok(Vec::new());
+        }
+        share::make_room(&self.partial, &self.limits, self.reserved, peer, total)
     }
 
     fn chunk(

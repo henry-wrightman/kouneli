@@ -50,6 +50,11 @@ impl Partial {
         self.bytes.len() == self.total
     }
 
+    /// Bytes received so far.
+    pub(super) fn received(&self) -> usize {
+        self.bytes.len()
+    }
+
     /// When the transfer is dropped: after [`STALL_US`] without a chunk, or
     /// once it has had the time its size allows, whichever comes first.
     pub(super) fn deadline(&self) -> u64 {

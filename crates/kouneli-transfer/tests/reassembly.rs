@@ -127,13 +127,20 @@ fn a_start_over_any_limit_is_refused_before_allocating() {
     table.receive(1, &start(4, 50), 0).unwrap();
     let per_peer = table.receive(1, &start(5, 0), 0).unwrap_err();
     assert_eq!(per_peer.reason, TransferError::TooMany);
-    let all_bytes = table.receive(2, &start(6, 100), 0).unwrap_err();
+    // Peer 1 holds 150 of the 220, over its share of 110 with peer 2
+    // counted, so peer 2's start drops peer 1's newest transfer (ADR 0020).
+    table.receive(2, &start(6, 100), 0).unwrap();
+    assert_eq!(table.take_dropped(), [(1, 4)]);
+    // Three peers share the 220: 73 each, so peer 3's 80 is refused.
+    let all_bytes = table.receive(3, &start(7, 80), 0).unwrap_err();
     assert_eq!(all_bytes.reason, TransferError::NoRoom);
-    table.receive(2, &start(7, 70), 0).unwrap();
-    let total = table.receive(3, &start(8, 0), 0).unwrap_err();
+    table.receive(3, &start(8, 1), 0).unwrap();
+    // Each peer holds one of the three places, its share of four.
+    let total = table.receive(4, &start(9, 1), 0).unwrap_err();
     assert_eq!(total.reason, TransferError::TooMany);
+    assert!(table.take_dropped().is_empty());
     assert_eq!(table.len(), 3);
-    assert_eq!(table.reserved_bytes(), 220);
+    assert_eq!(table.reserved_bytes(), 201);
 }
 
 #[test]

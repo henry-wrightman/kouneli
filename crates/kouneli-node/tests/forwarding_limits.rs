@@ -24,11 +24,14 @@ fn res_1_forwarding_counts_against_the_arrival_interfaces_budget() {
     let (mut line, _, to) = three();
     let via = Some(transport_id(2));
     let budget = usize::try_from(INBOUND_PACKETS_PER_SECOND).unwrap();
+    // One flow alone gets all but the tenth kept for others' first
+    // packets (ADR 0020).
+    let kept = budget - budget / 10;
     for n in 0..=budget {
         let payload = n.to_le_bytes();
         line[1].receive(BACK, &through(to, via, 0, &payload), at(0));
     }
-    assert_eq!(take(&mut line[1], ON, at(0)).len(), budget);
+    assert_eq!(take(&mut line[1], ON, at(0)).len(), kept);
     line[1].receive(BACK, &through(to, via, 0, &budget.to_le_bytes()), at(1_000));
     assert_eq!(
         take(&mut line[1], ON, at(1_000)).len(),
@@ -43,8 +46,8 @@ fn res_1_the_forwarded_cache_stays_within_its_limit() {
     let via = Some(transport_id(2));
     let first = through(to, via, 0, &0_usize.to_le_bytes());
     for n in 0..=FORWARDED_MAX {
-        // Within the arrival budget: 100 a second.
-        let now = at(u64::try_from(n).unwrap().checked_mul(10).unwrap());
+        // Within the arrival budget that one flow gets: 90 a second.
+        let now = at(u64::try_from(n).unwrap().checked_mul(12).unwrap());
         line[1].receive(BACK, &through(to, via, 0, &n.to_le_bytes()), now);
         assert_eq!(take(&mut line[1], ON, now).len(), 1);
     }
@@ -52,7 +55,7 @@ fn res_1_the_forwarded_cache_stays_within_its_limit() {
     // The oldest was forgotten, so a copy of it goes out again.
     let end = at(u64::try_from(FORWARDED_MAX)
         .unwrap()
-        .checked_mul(20)
+        .checked_mul(24)
         .unwrap());
     line[1].receive(BACK, &first, end);
     assert_eq!(take(&mut line[1], ON, end).len(), 1);
@@ -64,7 +67,7 @@ fn res_1_forwarded_packets_fill_at_most_their_share_of_the_bulk_queue() {
     let via = Some(transport_id(2));
     let share = OUTBOUND_QUEUE_PER_CLASS - OUTBOUND_QUEUE_PER_CLASS / 4;
     for n in 0..=share {
-        let now = at(u64::try_from(n).unwrap().checked_mul(10).unwrap());
+        let now = at(u64::try_from(n).unwrap().checked_mul(12).unwrap());
         line[1].receive(BACK, &through(to, via, 0, &n.to_le_bytes()), now);
     }
     assert_eq!(line[1].queued(), share);
@@ -73,7 +76,7 @@ fn res_1_forwarded_packets_fill_at_most_their_share_of_the_bulk_queue() {
         share,
         "the refused one isn't remembered"
     );
-    let later = at(10_000);
+    let later = at(12_000);
     assert_eq!(take(&mut line[1], ON, later).len(), share);
     line[1].receive(BACK, &through(to, via, 0, &share.to_le_bytes()), later);
     assert_eq!(take(&mut line[1], ON, later).len(), 1, "a retry goes out");
