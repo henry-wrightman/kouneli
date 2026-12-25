@@ -5,7 +5,7 @@
 // Marks this file as test code, so Clippy lets it unwrap and index.
 #![cfg(test)]
 
-use kouneli_node::{FORWARDED_MAX, INBOUND_PACKETS_PER_SECOND};
+use kouneli_node::{FORWARDED_MAX, INBOUND_PACKETS_PER_SECOND_FAST};
 use kouneli_route::{DEFAULT_RELAY_MAX_AGE, Millis};
 use kouneli_types::Priority;
 use kouneli_types::limits::OUTBOUND_QUEUE_PER_CLASS;
@@ -23,15 +23,19 @@ fn at(ms: u64) -> Millis {
 fn res_1_forwarding_counts_against_the_arrival_interfaces_budget() {
     let (mut line, _, to) = three();
     let via = Some(transport_id(2));
-    let budget = usize::try_from(INBOUND_PACKETS_PER_SECOND).unwrap();
+    let budget = usize::try_from(INBOUND_PACKETS_PER_SECOND_FAST).unwrap();
     // One flow alone gets all but the tenth kept for others' first
     // packets (ADR 0020).
     let kept = budget - budget / 10;
-    for n in 0..=budget {
-        let payload = n.to_le_bytes();
-        line[1].receive(BACK, &through(to, via, 0, &payload), at(0));
-    }
-    assert_eq!(take(&mut line[1], ON, at(0)).len(), kept);
+    // Taken as they come, so the outbound queue's limit doesn't count.
+    let forwarded: usize = (0..=budget)
+        .map(|n| {
+            let payload = n.to_le_bytes();
+            line[1].receive(BACK, &through(to, via, 0, &payload), at(0));
+            take(&mut line[1], ON, at(0)).len()
+        })
+        .sum();
+    assert_eq!(forwarded, kept);
     line[1].receive(BACK, &through(to, via, 0, &budget.to_le_bytes()), at(1_000));
     assert_eq!(
         take(&mut line[1], ON, at(1_000)).len(),

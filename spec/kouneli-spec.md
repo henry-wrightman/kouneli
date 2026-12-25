@@ -58,14 +58,14 @@ Status: draft for Phase 0. Values marked *provisional* must be confirmed by meas
 | `kouneli-crypto` | Wrappers over reviewed crypto libraries | types | 1,400 |
 | `kouneli-wire` | Packet encoding, strict parsing, packet hashes, announce signing and verification for each mode, and interface access codes | types, crypto | 3,000 |
 | `kouneli-route` | Announces, path tables, bandwidth budgets | types, wire | 6,000 |
-| `kouneli-link` | Encrypted sessions, delivery | types, crypto, wire | 6,500 |
+| `kouneli-link` | Encrypted sessions, delivery | types, crypto, wire | 7,000 |
 | `kouneli-radio` | Radio rules with no I/O: each region's limits, airtime, the transmit gate and station identification (§7) | types, wire | 2,500 |
 | `kouneli-iface` | Interface drivers: TCP, UDP, RNode serial or Bluetooth, KISS TNCs | types, wire, radio | 11,500 |
 | `kouneli-transfer` | Chunked transfer: splitting, reassembly and its limits | types, crypto | 2,000 |
 | `kouneli-delivery` | What becomes of a sent message: single packets awaiting proofs, messages awaiting a link's acknowledgement, duplicate suppression, and messages held for a recipient (ADR 0012) | types, crypto, wire, route, link | 2,000 |
 | `kouneli-mode` | Kouneli mode (§11): the capability field in announces, `ami.node`'s messages, and the keys group delivery's stage 2 uses (ADR 0013, ADR 0016) | types, crypto, wire | 4,500 |
 | `kouneli-core` | Public API, wiring, backend trait, groups | all of the above | 3,500 |
-| `kouneli-node` | The Reticulum-compatible backend: a node engine with no I/O that wires routing, links, transfers and identity | types, crypto, wire, route, link, transfer, delivery, mode, core | 16,000 |
+| `kouneli-node` | The Reticulum-compatible backend: a node engine with no I/O that wires routing, links, transfers and identity | types, crypto, wire, route, link, transfer, delivery, mode, core | 17,000 |
 | `kouneli-sim` | Deterministic link simulator and simulator backend, dev-only | all | 8,000 |
 | `kouneli-ffi` | UniFFI bindings (Kotlin, Swift); the browser's come with their own crate (ADR 0014) | core, iface, runner | 1,800 |
 | `kouneli-runner` | Runs a node on Tokio over real interfaces: the driver, connections, the keys and emission-time files, the handle applications link in-process, and a node on a thread of its own for the bindings | core, iface, node | 6,500 |
@@ -445,6 +445,7 @@ Rules:
 - Store-and-forward caps what is held per destination and in total, and drops messages whose hold has ended: on the sending node, and per sender too on store nodes if they are added (ADR 0012).
 - Transfers are refused on low-bandwidth interfaces, those under 1 Mbit/s, unless the application marks them `Urgency::Necessary`.
 - A receiver shares its room for incoming transfers fairly between links: a link within its share is never dropped to make room for another. A tenth of each interface's inbound budget serves each flow's first packets in a second, and a transfer leaves room on its link for messages to the same destination (ADR 0020).
+- Interfaces of 1 Mbit/s or more get ten times the inbound budget, under a budget for all of them together, and a link carrying a transfer over one may take up to 64 messages ahead when its receiver allows it. Messages held ahead of a gap stay within a bound over every link, and slower interfaces keep their limits whatever a peer sends (ADR 0020, D147).
 - On an interface with an access code, a packet is dropped before it is parsed if it lacks the flag, is no longer than its two header bytes and code, is longer than the maximum and its code, or carries a code that doesn't check. On an interface without one, a packet with the flag is dropped. Drops are counted, and the sender isn't told.
 
 ## 14. Platforms

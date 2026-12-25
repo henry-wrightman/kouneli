@@ -18,7 +18,7 @@ use common::LINK;
 use group_bus::{Bus, GROUP, Options, READY, is_group_packet, receipts, take};
 use kouneli_core::Backend;
 use kouneli_delivery::QUEUE_WAIT_MAX;
-use kouneli_node::{Capabilities, NodeBackend};
+use kouneli_node::{Capabilities, INBOUND_PACKETS_PER_SECOND_FAST, NodeBackend};
 use kouneli_route::{AdmissionConfig, Millis, Rate, RouterConfig};
 use kouneli_types::limits::MTU;
 use kouneli_types::{Aspect, Delivery, Destination, Priority};
@@ -210,7 +210,7 @@ fn junk_proofs_spend_the_arrival_interfaces_budget_before_any_check() {
     let mut junk = proofs[0].clone();
     junk[19..83].fill(0);
     let at = Millis(READY.0 + 300);
-    for _ in 0..200 {
+    for _ in 0..2 * INBOUND_PACKETS_PER_SECOND_FAST {
         bus.nodes[0].receive(LINK, &junk, at);
     }
     bus.nodes[0].receive(LINK, &proofs[0], at);

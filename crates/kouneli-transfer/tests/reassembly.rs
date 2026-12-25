@@ -193,3 +193,21 @@ fn transfers_are_kept_apart_by_peer_and_dropped_with_it() {
     assert_eq!(after.reply(), None);
     assert_ne!(one.len(), 0);
 }
+
+#[test]
+fn a_window_is_passed_on_and_holds_tells_whose_transfers_are_in_progress() {
+    let mut table = Reassembly::new();
+    let window = Frame::Window { span: 64 }.encode().unwrap();
+    assert_eq!(
+        table.receive(1, &window, 0),
+        Ok(Some(Delivered::Window { span: 64 }))
+    );
+    assert!(!table.holds(1));
+    table.receive(1, &start(1, 10), 0).unwrap();
+    assert!(table.holds(1));
+    assert!(!table.holds(2));
+    table
+        .receive(1, &Frame::Abort { id: 1 }.encode().unwrap(), 0)
+        .unwrap();
+    assert!(!table.holds(1));
+}

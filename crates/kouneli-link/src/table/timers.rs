@@ -55,7 +55,7 @@ impl LinkTable {
                     reason
                 }
             };
-            self.entries.remove(&id);
+            self.forget(id);
             output.events.push(LinkEvent::Closed(id, reason));
         }
         output

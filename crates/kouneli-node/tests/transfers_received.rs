@@ -51,9 +51,19 @@ impl Peer {
         b.receive(LINK, &packet.packet().encode(MTU).unwrap(), now);
     }
 
+    /// The transfer frames [`Peer::hear_all`] returns, but for windows,
+    /// which `the_window_widens_for_a_transfer_and_narrows_before_its_receipt`
+    /// follows (ADR 0020).
+    fn hear(&mut self, b: &mut Engine, now: Millis) -> Vec<Vec<u8>> {
+        self.hear_all(b, now)
+            .into_iter()
+            .filter(|frame| !matches!(Frame::parse(frame), Ok(Frame::Window { .. })))
+            .collect()
+    }
+
     /// Takes every frame `b` has waiting at `now`, answering the link's own
     /// packets, and returns the transfer frames it received.
-    fn hear(&mut self, b: &mut Engine, now: Millis) -> Vec<Vec<u8>> {
+    fn hear_all(&mut self, b: &mut Engine, now: Millis) -> Vec<Vec<u8>> {
         let mut frames = Vec::new();
         while let Some((_, bytes)) = b.next_frame(now) {
             let Ok(packet) = Packet::parse(&bytes, MTU) else {
@@ -99,6 +109,93 @@ fn received(id: u32) -> Vec<u8> {
 
 fn refused(id: u32) -> Vec<u8> {
     Frame::Refuse { id }.encode().unwrap()
+}
+
+fn window(span: u16) -> Vec<u8> {
+    Frame::Window { span }.encode().unwrap()
+}
+
+#[test]
+fn res_3_on_a_slow_interface_the_window_stays_as_it_is() {
+    let (mut b, inboxes) = engine(10);
+    b.close_interface(LINK);
+    assert!(b.open_interface(LINK, 500_000, false, NOW));
+    let to = b.register(&aspect(), NOW);
+    let _stream = inboxes.stream(to, &aspect());
+    while b.next_frame(NOW).is_some() {}
+    let mut peer = Peer::open(&mut b, to);
+    let all = frames(1, Priority::Bulk, &[5; 900]);
+    peer.send(&mut b, &all[0], NOW);
+    let later = Millis(NOW.0.checked_add(10_000).unwrap());
+    let mut heard = peer.hear_all(&mut b, NOW);
+    b.tick(later);
+    heard.extend(peer.hear_all(&mut b, later));
+    assert!(heard.is_empty(), "{heard:?}");
+    assert_eq!(b.transfers_receiving(), 1);
+}
+
+fn bad_start(id: u32) -> Vec<u8> {
+    let start = Frame::Start {
+        id,
+        total: u32::MAX,
+        hash: [0; 32],
+    };
+    start.encode().unwrap()
+}
+
+/// The window widens for each transfer, which a window frame shows, and
+/// narrows once none is held, which the next one's frame shows.
+#[test]
+fn the_window_widens_for_a_transfer_and_narrows_once_none_is_held() {
+    let (mut b, _stream, mut peer) = linked();
+    let all = frames(1, Priority::Bulk, &[5; 900]);
+    peer.send(&mut b, &all[0], NOW);
+    assert_eq!(peer.hear_all(&mut b, NOW), [window(64)]);
+    for frame in &all[1..] {
+        peer.send(&mut b, frame, NOW);
+    }
+    assert_eq!(peer.hear_all(&mut b, NOW), [received(1)]);
+    // A start refused at once never widens it.
+    peer.send(&mut b, &bad_start(2), NOW);
+    assert_eq!(peer.hear_all(&mut b, NOW), [refused(2)]);
+    peer.send(&mut b, &frames(3, Priority::Bulk, &[5; 900])[0], NOW);
+    assert_eq!(peer.hear_all(&mut b, NOW), [window(64)]);
+    // One that stalls is refused, and the next widens it again.
+    let stalled = Millis(NOW.0.checked_add(STALL_US / 1_000).unwrap());
+    b.tick(stalled);
+    assert_eq!(peer.hear_all(&mut b, stalled), [refused(3)]);
+    peer.send(&mut b, &frames(4, Priority::Bulk, &[5; 900])[0], stalled);
+    assert_eq!(peer.hear_all(&mut b, stalled), [window(64)]);
+}
+
+/// A widening that can't be sent, with the receiver's own window full of
+/// refusals not yet acknowledged, is sent with the transfer's next frame.
+#[test]
+fn a_widening_that_cant_be_sent_yet_goes_with_the_next_frame() {
+    let (mut b, _stream, mut peer) = linked();
+    let all = frames(9, Priority::Bulk, &[5; 900]);
+    let mut held = Vec::new();
+    let mut heard = Vec::new();
+    for frame in (1..=8).map(bad_start).chain([all[0].clone()]) {
+        peer.send(&mut b, &frame, NOW);
+        while let Some((_, bytes)) = b.next_frame(NOW) {
+            let packet = Packet::parse(&bytes, MTU).unwrap();
+            let output = peer.table.handle(&packet, micros(NOW)).unwrap();
+            held.extend(output.send);
+            for event in output.events {
+                if let LinkEvent::Messages(_, messages) = event {
+                    heard.extend(messages);
+                }
+            }
+        }
+    }
+    let refusals: Vec<_> = (1..=8).map(refused).collect();
+    assert_eq!(heard, refusals, "and no window");
+    for ack in held {
+        b.receive(LINK, &ack.packet().encode(MTU).unwrap(), NOW);
+    }
+    peer.send(&mut b, &all[1], NOW);
+    assert_eq!(peer.hear_all(&mut b, NOW), [window(64)]);
 }
 
 #[test]
@@ -202,6 +299,21 @@ fn a_stalled_transfer_is_dropped_and_refused() {
     assert_eq!(peer.hear(&mut b, stalled), [refused(1)]);
     assert_eq!(b.transfers_receiving(), 0);
     assert!(stream.is_empty());
+}
+
+/// A link left holding messages behind a gap when its transfer stalls is
+/// closed, so they stop counting against the room every link shares.
+#[test]
+fn a_link_holding_messages_behind_a_gap_closes_when_its_transfer_stalls() {
+    let (mut b, _stream, mut peer) = linked();
+    let all = frames(1, Priority::Bulk, &[5; 900]);
+    peer.send(&mut b, &all[0], NOW);
+    let _lost = peer.table.send(peer.id, &all[1], micros(NOW)).unwrap();
+    peer.send(&mut b, &all[2], NOW);
+    peer.hear(&mut b, NOW);
+    let stalled = Millis(NOW.0.checked_add(STALL_US / 1_000).unwrap());
+    b.tick(stalled);
+    assert_eq!(b.links(), 0);
 }
 
 #[test]

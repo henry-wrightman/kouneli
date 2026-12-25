@@ -17,7 +17,9 @@ mod relay_links;
 mod transfers;
 
 pub use backend::NodeBackend;
-pub use budget::INBOUND_PACKETS_PER_SECOND;
+pub use budget::{
+    INBOUND_PACKETS_PER_SECOND, INBOUND_PACKETS_PER_SECOND_FAST, INBOUND_PACKETS_PER_SECOND_NODE,
+};
 pub use emission::EMISSION_RESERVE;
 pub use engine::{
     ANNOUNCE_INTERVAL, EMISSION_RETRY, Engine, FORWARDED_MAX, LOW_BANDWIDTH_BPS, NodeError,

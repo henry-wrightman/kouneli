@@ -6,7 +6,9 @@ use kouneli_crypto::TokenKey;
 use kouneli_types::Destination;
 use kouneli_wire::{DestinationType, Flags, Packet, PacketType, Propagation};
 
-use super::{CHANNEL_WINDOW, Channel, MAX_TRIES, Outstanding, Role, WINDOW_SPAN};
+use super::{
+    CHANNEL_WINDOW, CHANNEL_WINDOW_MAX, Channel, MAX_TRIES, Outstanding, Role, WINDOW_SPAN,
+};
 use crate::envelope::{INITIATOR_MESSAGE_TYPE, RESPONDER_MESSAGE_TYPE};
 use crate::{Envelope, LinkError, LinkId};
 
@@ -166,7 +168,7 @@ fn outstanding(sequence: u32, tries: u8) -> Outstanding {
     Outstanding {
         sequence,
         envelope: message(0),
-        hashes: vec![[0; 32]],
+        hashes: vec![super::Sent::new([0; 32])],
         first_sent_us: 0,
         last_sent_us: 0,
         tries,
@@ -187,4 +189,71 @@ fn a_failed_poll_records_no_retry() {
         assert_eq!(o.last_sent_us, 0);
     }
     assert_eq!(channel.outstanding[0].tries, 1);
+}
+
+#[test]
+fn res_1_a_raised_span_takes_messages_further_ahead_and_only_so_far() {
+    let mut channel = initiator();
+    channel.set_accept_span(CHANNEL_WINDOW_MAX);
+    let last = u16::try_from(CHANNEL_WINDOW_MAX - 1).unwrap();
+    assert_eq!(channel.receive(&message(last)), Ok(Some(Vec::new())));
+    assert_eq!(
+        channel.receive(&message(last + 1)),
+        Err(LinkError::Malformed)
+    );
+    // Never past the most a link allows, nor under the window.
+    channel.set_accept_span(1_000);
+    assert_eq!(
+        channel.accept_span(),
+        u32::try_from(CHANNEL_WINDOW_MAX).unwrap()
+    );
+    channel.set_accept_span(1);
+    assert_eq!(channel.accept_span(), WINDOW_SPAN);
+}
+
+#[test]
+fn after_the_span_narrows_a_late_duplicate_is_still_answered() {
+    let mut channel = Channel {
+        next_receive: 60,
+        ..initiator()
+    };
+    channel.set_accept_span(CHANNEL_WINDOW_MAX);
+    // One held far ahead, whose acknowledgement is then lost.
+    assert_eq!(channel.receive(&message(100)), Ok(Some(Vec::new())));
+    channel.set_accept_span(CHANNEL_WINDOW);
+    // A retry from when the span was wide, whose acknowledgement was lost.
+    assert_eq!(channel.receive(&message(10)), Ok(None));
+    assert_eq!(channel.receive(&message(68)), Err(LinkError::Malformed));
+    // The one held is proved again, narrowed or not.
+    assert_eq!(channel.receive(&message(100)), Ok(None));
+    channel.set_far(false);
+    assert_eq!(channel.receive(&message(100)), Ok(None));
+    assert_eq!(channel.receive(&message(69)), Err(LinkError::Malformed));
+}
+
+#[test]
+fn the_send_window_is_the_peers_limit_or_the_congestion_window_if_less() {
+    let mut channel = initiator();
+    assert_eq!(channel.window(), WINDOW_SPAN);
+    channel.set_send_limit(CHANNEL_WINDOW_MAX);
+    // It grows only as acknowledgements come.
+    assert_eq!(channel.window(), WINDOW_SPAN);
+    channel.congestion = 20;
+    for _ in 0..20 {
+        channel.send(&key(), id(), b"m", None, 0).unwrap();
+    }
+    assert_eq!(
+        channel.send(&key(), id(), b"m", None, 0).err(),
+        Some(LinkError::WindowFull)
+    );
+    // A retry halves it, never under the window.
+    channel.poll(&key(), id(), 0, 10_000_000).unwrap();
+    assert_eq!(channel.window(), 10);
+    channel.poll(&key(), id(), 0, 100_000_000).unwrap();
+    channel.poll(&key(), id(), 0, 1_000_000_000).unwrap();
+    assert_eq!(channel.window(), WINDOW_SPAN);
+    // And the peer's limit, if lower, wins.
+    channel.congestion = 30;
+    channel.set_send_limit(12);
+    assert_eq!(channel.window(), 12);
 }

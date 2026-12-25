@@ -3,7 +3,7 @@
 //! destination, each frame in the transfer's class and only once its queue
 //! has room.
 
-use kouneli_link::{CHANNEL_WINDOW, LinkId};
+use kouneli_link::LinkId;
 use kouneli_route::Millis;
 use kouneli_types::limits::{MTU, TRANSFER_PAYLOAD_MAX};
 use kouneli_types::{Destination, InterfaceId, Priority, SendError, SendReceipt, Urgency};
@@ -19,9 +19,6 @@ pub const LOW_BANDWIDTH_BPS: u64 = 1_000_000;
 /// so they go on the link, in their class, and are sent again if lost,
 /// rather than as single packets (ADR 0020).
 const MESSAGE_PLACES: usize = 2;
-
-/// Messages a transfer may have awaiting acknowledgement on its link.
-const TRANSFER_WINDOW: usize = CHANNEL_WINDOW - MESSAGE_PLACES;
 
 /// What the transfer in progress to a destination does next.
 enum Next {
@@ -111,7 +108,7 @@ impl Engine {
     /// Whether `interface` may carry a transfer of `urgency`: only
     /// necessary ones on a low-bandwidth interface (spec §13).
     fn carries(&self, interface: InterfaceId, urgency: Urgency) -> bool {
-        urgency == Urgency::Necessary || !self.low_bandwidth.contains(&interface)
+        urgency == Urgency::Necessary || !self.links.is_slow(interface)
     }
 
     /// Moves every transfer on as far as its link and queues allow.
@@ -163,20 +160,20 @@ impl Engine {
         match self.links.state(id) {
             LinkState::Gone => Next::Drop,
             LinkState::Opening => Next::Wait,
-            LinkState::Open { left, outstanding } => {
-                match on_open(started, left, frames, outstanding) {
-                    OnOpen::Send => Next::Send(id),
-                    OnOpen::Wait => Next::Wait,
-                    OnOpen::Renew => {
-                        let close = self.links.close(id);
-                        self.queue_control(close);
-                        if let Some(sending) = self.transfers.front(to) {
-                            sending.link = None;
-                        }
-                        Next::Again
+            LinkState::Open {
+                left, outstanding, ..
+            } => match on_open(started, left, frames, outstanding) {
+                OnOpen::Send => Next::Send(id),
+                OnOpen::Wait => Next::Wait,
+                OnOpen::Renew => {
+                    let close = self.links.close(id);
+                    self.queue_control(close);
+                    if let Some(sending) = self.transfers.front(to) {
+                        sending.link = None;
                     }
+                    Next::Again
                 }
-            }
+            },
         }
     }
 
@@ -217,7 +214,8 @@ impl Engine {
             }
             if matches!(
                 self.links.state(id),
-                LinkState::Open { outstanding, .. } if outstanding >= TRANSFER_WINDOW
+                LinkState::Open { outstanding, window, .. }
+                    if outstanding >= window.saturating_sub(MESSAGE_PLACES)
             ) {
                 return;
             }

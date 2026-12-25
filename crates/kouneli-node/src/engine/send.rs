@@ -273,7 +273,10 @@ impl Engine {
             self.take_arrival(&arrival, now);
         }
         for (link, answer) in produced.answers {
-            self.transfers.answer(link, answer);
+            if self.transfers.answer(link, answer) {
+                // Its receiver takes the usual window again (ADR 0020).
+                self.links.narrow(link);
+            }
         }
     }
 

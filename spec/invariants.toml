@@ -159,6 +159,16 @@ tests = [
 ]
 
 [[invariant]]
+id = "RES-3"
+text = "Messages a link table holds ahead of a gap, more than 8 ahead, stay within 8,192 over every link. On an interface under 1 Mbit/s a link keeps a window of 8 whatever its peer sends, and acknowledgements there cost the own-link budget as before."
+tests = [
+    "kouneli-link::window::res_3_messages_far_ahead_wait_only_while_few_wait_over_every_link",
+    "kouneli-node::transfers_window::res_3_on_a_slow_interface_a_window_frame_changes_nothing",
+    "kouneli-node::transfers_received::res_3_on_a_slow_interface_the_window_stays_as_it_is",
+    "kouneli-node::own_link_budget::res_3_only_a_fast_interface_covers_checks_of_a_messages_acknowledgements",
+]
+
+[[invariant]]
 id = "ROUTE-1"
 text = "An announce that has not passed destination-binding and signature verification never creates or changes state kept per destination or identity: path tables, announce caches, known public keys or rate limits. A valid announce is accepted."
 tests = [

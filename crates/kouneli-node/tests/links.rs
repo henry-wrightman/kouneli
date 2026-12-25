@@ -10,7 +10,7 @@ mod common;
 use bytes::Bytes;
 use common::{LINK, NOW, aspect, engine, keys, pump};
 use kouneli_link::LinkTable;
-use kouneli_node::INBOUND_PACKETS_PER_SECOND;
+use kouneli_node::INBOUND_PACKETS_PER_SECOND_FAST;
 use kouneli_route::Millis;
 use kouneli_types::{Destination, Priority, SendError};
 use kouneli_wire::{DestinationType, Flags, Packet, PacketType, Propagation};
@@ -197,7 +197,7 @@ fn res_1_link_requests_count_against_the_interface_budget() {
     let (mut b, _) = engine(10);
     let to = b.register(&aspect(), NOW);
     while b.next_frame(NOW).is_some() {}
-    let budget = usize::try_from(INBOUND_PACKETS_PER_SECOND).unwrap();
+    let budget = usize::try_from(INBOUND_PACKETS_PER_SECOND_FAST).unwrap();
     for i in 0..budget {
         let junk = [u8::try_from(i % 256).unwrap(); 96];
         b.receive(
@@ -223,7 +223,7 @@ fn packets_for_links_the_node_lacks_cost_no_budget() {
     let to = b.register(&aspect(), NOW);
     let stream = b_inboxes.stream(to, &aspect());
     pump(&mut b, &mut a);
-    let budget = usize::try_from(INBOUND_PACKETS_PER_SECOND).unwrap();
+    let budget = usize::try_from(INBOUND_PACKETS_PER_SECOND_FAST).unwrap();
     for i in 0..budget * 2 {
         let link = Destination::from_bytes([u8::try_from(i % 256).unwrap(); 16]);
         for kind in [PacketType::Data, PacketType::Proof] {
