@@ -302,7 +302,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **A message type per direction.** The initiator's messages have type 1 and the responder's type 2, and each end accepts only the other's. Both directions share one key (D23), so without this a packet reflected back to its sender would be delivered there as the peer's message. The real message with that number would then be dropped as a duplicate, and its sender would get a valid acknowledgement for a message never delivered. The type sits inside the encrypted envelope, so it can't be changed. These are Kouneli's own values; reference peers' raw link packets are refused anyway.
   - **Size.** A message holds at most 409 bytes (`CHANNEL_MDU`): the 415-byte link plaintext less the envelope. Application messages get one byte less, for their frame (D26).
   - **Acknowledgements.** The receiver proves each message packet it opens with a delivery proof: the packet hash, then a signature by its link signing key (D22's layout, *observe*). The responder signs with its identity key and the initiator with the fresh Ed25519 key from its request, which it now keeps. Proofs are signed only for packets that decrypt and parse, and are checked against an outstanding packet's hash before the signature.
-  - **Retransmission.** A message unacknowledged after the timeout is sealed again with a fresh IV, so duplicate suppression by packet hash doesn't drop the retry. An acknowledgement of any of its transmissions counts. The timeout is two and a half round trips, at least half a second, doubling each try up to a minute. After five tries the link has failed and the caller closes it. All *provisional*.
+  - **Retransmission.** A message unacknowledged after the timeout is sealed again with a fresh IV, so duplicate suppression by packet hash doesn't drop the retry. An acknowledgement of any of its transmissions counts. The timeout is two and a half round trips, at least half a second, doubling each try up to a minute. After five tries the link has failed and the caller closes it. All *provisional*. *Changed by D148: only messages within 8 of the oldest unacknowledged one are sent again.*
   - **Window.** A sender may send up to 8 sequence numbers past its oldest unacknowledged message (*provisional*), matching the receiver's window. *Changed by D147: up to 64 on a fast interface where the receiver allows it with a window frame.* Counting outstanding messages instead would let acknowledgements that arrive out of order push the sender past what the receiver accepts. A full window returns `WindowFull`, and the caller queues.
   - **Order and duplicates.** Messages are delivered in sequence order. Ones that arrive early wait within the window. A message up to a window behind the next expected one is proved again, so a lost acknowledgement doesn't stall the sender, but it is never delivered twice. One further back, or beyond the window, is refused without a proof: the sender's window can't reach it, so only a replay sends it.
   - **No wrapping.** Sequence numbers don't wrap. After 65,536 messages a link refuses to send more (`Exhausted`) and the caller opens a new one. A replay can never reuse a number, which a wrapping counter would allow after 65,536 messages.
@@ -329,7 +329,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **Handshake timeout.** A handshake that hasn't finished 60 seconds after it started is dropped without a close (*provisional*): a pending request has no key, and a waiting responder has no confirmed peer. Lost requests aren't resent; the caller starts again after the timeout.
   - **Keepalives.** After 360 seconds without hearing from the responder, the initiator sends a keepalive, and resends it on the channel's retry wait (D24) until answered. The responder answers. A link that hasn't heard from its peer for 720 seconds is closed with a close packet (*observe*). Only the initiator asks and only the responder answers, so a keepalive reflected back to its sender is refused.
   - **Counted, sealed keepalives.** A keepalive is sealed: a marker byte, 0xFF to ask and 0xFE to answer, then a 4-byte counter, in context 0xFA. The responder answers only an ask with a higher counter than any it has answered. The initiator accepts only an answer to an ask it sent and hasn't had answered. So neither a forged nor a replayed keepalive holds a dead link open. The reference appears to send a one-byte keepalive in the clear (*observe*). If the rig shows it won't accept these, the rule stays that no unauthenticated or replayed packet counts as activity.
-  - **Closing.** A close packet seals the link ID in context 0xFC (*observe*). A received one closes the link only if it decrypts to that link's own ID. A link whose message runs out of tries is closed and a close is sent. A local sealing failure drops the link (`Failed`) rather than retrying in a tight loop.
+  - **Closing.** A close packet seals the link ID in context 0xFC (*observe*). A received one closes the link only if it decrypts to that link's own ID. A link whose message runs out of tries is closed and a close is sent. *Added by D148: so is one that holds 8 messages or more behind the same gap for twelve minutes.* A local sealing failure drops the link (`Failed`) rather than retrying in a tight loop.
   - **Hearing from the peer.** Only new packets that authenticate count: a message not seen before, an RTT packet that decrypts, an acknowledgement whose signature checks, an answered keepalive. A duplicate message is still acknowledged but doesn't count. Time running backwards never moves this back.
   - **Events.** Every link the table removes is reported once as `Closed`, including one that never reported `Established`. A link the caller closes is not reported.
 - **What it doesn't give:**
@@ -2695,12 +2695,12 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **A wider window, agreed per link (`kouneli-link`, `kouneli-transfer`, `kouneli-node`, D24, D26).**
     - A new transfer frame, 0x06 *window*, carries a 2-byte span.
     - While a node holds a transfer arriving on a link over a fast interface, it takes messages up to 64 ahead on that link, and tells the sender with a window frame. It widens only once the frame is sent; if its own window is full, it tries again with the transfer's next frame.
-    - Once it holds none, it takes 8 again, with no frame: a sender goes back to 8 when it hears its transfer received or refused, by that transfer's ID.
+    - Once it holds none, it takes 8 again, with no frame: a sender goes back to 8 when it hears its transfer received or refused, by that transfer's ID. *Changed by D148: or when it gives the transfer up.*
     - It doesn't widen while the bound on messages far ahead, below, is reached.
     - A sender on a fast interface sends up to what the peer allows, or its congestion window if that is less. The congestion window starts at 8, grows by one for each acknowledgement, and halves when a retry goes out, never below 8. A transfer still leaves two of the window's places for messages (D146).
     - A peer that sends no window frame, such as an older Kouneli, keeps 8.
   - **Late duplicates.** A message up to the widest span the receiver has granted behind the next expected one is proved again, so narrowing the span never stops answering the sender's late retries.
-  - **A bound on messages far ahead (`kouneli-link`, `kouneli-node`).** A link table takes a message more than 8 ahead only while it holds fewer than 8,192 messages waiting for an earlier one over every link (`EARLY_AHEAD_MAX`), about 3.3 MiB. A message refused for it gets no proof, so its sender retries. A message already waiting is a duplicate whatever the span, and is proved again. Messages waiting past a narrowed span, or behind a gap a peer never fills, count until they're delivered or the link closes. So when a transfer stalls or is dropped and its link still holds messages behind a gap, the node closes the link: an honest sender's retries would have filled the gap long before the two-minute stall.
+  - **A bound on messages far ahead (`kouneli-link`, `kouneli-node`).** A link table takes a message more than 8 ahead only while it holds fewer than 8,192 messages waiting for an earlier one over every link (`EARLY_AHEAD_MAX`), about 3.3 MiB. A message refused for it gets no proof, so its sender retries. A message already waiting is a duplicate whatever the span, and is proved again. Messages waiting past a narrowed span, or behind a gap a peer never fills, count until they're delivered or the link closes. *Changed by D148: closing the link when its transfer stalled was wrong; a link now closes for how long its gap has lasted.*
 - **Measured** on the same test, release build, on an Apple-silicon Mac; "after" is three runs, the lowest while other builds loaded the machine:
 
   | Transfer | Loopback | 100 ms round trip |
@@ -2714,12 +2714,52 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 - **What it doesn't do:**
   - **Bound CPU on a small board.** A stranger can force roughly 4,000 decryptions a second over the fast interfaces, and the checks the own-link and proofs budgets allow. On top of those, the node checks one acknowledgement per message it sends on links it opened, up to about 900 a second per fast interface, and a peer the node is sending to, such as one that asked an application for blocks, chooses how fast that is. All told that is a sizeable share of a desktop core and several times that on a Pi; it hasn't been measured.
   - **Count slow interfaces against the node budget.** An interface under 1 Mbit/s keeps its own 100 a second outside it. A stranger who can open many slow connections, such as Bluetooth ones at 100 kbit/s, is bounded only by how many the node accepts.
-  - **Share the bound on messages far ahead.** A stranger with about 131 links can fill it for up to the two-minute stall, then must open new links and start again. Meanwhile new transfers keep the window of 8, and wide ones already running retry what lands too far ahead.
+  - **Share the bound on messages far ahead.** A stranger with about 133 links can fill it, for as long as D148 says. Meanwhile new transfers keep the window of 8, and wide ones already running retry what lands too far ahead.
   - **See past its own interface.** A node judges a link fast by the interface it uses, as D146 found for transfers. Two TCP nodes whose link crosses a relay onto a LoRa hop agree on 64; the relay's queue and the halving after retries are all that slow them.
   - **Narrow a sender's window early.** A peer may allow 64 on a link this node opened without holding a transfer. The node then keeps up to 64 of its own messages outstanding there, about 32 KiB, when its own application sends that much: up to about 32 MiB over a full table of 1,024 links.
   - **Use bigger messages or cheaper acknowledgements.** ADR 0020's options 3d and 3e are left for later; they would lift the cap of about 900 chunks a second.
   - **Make the new numbers final.** The node budget, the window of 64 and the 8,192 bound are *provisional* until measured on hardware.
 - **Revisit when:** measured on a Pi, or field data shows honest transfers held back by the node budget, the window or the bound on messages far ahead.
+
+### D148. Gaps, retries and windows that disagree (corrects D147)
+
+- **Why:** D147 was merged before a review of its last changes. That review found four faults, each reproduced by a test:
+  - **Healthy links closed.** A link closed if any message waited behind a gap when a transfer on it timed out, even a gap a moment old, and on slow interfaces too. Messages already acknowledged were lost.
+  - **The shared bound could be held for good.** That close ran only when a transfer timed out. A stranger who aborted or finished its transfers left 8,192 messages waiting on 133 links for as long as it kept them alive.
+  - **Links failed when the windows disagreed.** A sender at 64 facing a receiver taking 8 spent its five tries on messages the receiver had to refuse.
+  - **The sender stayed at 64** after giving up a transfer whose answer came late or never.
+- **Choice:**
+  - **A gap has a time limit (`kouneli-link`).** A link that holds 8 messages or more behind the same gap for twelve minutes (`GAP_MAX_US`, *provisional*) closes, with a close packet, as timed out. That is as long as a link may go without hearing anything new (D25). The time runs from when the gap was first seen, and starts afresh when messages are delivered. An honest sender fills a gap or fails the link within five minutes of the gap's message coming within reach of a retry, below. That message can wait behind earlier ones whose acknowledgements were lost: cases built for the review, with round trips of 2 to 24 seconds, took up to ten minutes, and six minutes closed them. Transfers play no part, so it doesn't matter how one ends. A link that never widened holds at most 7, so slow interfaces keep what they had.
+  - **Retries stay within any receiver's reach (`kouneli-link`, D24).** Only messages within 8 of the oldest unacknowledged one are sent again. One further on spends no more tries, and is due as soon as acknowledgements bring it within reach. Its first transmission still counts, so it has four left.
+  - **Giving a transfer up narrows the sender (`kouneli-node`).** It goes back to 8 when its transfer times out with no other to the same destination waiting. If one is waiting, that one's answer does it.
+- **Measured** in a simulation of two link tables: 50 ms each way, a message a millisecond, 2,600 messages (about 1 MiB), 100 runs each, losing only the sender's packets.
+
+  | Sender, receiver | Loss | Links failed before | Links failed after | Mean time before | Mean time after |
+  | --- | --- | --- | --- | --- | --- |
+  | 64, 8 | 1% | 18 | 0 | 28.3 s | 31.1 s |
+  | 64, 8 | 2% | 65 | 0 | 66.6 s | 53.2 s |
+  | 64, 8 | 5% | 100 | 0 | none finished | 108.3 s |
+  | 64, 64 | 1% | 0 | 0 | 13.6 s | 14.0 s |
+  | 64, 64 | 5% | 0 | 0 | 33.5 s | 36.4 s |
+
+  Holding back only from the second retry on was tried too: 9 of 100 links still failed at 64, 8 and 5%.
+
+  Losing packets both ways is harder. The same transfer, 20 or 40 runs each, against the new code with only the retry limit off:
+
+  | Sender, receiver | Loss each way | Links failed without the limit | Links failed with it |
+  | --- | --- | --- | --- |
+  | 64, 8 | 1% | 6 of 40 | 0 of 40 |
+  | 64, 8 | 5% | 40 of 40 | 2 of 40 |
+  | 64, 8 | 10% | 20 of 20 | 18 of 20 |
+  | 64, 64 | 5% | 1 of 40 | 2 of 40 |
+  | 64, 64 | 10% | 12 of 20 | 10 of 20 |
+
+  Runs that finished at 64, 64 took 13% longer with the limit at 5%, and 21% longer at 10%.
+- **What it doesn't do:**
+  - **Keep strangers from the bound.** The time limit frees room that nobody tends, but a stranger who fills each gap in time and leaves another can hold it cheaply: with 255 links, and a gap in every second message, for under one message a second. New transfers then keep the window of 8, about their speed before D147. A transfer already wide faces a receiver taking 8, as in the tables above.
+  - **Save every slow link.** A link whose acknowledgements are lost for many tries in a row, over a round trip of seconds, can still reach twelve minutes and lose messages it had acknowledged, as any link that fails can (D24).
+  - **Tell a sender that has narrowed on its own to widen again.** If it starts another transfer in the moment before the receiver gives the last one up, the receiver is still wide and sends no new frame, so that transfer runs at 8.
+- **Revisit when:** field data shows links closed for gaps an honest sender was still filling, or the bound held in practice.
 
 ## Deferred past the MVP
 

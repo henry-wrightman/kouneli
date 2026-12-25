@@ -187,8 +187,10 @@ impl Transfers {
         to.is_some()
     }
 
-    /// Ends every transfer in progress past its deadline.
-    pub(crate) fn expire(&mut self, now_us: u64) {
+    /// Ends every transfer in progress past its deadline. Returns the links
+    /// left with none to follow, whose answer may never come, so the node
+    /// goes back to the usual window there (ADR 0020).
+    pub(crate) fn expire(&mut self, now_us: u64) -> Vec<LinkId> {
         let quiet: Vec<Destination> = self
             .by_destination
             .iter()
@@ -200,9 +202,15 @@ impl Transfers {
             })
             .map(|(to, _)| *to)
             .collect();
+        let mut ended = Vec::new();
         for to in quiet {
+            let link = self.front(&to).and_then(|sending| sending.link);
             self.finish(&to, false);
+            if !self.by_destination.contains_key(&to) {
+                ended.extend(link);
+            }
         }
+        ended
     }
 
     /// When the next transfer in progress reaches its deadline.
@@ -329,15 +337,15 @@ mod tests {
             .admit(TO, Priority::Bulk, Urgency::Normal, vec![0; len])
             .unwrap();
         // Waiting for its link costs it nothing.
-        transfers.expire(STALL_US * 10);
+        let _ = transfers.expire(STALL_US * 10);
         assert_eq!(receipt.delivery(), Delivery::Pending);
         let start = STALL_US * 10;
         transfers.front(&TO).unwrap().next_frame(start).unwrap();
         let allowed = STALL_US + u64::try_from(len).unwrap() * 1_000_000 / MIN_RATE_BYTES_PER_S;
         assert_eq!(transfers.next_expiry_us(), Some(start + allowed));
-        transfers.expire(start + allowed - 1);
+        let _ = transfers.expire(start + allowed - 1);
         assert_eq!(receipt.delivery(), Delivery::Pending);
-        transfers.expire(start + allowed);
+        let _ = transfers.expire(start + allowed);
         assert_eq!(receipt.delivery(), Delivery::Unconfirmed);
         assert_eq!(transfers.len(), 0);
     }

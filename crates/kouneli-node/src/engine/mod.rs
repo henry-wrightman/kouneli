@@ -239,7 +239,9 @@ impl Engine {
         self.relay_links.expire(now);
         let produced = self.links.poll(micros(now));
         self.apply(produced, now);
-        self.transfers.expire(micros(now));
+        for link in self.transfers.expire(micros(now)) {
+            self.links.narrow(link);
+        }
         self.pump_transfers(now);
         self.tick_holds(now);
         self.tick_kouneli_mode(now);

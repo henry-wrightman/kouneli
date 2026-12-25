@@ -203,6 +203,8 @@ impl Link {
         }
         let plaintext = self.decrypt(packet.payload)?;
         let delivered = self.channel.receive(&plaintext)?;
+        let moved = delivered.as_ref().is_some_and(|some| !some.is_empty());
+        self.channel.time_gap(moved, now_us);
         if let State::AwaitingRtt { proof_sent_at_us } = self.state {
             self.state = State::Established {
                 rtt_us: now_us.saturating_sub(proof_sent_at_us),
@@ -326,30 +328,6 @@ impl Link {
         self.channel.outstanding()
     }
 
-    /// How far ahead of its oldest unacknowledged message this end may
-    /// send now (ADR 0020).
-    #[must_use]
-    pub fn window(&self) -> usize {
-        usize::try_from(self.channel.window()).unwrap_or(crate::CHANNEL_WINDOW)
-    }
-
-    /// How far ahead of the next expected message this end takes one.
-    #[must_use]
-    pub fn accept_span(&self) -> usize {
-        usize::try_from(self.channel.accept_span()).unwrap_or(crate::CHANNEL_WINDOW)
-    }
-
-    /// The channel, for the table to set how far ahead each end goes.
-    pub(crate) const fn channel_mut(&mut self) -> &mut Channel {
-        &mut self.channel
-    }
-
-    /// Messages that arrived ahead of one still missing, waiting for it.
-    #[must_use]
-    pub fn early_len(&self) -> usize {
-        self.channel.early_len()
-    }
-
     /// Seals `plaintext` on the link in `context`.
     pub(crate) fn seal_in(&self, context: u8, plaintext: &[u8]) -> Result<LinkPacket, LinkError> {
         seal_packet(&self.keys.token, self.id, context, plaintext)
@@ -392,3 +370,5 @@ impl Link {
         decrypt_token(&self.keys.token, payload).map_err(|_| LinkError::Decrypt)
     }
 }
+
+mod window;

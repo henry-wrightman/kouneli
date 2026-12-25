@@ -2,12 +2,13 @@
 //! [`CHANNEL_WINDOW_MAX`] messages ahead on a link while its peer has a
 //! transfer in progress here, and the usual window otherwise, telling the
 //! peer with a window frame when it widens. As sender, it takes what its
-//! peer allows, and the usual window again once its transfer is received or
-//! refused. A peer that never sends a window frame keeps the usual window.
+//! peer allows, and the usual window again once its transfer is received,
+//! refused or given up. A peer that never sends a window frame keeps the
+//! usual window.
 
-use kouneli_link::{CHANNEL_WINDOW, CHANNEL_WINDOW_MAX, EARLY_AHEAD_MAX, LinkId, LinkPacket};
+use kouneli_link::{CHANNEL_WINDOW, CHANNEL_WINDOW_MAX, EARLY_AHEAD_MAX, LinkId};
 use kouneli_transfer::Frame;
-use kouneli_types::{Destination, InterfaceId};
+use kouneli_types::InterfaceId;
 use kouneli_wire::Packet;
 
 use super::{Links, Produced};
@@ -67,7 +68,8 @@ impl Links {
     }
 
     /// Sends no further than the usual window on link `id`, one this node
-    /// opened, once its transfer there is received or refused.
+    /// opened, once its transfer there is received or refused, or has timed
+    /// out with none to follow.
     pub(crate) fn narrow(&mut self, id: LinkId) {
         self.table.set_send_limit(id, CHANNEL_WINDOW);
     }
@@ -80,20 +82,6 @@ impl Links {
     pub(crate) fn check_is_covered(&self, packet: &Packet<'_>) -> bool {
         self.is_fast(LinkId::from_destination(packet.destination))
             && self.table.check_is_covered(packet)
-    }
-
-    /// Closes the link `link` names if it holds no transfer here but still
-    /// holds messages behind a gap: after a transfer on it is dropped or
-    /// stalls, which an honest sender's retries would have prevented, so the
-    /// messages it holds don't keep others from the room they share.
-    pub(super) fn close_if_stuck(
-        &mut self,
-        link: Destination,
-    ) -> Option<(InterfaceId, LinkPacket)> {
-        let id = self.info.get(&link)?.id;
-        let stuck =
-            !self.reassembly.holds(link) && self.table.link(id).is_some_and(|l| l.early_len() > 0);
-        stuck.then(|| self.close(id)).flatten()
     }
 
     /// Whether link `id` is on an interface that isn't slow.
