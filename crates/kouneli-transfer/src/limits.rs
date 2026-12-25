@@ -17,7 +17,7 @@ pub struct TransferLimits {
 }
 
 impl TransferLimits {
-    /// The D8 limits: 4 transfers per peer and 32 in all; each at most 8 MiB,
+    /// The D8 limits: 4 transfers per peer and 128 in all; each at most 8 MiB,
     /// 8 MiB per peer and 32 MiB in all.
     pub const MAX: Self = Self {
         per_peer: TRANSFERS_PER_PEER_MAX,

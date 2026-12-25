@@ -88,7 +88,10 @@ fn res_1_an_interface_past_its_budget_is_ignored_until_the_next_second() {
     for frame in &frames {
         b.receive(LINK, frame, NOW);
     }
-    assert_eq!(stream.len(), budget);
+    // One flow alone gets all but the tenth kept for others' first
+    // packets (ADR 0020).
+    let kept = budget - budget / 10;
+    assert_eq!(stream.len(), kept);
     for frame in &frames {
         b.receive(LINK, frame, Millis(NOW.0 + 1_000));
     }
@@ -201,15 +204,17 @@ fn packets_in_one_second_share_its_budget_and_a_reopened_interface_starts_afresh
     let frames: Vec<Vec<u8>> = std::iter::from_fn(|| a.next_frame(NOW))
         .map(|f| f.1)
         .collect();
-    for frame in &frames[..budget] {
+    // One flow alone gets all but a tenth (ADR 0020).
+    let kept = budget - budget / 10;
+    for frame in &frames[..kept] {
         b.receive(LINK, frame, NOW);
     }
-    b.receive(LINK, &frames[budget], Millis(NOW.0 + 500));
-    assert_eq!(stream.len(), budget);
+    b.receive(LINK, &frames[kept], Millis(NOW.0 + 500));
+    assert_eq!(stream.len(), kept);
     b.close_interface(LINK);
     assert!(b.open_interface(LINK, 10_000_000, false, Millis(NOW.0 + 600)));
-    b.receive(LINK, &frames[budget + 1], Millis(NOW.0 + 700));
-    assert_eq!(stream.len(), budget + 1);
+    b.receive(LINK, &frames[kept + 1], Millis(NOW.0 + 700));
+    assert_eq!(stream.len(), kept + 1);
 }
 
 #[test]

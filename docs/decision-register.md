@@ -104,7 +104,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 | Relayed announces queued per interface | 64, oldest kept, stale after ten minutes |
 | Outbound queue | 256 messages per priority class |
 | Inbound stream | 256 messages per stream by default, at most 8 MiB across all streams |
-| Incoming chunked transfers | 4 per peer and 32 in all; each at most 8 MiB, at most 8 MiB per peer and 32 MiB in all (D26) |
+| Incoming chunked transfers | 4 per peer and 128 in all (32 before D146); each at most 8 MiB, at most 8 MiB per peer and 32 MiB in all (D26) |
 | Announce bandwidth | The §8 cap, 2% per interface |
 
 - **Chunked transfers:** a transfer states its total size before any data arrives. One that would pass a cap is refused before anything is allocated, and one that stalls is dropped after a timeout. Reassembly buffers are the most likely target for exhausting memory.
@@ -359,7 +359,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **No I/O.** Like the link table, it takes the time from the caller.
 - **What it doesn't give:**
   - **Interop with the reference's own transfer protocol.** The reference uses its own contexts and part hashing for large transfers. Kouneli-to-Kouneli transfers don't need it; the interop suite will say whether the MVP does.
-  - **Fairness between peers.** Peers are links until links identify their initiator (D25). One link reserves at most 8 MiB, but a peer with four links can reserve the whole 32 MiB until its transfers finish or time out.
+  - **Fairness between peers.** Peers are links until links identify their initiator (D25). One link reserves at most 8 MiB, but a peer with four links can reserve the whole 32 MiB until its transfers finish or time out. *Changed by D146: a start that doesn't fit may drop transfers from links over their fair share.*
   - **Resuming.** A dropped transfer starts again from the beginning.
   - **Low-bandwidth refusal** (§13). Refusing large transfers on interfaces flagged as low bandwidth is `kouneli-core`'s job, since only it knows the interface.
 - **Left to `kouneli-core` and the spec:**
@@ -998,8 +998,8 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
     - each link the node holds or relays;
     - one anonymous flow for single packets to this node, link requests and proofs of its own packets;
     - one flow for packets forwarded for others and the proofs passed back for them.
-  - **Claims.** When a second starts, each flow that asked last second, served or refused, claims what it asked for, up to a share: 100 over the number of those flows, and at least one. Flows that asked for nothing last second drop out, and after a gap of more than a second nothing is claimed.
-  - **Serving.** A flow is served from its claim while the total is under 100. Past its claim, a flow is served, first come first served within the second, only while the total plus every claim not yet used stays under 100. A flow that first asks during a second has no claim, so it gets only capacity nobody claimed; it claims from the next second.
+  - **Claims.** When a second starts, each flow that asked last second, served or refused, claims what it asked for, up to a share: 100 over the number of those flows, and at least one. Flows that asked for nothing last second drop out, and after a gap of more than a second nothing is claimed. *Changed by D146: shares divide the budget less a tenth, which serves each flow's first two packets a second.*
+  - **Serving.** A flow is served from its claim while the total is under 100. Past its claim, a flow is served, first come first served within the second, only while the total plus every claim not yet used stays under 100. A flow that first asks during a second has no claim, so it gets only capacity nobody claimed; it claims from the next second. *Changed by D146: past its claim, a flow is also served from the reserve for its first two packets a second, and otherwise only while the reserve fits too.*
   - **What that guarantees.** With 100 flows or fewer, the claims fit, so each flow gets its claim whoever comes first. A refused flow therefore gets up to its share the next second it asks, and a busy flow gets everything the others didn't ask for. With more than 100 flows, claims of one each are served first come first served until the total runs out.
   - **A packet counts in its flow before it is opened,** whether or not it opens.
   - **Bounds.** One interface tracks at most 2,048 flows; past that, new links share the anonymous flow. Unused claims are kept as a running sum, so a packet costs one lookup however many flows there are.
@@ -2493,7 +2493,7 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **Frames.**
     - A transfer's start and chunk frames go in its class.
     - `kouneli-node`'s classifier can't read a chunk's class from its bytes, so `kouneli-link` gains a send that takes its tag from the caller (`LinkTable::send_tagged`). Retries then follow D60 unchanged.
-    - Frames go only when the class queue has room and the link's window (8) does. The node moves each transfer on whenever frames are taken, on each tick, and when it is sent. A frame the window refuses is held and sent first next time.
+    - Frames go only when the class queue has room and the link's window (8) does. *Changed by D146: a transfer leaves two of the window's places for messages.* The node moves each transfer on whenever frames are taken, on each tick, and when it is sent. A frame the window refuses is held and sent first next time.
     - Application messages to the same destination share the window, and go as single packets while it is full, as they do now.
   - **Sequence numbers.**
     - A transfer of n bytes takes 1 + ⌈n / 404⌉ of the link's numbers. A link carries 65,536, so a fresh one holds at least three of the largest transfers.
@@ -2663,6 +2663,27 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 - **Wiping, partly regained.** With their `zeroize` features on, the hashes now wipe their state and block buffers when dropped. Source reading shows these still left in freed stack memory, and the list may not be complete: Ed25519's expanded key (the hash of the seed) and nonce scalar, HMAC's key XORed with the pads, HKDF's pseudorandom key and output blocks, the hash functions' working copies of a block, and copies made as values move. Each gives its secret away, so D35's accepted departure from spec §9 stands, and so does `docs/running-kounelid.md`'s advice on core dumps and swap.
 - **Ithrane** can't re-pin Kouneli past this until its own crypto crates move too, since it denies duplicate versions. `ed25519-zebra` 5.0.1, its consensus verifier, is on the new generation. `fips205`, its post-quantum key generation, isn't in any release (0.5.0 is the newest). RustCrypto's `slh-dsa` 0.2.0 is, and Ithrane passed it over only because it was on this generation. Each swap needs its own review there. The human decided on 2026-12-19 not to hold this for Ithrane, which stays on an earlier Kouneli, without its later fixes, until then.
 - **Revisit when:** one of these crates has an advisory, or the Phase 4 external review asks for a change.
+
+### D146. Fair shares between transfers, and room for votes beside them (ADR 0020, part 1)
+
+- **Why:** Ithrane fetches a cut-off zone's blocks as transfers before the zone is paid (its D-56). A review of its move to Kouneli found two holes, and tests here showed them on main at 98796ea:
+  - **A stranger could block every incoming transfer.** Reassembly reserves a transfer's stated size when its start arrives, and its limits are per link. Four links stating 8 MiB each took all 32 MiB, and one byte every two minutes held it for about 4.6 hours. Eight links with four tiny transfers took all 32 places.
+  - **A vote could be lost beside a transfer.** A transfer fills its link's window of 8, so a message to the same destination went as a single packet. On the receiver the transfer's link had claimed the budget, the vote's flow had been quiet, and the single packet was refused and never sent again. One of seven votes was lost in the test.
+- **Choice:**
+  - **Fair shares (`kouneli-transfer`).** A start that doesn't fit may drop transfers from links over their fair share: the place and byte limits over the links with a transfer in progress, the newcomer counted. The newcomer must stay within its own share, or it is refused as before. The link furthest over its share of what is short loses its transfer with the fewest bytes received, the newest of those, and its sender is refused. A link at or under its share is never dropped from, and a link holding no more than a hundredth of the byte limit, about 328 KiB, is never over it.
+  - **128 places in all, from 32.** A place costs little until data arrives, since the 32 MiB byte limit still bounds memory. Keeping every link out now takes 128 links with a transfer each, or 100 holding a hundredth of the bytes each. The sending limit stays 32 (spec §12), as `TRANSFERS_SENDING_MAX`.
+  - **An empty start makes no room.** A start stating 0 bytes is whole at once and frees its place again, so it never drops another's transfer: one whose hash doesn't check is refused, and one that does is taken only if a place is free.
+  - **No minimum rate, unlike ADR 0020's option 1c.** Review showed two faults. A receiver knows only its own interface, so a necessary transfer from a LoRa node that crossed a relay onto TCP would have been judged by the fast rule and cut off after about 30 KB. And it raised an attacker's cost little: a link that stalls can start again at once. The D26 stall and time limits stand unchanged.
+  - **A reserve in the inbound budget (`kouneli-node`, D59).** Claims share the budget less a tenth, and the tenth serves each flow's first two packets in a second. A flow with a claim takes from capacity past it only while the claims not yet used and the reserve still fit. So a packet from a flow that was quiet gets through beside a busy one. One flow alone now gets 90 packets a second, not 100.
+  - **Two window places for messages (D137).** A transfer has at most 6 of its link's 8 messages awaiting acknowledgement. Messages to the same destination then go on the link, in their class, and are sent again if lost.
+- **What it doesn't do:**
+  - **Stop a stranger with many links.** Each link is a share. Keeping out a transfer within a hundredth of the byte limit takes 100 links or more, each holding a transfer, but they need to send almost nothing: a start, then a chunk within each two-minute stall, or a fresh start. The link table bounds them at 768 links started by peers (D25). Reserved room for peers an application names needs links that prove who started them, and a §12 change (ADR 0020, option 1d).
+  - **Protect larger transfers as well.** A transfer above the floor can be over its share as soon as more links hold transfers, and a link that holds nothing can then drop it with one start: four 8 MiB transfers fill the room, and a fifth link's start drops one. Ithrane's pieces of 256 KiB are under the floor.
+  - **Tell a dropped sender only once in every case.** A link remembers only its last refused ID, so if one start drops two of a link's transfers, chunks still arriving for the first earn a second refusal. Kouneli senders have one transfer per link.
+  - **Spare a transfer's sequence numbers.** Messages beside a transfer now take link numbers while it runs, so a transfer that started with barely enough can run its link out and end `Unconfirmed` (D137).
+  - **Keep the reserve from junk.** Single packets with made-up link IDs can take it, as they can take the anonymous flow (D59).
+  - **Make transfers faster.** ADR 0020's part 2 does that. A transfer loses a quarter of its window for now, and a lone flow a tenth of the budget.
+- **Revisit when:** ADR 0020's part 2 scales budgets and windows with the interface, or field data shows honest transfers dropped by fair shares.
 
 ## Deferred past the MVP
 

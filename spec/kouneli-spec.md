@@ -444,6 +444,7 @@ Rules:
 - Proof-of-work or membership tokens for announcements may be added if spam appears in testing; not in v0.
 - Store-and-forward caps what is held per destination and in total, and drops messages whose hold has ended: on the sending node, and per sender too on store nodes if they are added (ADR 0012).
 - Transfers are refused on low-bandwidth interfaces, those under 1 Mbit/s, unless the application marks them `Urgency::Necessary`.
+- A receiver shares its room for incoming transfers fairly between links: a link within its share is never dropped to make room for another. A tenth of each interface's inbound budget serves each flow's first packets in a second, and a transfer leaves room on its link for messages to the same destination (ADR 0020).
 - On an interface with an access code, a packet is dropped before it is parsed if it lacks the flag, is no longer than its two header bytes and code, is longer than the maximum and its code, or carries a code that doesn't check. On an interface without one, a packet with the flag is dropped. Drops are counted, and the sender isn't told.
 
 ## 14. Platforms

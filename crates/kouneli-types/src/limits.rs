@@ -72,8 +72,14 @@ pub const INBOUND_TOTAL_BYTES_MAX: usize = 8_388_608;
 /// Incoming chunked transfers in progress from one peer.
 pub const TRANSFERS_PER_PEER_MAX: usize = 4;
 
-/// Incoming chunked transfers in progress in all.
-pub const TRANSFERS_TOTAL_MAX: usize = 32;
+/// Incoming chunked transfers in progress in all. A place costs little
+/// until data arrives, since [`TRANSFER_TOTAL_BYTES_MAX`] bounds memory, so
+/// there are enough that holding them all takes many links (ADR 0020).
+pub const TRANSFERS_TOTAL_MAX: usize = 128;
+
+/// Chunked transfers this node holds to send, waiting or in progress, in
+/// all (spec §12).
+pub const TRANSFERS_SENDING_MAX: usize = 32;
 
 /// Size of one incoming chunked transfer: 8 MiB. A larger one is refused
 /// before anything is allocated.
@@ -121,5 +127,6 @@ const _: () = assert!(ENCRYPTED_MDU < PLAIN_MDU && PLAIN_MDU < MTU);
 const _: () = assert!(ENCRYPTED_MDU < LINK_MDU && LINK_MDU < PLAIN_MDU);
 const _: () = assert!(CHANNEL_MDU + 6 == LINK_MDU);
 const _: () = assert!(TRANSFERS_PER_PEER_MAX <= TRANSFERS_TOTAL_MAX);
+const _: () = assert!(TRANSFERS_PER_PEER_MAX <= TRANSFERS_SENDING_MAX);
 const _: () = assert!(TRANSFER_BYTES_MAX <= TRANSFER_PEER_BYTES_MAX);
 const _: () = assert!(TRANSFER_PEER_BYTES_MAX <= TRANSFER_TOTAL_BYTES_MAX);

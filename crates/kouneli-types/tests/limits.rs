@@ -32,6 +32,7 @@ fn every_table_and_queue_has_a_nonzero_cap() {
         limits::INBOUND_TOTAL_BYTES_MAX,
         limits::TRANSFERS_PER_PEER_MAX,
         limits::TRANSFERS_TOTAL_MAX,
+        limits::TRANSFERS_SENDING_MAX,
         limits::TRANSFER_BYTES_MAX,
         limits::TRANSFER_TOTAL_BYTES_MAX,
     ];
@@ -54,7 +55,8 @@ fn caps_match_the_decision_register() {
     assert_eq!(limits::INBOUND_STREAM_DEFAULT, 256);
     assert_eq!(limits::INBOUND_TOTAL_BYTES_MAX, 8 << 20);
     assert_eq!(limits::TRANSFERS_PER_PEER_MAX, 4);
-    assert_eq!(limits::TRANSFERS_TOTAL_MAX, 32);
+    assert_eq!(limits::TRANSFERS_TOTAL_MAX, 128);
+    assert_eq!(limits::TRANSFERS_SENDING_MAX, 32);
     assert_eq!(limits::TRANSFER_BYTES_MAX, 8 << 20);
     assert_eq!(limits::TRANSFER_TOTAL_BYTES_MAX, 32 << 20);
 }

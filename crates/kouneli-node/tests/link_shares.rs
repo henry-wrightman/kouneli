@@ -88,16 +88,30 @@ fn packets_on_a_link_spend_the_interface_budget() {
     open_link(&mut flooder, &mut node, &to);
     while stream.try_recv().is_some() {}
     let replayed = link_frame(&mut flooder, &to, b"flood");
-    sender.send(&to, Priority::Bulk, b"single", NOW).unwrap();
-    let (_, single) = sender.next_frame(NOW).unwrap();
-    // Nothing else asked last second, so the link may take the whole budget.
+    let singles: Vec<Vec<u8>> = (0..5_u8)
+        .map(|n| {
+            sender.send(&to, Priority::Bulk, &[n], NOW).unwrap();
+            sender.next_frame(NOW).unwrap().1
+        })
+        .collect();
+    // Nothing else asked last second, so the link may take all the budget
+    // but the reserve, which serves only each flow's first packets.
     let later = Millis(NOW.0.checked_add(2_000).unwrap());
     for _ in 0..100 {
         node.receive(LINK, &replayed, later);
     }
-    node.receive(LINK, &single, later);
+    for single in &singles {
+        node.receive(LINK, single, later);
+    }
     let got: Vec<Bytes> = std::iter::from_fn(|| stream.try_recv())
         .map(|message| message.payload)
         .collect();
-    assert_eq!(got, [Bytes::from_static(b"flood")]);
+    assert_eq!(
+        got,
+        [
+            Bytes::from_static(b"flood"),
+            Bytes::from_static(&[0]),
+            Bytes::from_static(&[1])
+        ]
+    );
 }

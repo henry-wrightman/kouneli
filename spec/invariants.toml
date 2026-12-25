@@ -148,6 +148,17 @@ tests = [
 ]
 
 [[invariant]]
+id = "RES-2"
+text = "A link within its fair share of a receiver's incoming transfers is never dropped to make room for another, and a link with none in progress can start one within its share unless at least 100 other links each hold one."
+tests = [
+    "kouneli-transfer::reassembly_fairness::res_2_strangers_holding_every_byte_cant_keep_a_new_link_out",
+    "kouneli-transfer::reassembly_fairness::res_2_strangers_holding_every_place_cant_keep_a_new_link_out",
+    "kouneli-transfer::reassembly_fairness::res_2_keeping_every_link_out_takes_a_hundred_links_or_more",
+    "kouneli-transfer::reassembly_fairness::res_2_only_a_link_over_its_share_loses_a_transfer_its_least_progressed",
+    "kouneli-node::transfers_fair::res_2_strangers_holding_the_room_cant_keep_a_peers_transfer_out",
+]
+
+[[invariant]]
 id = "ROUTE-1"
 text = "An announce that has not passed destination-binding and signature verification never creates or changes state kept per destination or identity: path tables, announce caches, known public keys or rate limits. A valid announce is accepted."
 tests = [
@@ -192,6 +203,14 @@ tests = [
     "kouneli-sim::class_shares::prio_2_every_class_moves_under_sustained_load",
     "kouneli-sim::class_shares::prio_2_the_shares_hold_over_links",
     "kouneli-sim::class_shares::prio_2_control_goes_first_under_sustained_load",
+]
+
+[[invariant]]
+id = "PRIO-3"
+text = "A message sent beside a running transfer to the same destination arrives, and a flow that was quiet the second before gets its first packets through beside a busy one."
+tests = [
+    "kouneli-node::transfers_fair::prio_3_a_vote_gets_through_beside_a_running_transfer",
+    "kouneli-node::budget::prio_3_a_quiet_flow_gets_its_first_packets_beside_a_busy_one",
 ]
 
 [[invariant]]

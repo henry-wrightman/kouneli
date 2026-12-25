@@ -9,7 +9,7 @@ use kouneli_link::LinkId;
 use kouneli_transfer::{CHUNK_LEN, MIN_RATE_BYTES_PER_S, Outgoing, STALL_US};
 use kouneli_types::limits::{
     TRANSFER_PAYLOAD_MAX, TRANSFER_PEER_BYTES_MAX, TRANSFER_TOTAL_BYTES_MAX,
-    TRANSFERS_PER_PEER_MAX, TRANSFERS_TOTAL_MAX,
+    TRANSFERS_PER_PEER_MAX, TRANSFERS_SENDING_MAX,
 };
 use kouneli_types::{Destination, Priority, ReceiptResolver, SendError, SendReceipt, Urgency};
 
@@ -104,7 +104,7 @@ impl Transfers {
         let bytes = self.bytes.saturating_add(body.len());
         if queued >= TRANSFERS_PER_PEER_MAX
             || theirs.saturating_add(body.len()) > TRANSFER_PEER_BYTES_MAX
-            || self.count >= TRANSFERS_TOTAL_MAX
+            || self.count >= TRANSFERS_SENDING_MAX
             || bytes > TRANSFER_TOTAL_BYTES_MAX
         {
             return Err(full);

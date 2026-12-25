@@ -296,16 +296,28 @@ impl Links {
         }
         let output = self.table.poll(now_us);
         let mut produced = self.process(output, now_us);
-        // Transfers that stalled or ran out of time are refused (D26).
-        for (link, transfer) in self.reassembly.poll(now_us) {
+        // Transfers that stalled, ran out of time or were dropped for
+        // others' room are refused (D26, ADR 0020).
+        let expired = self.reassembly.poll(now_us);
+        self.refuse_transfers(&expired, now_us, &mut produced);
+        closes.append(&mut produced.frames);
+        produced.frames = closes;
+        produced
+    }
+
+    /// Refuses each of `transfers`, by the link it came on.
+    pub(super) fn refuse_transfers(
+        &mut self,
+        transfers: &[(Destination, u32)],
+        now_us: u64,
+        produced: &mut Produced,
+    ) {
+        for &(link, transfer) in transfers {
             if let Some(id) = self.info.get(&link).map(|info| info.id) {
                 let refusal = self.reply(id, &Frame::Refuse { id: transfer }, now_us);
                 produced.frames.extend(refusal);
             }
         }
-        closes.append(&mut produced.frames);
-        produced.frames = closes;
-        produced
     }
 
     /// Transfers arriving, not yet whole.
