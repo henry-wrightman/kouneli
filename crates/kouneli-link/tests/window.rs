@@ -155,12 +155,13 @@ fn retries_go_no_further_than_any_receiver_takes() {
 fn a_link_holding_many_behind_one_gap_too_long_closes() {
     let mut p = peers();
     let (id, _lost) = grown(&mut p);
-    for _ in 0..CHANNEL_WINDOW {
+    for _ in 1..CHANNEL_WINDOW {
         assert!(ahead(&mut p, id));
     }
-    // The peer is still there, sending more behind the same gap.
+    // The peer is still there, sending one more behind the same gap.
     let more = p.a.send(id, b"m", NOW).unwrap();
     p.b.handle(&more.packet(), NOW + GAP_MAX_US / 2).unwrap();
+    assert_eq!(p.b.early(), CHANNEL_WINDOW);
     let over = NOW + GAP_MAX_US;
     assert_eq!(p.b.next_deadline(), Some(over));
     assert!(p.b.poll(over - 1).events.is_empty());
