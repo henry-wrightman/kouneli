@@ -103,7 +103,8 @@ impl Open {
             }
             return Step::Keep;
         }
-        if now_us >= self.stale_deadline() {
+        let gap_over = self.link.gap_deadline().is_some_and(|at| now_us >= at);
+        if gap_over || now_us >= self.stale_deadline() {
             return Step::Close(CloseReason::Timeout);
         }
         match self.link.poll(now_us) {
@@ -129,6 +130,9 @@ impl Open {
         let mut deadline = self.stale_deadline();
         if let Some(retry) = self.link.next_deadline() {
             deadline = deadline.min(retry);
+        }
+        if let Some(gap) = self.link.gap_deadline() {
+            deadline = deadline.min(gap);
         }
         if self.link.is_initiator() {
             deadline = deadline.min(self.keepalive_deadline());

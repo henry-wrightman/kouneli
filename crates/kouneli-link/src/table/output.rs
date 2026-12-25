@@ -32,7 +32,8 @@ pub enum LinkEvent {
 pub enum CloseReason {
     /// The peer closed it.
     Remote,
-    /// The handshake didn't finish in time, or the peer went quiet.
+    /// The handshake didn't finish in time, the peer went quiet, or it left
+    /// a gap in its messages too long.
     Timeout,
     /// A message ran out of tries.
     Unacknowledged,

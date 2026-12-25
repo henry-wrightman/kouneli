@@ -4,7 +4,15 @@
 //! window grows by one for each acknowledgement and halves after a retry,
 //! never under [`CHANNEL_WINDOW`](super::CHANNEL_WINDOW).
 
-use super::{Channel, SPAN_MAX, WINDOW_SPAN};
+use super::{CHANNEL_WINDOW, Channel, SPAN_MAX, WINDOW_SPAN};
+
+/// How long a link may hold [`CHANNEL_WINDOW`] messages or more behind one
+/// gap before it closes (*provisional*, ADR 0020): as long as it may go
+/// without hearing anything new. An honest sender fills a gap or fails the
+/// link within five minutes of the gap's message coming within reach of a
+/// retry. It can wait for that behind earlier messages whose
+/// acknowledgements were lost, so the time allows for more.
+pub const GAP_MAX_US: u64 = crate::STALE_US;
 
 impl Channel {
     /// Takes messages up to `span` ahead, between the window and
@@ -38,6 +46,24 @@ impl Channel {
     /// Messages waiting for an earlier one.
     pub(crate) fn early_len(&self) -> usize {
         self.early.len()
+    }
+
+    /// Notes at `now_us` whether messages wait behind a gap, and since when:
+    /// afresh if some were `delivered`, since what waits now waits for a
+    /// later message.
+    pub(crate) fn time_gap(&mut self, delivered: bool, now_us: u64) {
+        if self.early.is_empty() {
+            self.gap_since_us = None;
+        } else if delivered || self.gap_since_us.is_none() {
+            self.gap_since_us = Some(now_us);
+        }
+    }
+
+    /// When the link closes for its gap, if it holds enough behind one. A
+    /// link that never widened can't.
+    pub(crate) fn gap_deadline(&self) -> Option<u64> {
+        let since = self.gap_since_us?;
+        (self.early.len() >= CHANNEL_WINDOW).then(|| since.saturating_add(GAP_MAX_US))
     }
 
     /// One more for an acknowledgement, up to what the peer allows.

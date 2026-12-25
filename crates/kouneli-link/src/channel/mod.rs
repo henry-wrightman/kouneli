@@ -34,10 +34,6 @@ pub const MAX_TRIES: u8 = 5;
 /// node's budgets (ADR 0020).
 pub const CHECKS_PER_TRANSMISSION: u8 = 1;
 
-/// Shortest and longest wait for an acknowledgement, in microseconds.
-const RETRY_MIN_US: u64 = 500_000;
-const RETRY_MAX_US: u64 = 60_000_000;
-
 /// The window as a sequence distance, and the most it can be.
 const WINDOW_SPAN: u32 = 8;
 const SPAN_MAX: u32 = 64;
@@ -79,6 +75,8 @@ pub(crate) struct Channel {
     next_receive: u32,
     /// Messages that arrived ahead of `next_receive`, within the window.
     early: BTreeMap<u32, Vec<u8>>,
+    /// When the gap before the earliest of them was first seen.
+    gap_since_us: Option<u64>,
     /// Whether messages more than the window ahead may wait in `early`.
     far: bool,
     /// How far ahead of `next_receive` a message is taken (ADR 0020).
@@ -139,6 +137,7 @@ impl Channel {
             outstanding: Vec::new(),
             next_receive: 0,
             early: BTreeMap::new(),
+            gap_since_us: None,
             far: true,
             accept_span: WINDOW_SPAN,
             granted_span: WINDOW_SPAN,
@@ -282,69 +281,13 @@ impl Channel {
         Ok((acked.sequence, sample))
     }
 
-    /// Seals again every message whose wait has passed. Nothing is recorded
-    /// unless every one of them seals, so an error loses no retry.
-    ///
-    /// A retry carries the highest tag, the lowest rank, of its message and
-    /// every message sent after it, outstanding or already acknowledged: the
-    /// receiver delivers in order, so they all wait for it (D60).
-    pub(crate) fn poll(
-        &mut self,
-        key: &TokenKey,
-        id: LinkId,
-        rtt_us: u64,
-        now_us: u64,
-    ) -> Result<Vec<LinkPacket>, LinkError> {
-        let mut sealed = Vec::new();
-        for (index, outstanding) in self.outstanding.iter().enumerate() {
-            if now_us < outstanding.deadline(rtt_us) {
-                continue;
-            }
-            if outstanding.tries >= MAX_TRIES {
-                return Err(LinkError::Unacknowledged);
-            }
-            let tag = self
-                .outstanding
-                .iter()
-                .filter(|later| later.sequence > outstanding.sequence)
-                .fold(outstanding.tag, |tag, later| higher(tag, later.tag));
-            let packet = seal_packet(key, id, CONTEXT_CHANNEL, &outstanding.envelope)?;
-            sealed.push((index, packet.tagged(tag)));
-        }
-        if !sealed.is_empty() {
-            self.shrink();
-        }
-        for (index, packet) in &sealed {
-            if let Some(outstanding) = self.outstanding.get_mut(*index) {
-                outstanding
-                    .hashes
-                    .push(Sent::new(packet_hash(&packet.packet())));
-                outstanding.tries = outstanding.tries.saturating_add(1);
-                outstanding.last_sent_us = now_us;
-            }
-        }
-        Ok(sealed.into_iter().map(|(_, packet)| packet).collect())
-    }
-
     /// The sequence number the next message will take.
     pub(crate) const fn next_sequence(&self) -> u32 {
         self.next_send
     }
 
-    pub(crate) fn next_deadline(&self, rtt_us: u64) -> Option<u64> {
-        self.outstanding.iter().map(|o| o.deadline(rtt_us)).min()
-    }
-
     pub(crate) fn outstanding(&self) -> usize {
         self.outstanding.len()
-    }
-}
-
-impl Outstanding {
-    /// When to send again (see [`retry_wait`]).
-    fn deadline(&self, rtt_us: u64) -> u64 {
-        self.last_sent_us
-            .saturating_add(retry_wait(rtt_us, self.tries))
     }
 }
 
@@ -356,15 +299,6 @@ const fn higher(a: Option<u8>, b: Option<u8>) -> Option<u8> {
         (Some(_), Some(b)) => Some(b),
         _ => None,
     }
-}
-
-/// How long to wait after the `tries`th transmission: two and a half round
-/// trips, at least half a second, doubling with each try, at most a minute.
-pub(crate) fn retry_wait(rtt_us: u64, tries: u8) -> u64 {
-    let base = (rtt_us.saturating_mul(5) / 2).max(RETRY_MIN_US);
-    let doublings = u32::from(tries.saturating_sub(1));
-    base.saturating_mul(2_u64.saturating_pow(doublings))
-        .min(RETRY_MAX_US)
 }
 
 /// Seals `plaintext` into a data packet on link `id`.
@@ -387,7 +321,11 @@ pub(crate) fn seal_packet(
     ))
 }
 
+mod retry;
 mod window;
+
+pub(crate) use retry::retry_wait;
+pub use window::GAP_MAX_US;
 
 #[cfg(test)]
 mod tests;

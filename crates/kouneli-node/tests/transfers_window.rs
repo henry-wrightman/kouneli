@@ -13,9 +13,9 @@ use kouneli_link::{CHANNEL_WINDOW, LinkEvent, LinkId, LinkPacket, LinkTable};
 use kouneli_node::Engine;
 use kouneli_route::Millis;
 use kouneli_route::RouterConfig;
-use kouneli_transfer::Frame;
+use kouneli_transfer::{Frame, STALL_US};
 use kouneli_types::limits::MTU;
-use kouneli_types::{Destination, Priority, Urgency};
+use kouneli_types::{Delivery, Destination, Priority, Urgency};
 use kouneli_wire::{Packet, PacketType};
 
 const US: u64 = 1_000_000;
@@ -136,6 +136,33 @@ fn the_answer_to_its_transfer_takes_the_window_back_to_eight() {
         );
         responder.answer(&mut a, &answer);
         assert_eq!(round(&mut a, &mut responder), 6, "{answer:?}");
+    }
+}
+
+/// A transfer whose answer never comes is given up. The window goes back to
+/// 8 then, as the receiver's does, unless another transfer is waiting to use
+/// it: that one's answer takes it back.
+#[test]
+fn a_transfer_given_up_takes_the_window_back_to_eight_if_none_follows() {
+    for (follows, next) in [(false, 6), (true, 15)] {
+        let (mut a, mut responder) = opened(10_000_000);
+        let to = responder.to;
+        let send = |a: &mut Engine, size| {
+            a.send_transfer(&to, Priority::Bulk, &vec![7; size], Urgency::Necessary, NOW)
+                .unwrap()
+        };
+        let given_up = send(&mut a, 3_000);
+        if follows {
+            send(&mut a, 100_000);
+        }
+        responder.answer(&mut a, &window(64));
+        while round(&mut a, &mut responder) > 0 {}
+        a.tick(Millis(NOW.0.checked_add(STALL_US / 1_000).unwrap()));
+        assert_eq!(given_up.delivery(), Delivery::Unconfirmed);
+        if !follows {
+            send(&mut a, 100_000);
+        }
+        assert_eq!(round(&mut a, &mut responder), next, "follows: {follows}");
     }
 }
 

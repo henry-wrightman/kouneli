@@ -301,21 +301,6 @@ fn a_stalled_transfer_is_dropped_and_refused() {
     assert!(stream.is_empty());
 }
 
-/// A link left holding messages behind a gap when its transfer stalls is
-/// closed, so they stop counting against the room every link shares.
-#[test]
-fn a_link_holding_messages_behind_a_gap_closes_when_its_transfer_stalls() {
-    let (mut b, _stream, mut peer) = linked();
-    let all = frames(1, Priority::Bulk, &[5; 900]);
-    peer.send(&mut b, &all[0], NOW);
-    let _lost = peer.table.send(peer.id, &all[1], micros(NOW)).unwrap();
-    peer.send(&mut b, &all[2], NOW);
-    peer.hear(&mut b, NOW);
-    let stalled = Millis(NOW.0.checked_add(STALL_US / 1_000).unwrap());
-    b.tick(stalled);
-    assert_eq!(b.links(), 0);
-}
-
 #[test]
 fn a_link_that_closes_drops_its_transfers() {
     let (mut b, stream, mut peer) = linked();

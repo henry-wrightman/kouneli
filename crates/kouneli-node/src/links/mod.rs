@@ -304,9 +304,6 @@ impl Links {
         // others' room are refused (D26, ADR 0020).
         let expired = self.reassembly.poll(now_us);
         self.refuse_transfers(&expired, now_us, &mut produced);
-        for &(link, _) in &expired {
-            closes.extend(self.close_if_stuck(link));
-        }
         closes.append(&mut produced.frames);
         produced.frames = closes;
         produced
