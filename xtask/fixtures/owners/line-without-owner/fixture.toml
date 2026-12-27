@@ -1,0 +1,5 @@
+description = "A later CODEOWNERS line with no owner takes the owner away."
+expect = "`/crates/kouneli-crypto/src/` names no owner"
+
+[append]
+".github/CODEOWNERS" = "/crates/kouneli-crypto/src/\n"

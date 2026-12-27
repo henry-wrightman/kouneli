@@ -1,4 +1,5 @@
-# Kouneli development commands. `just check` is the gate the Stop hook and CI run.
+# Kouneli development commands. `just done` before calling a change finished;
+# CI runs `just check`.
 
 # Lint levels come only from the workspace config; flags from the environment
 # could lower them (for example `--cap-lints warn`).
@@ -13,13 +14,19 @@ android_targets := "aarch64-linux-android armv7-linux-androideabi x86_64-linux-a
 default:
     @just --list
 
-# Testing routine (docs/testing.md): `quick` while iterating and in the
-# Stop hook, `feature` before a review, `check` and `gate` once per pull
-# request. The heavy tiers take one lock shared with every Rust repository
-# on the machine (tools/testing/heavy.sh), so suites queue, not overlap.
+# Testing routine (docs/testing.md): `quick` while iterating, `done` before
+# calling a change finished, `feature` before a review, `check` and `gate`
+# once per pull request. The heavy tiers take one lock shared with every Rust
+# repository on the machine (tools/testing/heavy.sh), so suites queue, not
+# overlap.
 
-# While iterating and in the Stop hook: format, lints, harness checks, and
-# the unit tests of the crates changed since origin/main.
+# Before calling a change finished: `quick`, or less if only Markdown changed,
+# or nothing if this tree already passed. Claude Code's Stop hook runs it.
+done:
+    @python3 xtask/scripts/done.py
+
+# While iterating: format, lints, harness checks, and the unit tests of the
+# crates changed since origin/main.
 quick: fmt-check lint xtask
     #!/usr/bin/env bash
     set -euo pipefail

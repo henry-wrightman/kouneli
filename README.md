@@ -73,7 +73,8 @@ cargo run -p kouneli-runner --example two_nodes
 - **Building an application:** [`docs/using-kouneli.md`](docs/using-kouneli.md), then the [example's source](crates/kouneli-runner/examples/two_nodes.rs). Read [`docs/api-changelog.md`](docs/api-changelog.md) before moving to a newer commit.
 - **Running a node:** [`docs/running-kounelid.md`](docs/running-kounelid.md).
 - **How and why it is designed this way:** [`spec/kouneli-spec.md`](spec/kouneli-spec.md) is the specification and is authoritative; [`docs/adr/`](docs/adr) records the decisions.
-- **Contributing, people and agents alike:** [`AGENTS.md`](AGENTS.md), then [`docs/testing.md`](docs/testing.md).
+- **Contributing, people and agents alike:** [`CONTRIBUTING.md`](CONTRIBUTING.md).
+- **Reporting a vulnerability:** [`SECURITY.md`](SECURITY.md).
 
 ## Layout
 

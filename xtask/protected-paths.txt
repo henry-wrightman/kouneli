@@ -1,0 +1,39 @@
+# The protected paths: only a human changes these (AGENTS.md, hard rule 1).
+#
+# The guard hooks in .claude/hooks read this list, and `cargo xtask
+# check-owners` fails if .github/CODEOWNERS doesn't match it.
+#
+# One path a line, from the repository's root. A trailing slash covers
+# everything under a directory. No patterns.
+
+# Protected from the start.
+[always]
+.harness-locked
+AGENTS.md
+CLAUDE.md
+.claude/
+spec/
+# This list, and what `just done` checks.
+xtask/protected-paths.txt
+xtask/scripts/
+
+# Protected once the human has created .harness-locked.
+[after-lock]
+xtask/
+.github/
+.cargo/
+Cargo.toml
+justfile
+deny.toml
+clippy.toml
+rust-toolchain.toml
+.gitleaks.toml
+.gitleaksignore
+# Which crates the test tiers cover, and the lock they share.
+tools/testing/
+# The Android build's approved dependencies, checksums and wrapper (ADR 0008).
+android/gradle/
+android/gradle.properties
+android/gradlew
+android/gradlew.bat
+android/settings.gradle.kts

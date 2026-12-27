@@ -1,0 +1,5 @@
+description = "A later CODEOWNERS line hands every crate to someone else."
+expect = "`/crates/` must have the same owners as every other line"
+
+[append]
+".github/CODEOWNERS" = "/crates/ @someone-else\n"

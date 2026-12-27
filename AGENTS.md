@@ -7,13 +7,13 @@ Kouneli (κουνέλι, "rabbit") is a network layer that works the same over L
 1. `spec/kouneli-spec.md`: the specification. It is authoritative.
 2. `spec/invariants.toml`: properties that tests must enforce.
 3. `docs/adr/`: decisions already made, and why.
-4. `docs/phase-2-checklist.md`: the current phase's work.
+4. `docs/phase-3-checklist.md`: the current work. `docs/phase-2-checklist.md` still has open items, which wait for hardware.
 
 If the spec and the code disagree, the spec wins. If the spec is wrong or unclear, stop and propose a spec change. Never work around it in code.
 
 ## Hard rules
 
-1. Do not edit protected paths: `spec/`, `AGENTS.md`, `CLAUDE.md`, `.claude/`, and once `.harness-locked` exists, also `xtask/`, `.github/`, `deny.toml`, `clippy.toml`, `rust-toolchain.toml`, `xtask/fixtures/`, `justfile`, `.cargo/`, the root `Cargo.toml`, gitleaks config (`.gitleaks.toml`, `.gitleaksignore`), and the Android build's dependency files (`android/gradle/`, `android/settings.gradle.kts`, `android/gradle.properties`, `android/gradlew`, `android/gradlew.bat`; ADR 0008). Hooks block these edits. Propose the change in your reply instead.
+1. Do not edit protected paths. `xtask/protected-paths.txt` lists them all: the spec, this guide and agent settings, the harness and CI, the lint, toolchain and dependency rules, the root `Cargo.toml`, and the Android build's dependency files. Read the list before your first edit. In Claude Code, hooks block most such edits; with any other tool, nothing stops you but this rule. Propose the change in your reply instead.
 2. Never weaken or delete a test, invariant, lint, limit or fixture to make a check pass.
 3. No `unsafe`, no `unwrap`/`expect`/`panic!` on input paths, no indexing that can panic, no unbounded queues or collections on network paths.
 4. No new dependency without human approval. Crypto only through `kouneli-crypto`, which wraps reviewed libraries.
@@ -28,7 +28,7 @@ If the spec and the code disagree, the spec wins. If the spec is wrong or unclea
 1. Pick one task from the checklist or an issue. One concern per change.
 2. Write the failing test or invariant first. For a bug, the test must fail on the current code.
 3. Make the smallest change that passes. Add an abstraction only when a second real use exists.
-4. While iterating, run the tests you're changing and `just quick` (format, lints, architecture and size checks, the changed crates' unit tests); the Stop hook runs `just quick` too. Before a review, `just feature`. Once per pull request, after its reviews, `just gate`. See `docs/testing.md`.
+4. While iterating, run the tests you're changing and `just quick` (format, lints, architecture and size checks, the changed crates' unit tests). Before you call a change finished, run `just done`, which skips what already passed; Claude Code's Stop hook runs it for you. If it fails and you can't fix it, say so. Before a review, `just feature`. Once per pull request, after its reviews, `just gate`. See `docs/testing.md`.
 5. Ask for a fresh review: a separate reviewer gets the diff and the spec, not your reasoning.
 6. Open a PR using the template: requirement, threat considered, tests added, what isn't verified.
 
@@ -37,9 +37,10 @@ If the spec and the code disagree, the spec wins. If the spec is wrong or unclea
 | Paths | Who can merge |
 | --- | --- |
 | Docs, tests that only add coverage, `kouneli-sim` | Agent, after CI passes |
-| `kouneli-iface`, `kouneli-ffi`, `kouneli-runner`, `kounelid` | Human, after CI and agent review |
-| `kouneli-types`, `kouneli-crypto`, `kouneli-wire`, `kouneli-radio`, `kouneli-route`, `kouneli-link`, `kouneli-delivery`, `kouneli-mode`, `kouneli-core`, `kouneli-ws` | Human, after an adversarial review |
+| `kouneli-iface`, `kouneli-ffi`, `kouneli-wasm`, `kouneli-js`, `kouneli-vectors`, `kouneli-runner`, `kounelid` | Human, after CI and agent review |
+| `kouneli-types`, `kouneli-crypto`, `kouneli-wire`, `kouneli-radio`, `kouneli-route`, `kouneli-link`, `kouneli-transfer`, `kouneli-delivery`, `kouneli-mode`, `kouneli-node`, `kouneli-core`, `kouneli-ws` | Human, after an adversarial review |
 | Protected paths | Human only |
+| Any pull request from outside the project, whatever it changes | Human only |
 
 ## Harness lock
 

@@ -2763,6 +2763,19 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
   - **Tell a sender that has narrowed on its own to widen again.** If it starts another transfer in the moment before the receiver gives the last one up, the receiver is still wide and sends no new frame, so that transfer runs at 8.
 - **Revisit when:** field data shows links closed for gaps an honest sender was still filling, or the bound held in practice.
 
+### D149. The harness works with any agent, and without one
+
+- **Why:** the repository is public, so changes can come from people and from other agents. The rules, recipes and CI already suited anyone, but two things lived only in Claude Code's hooks: which paths are protected, and what to check before stopping. The protected paths were also written out in four places that had drifted apart. `CODEOWNERS` lacked the Android build's files, `kouneli-delivery` and `kouneli-mode`. Neither it nor the guide's merge table named `kouneli-node`, `kouneli-transfer`, `kouneli-vectors`, `kouneli-wasm` or `kouneli-js`.
+- **Choice:**
+  - **One list.** `xtask/protected-paths.txt` names the protected paths. The guard hooks read it, and block everything if they can't. The agent guide points to it.
+  - **A check.** `cargo xtask check-owners` fails if that list and `CODEOWNERS` don't match, if a crate isn't in exactly one row of the guide's merge table, or if one that needs a human merge has no owner. It also keeps `CODEOWNERS` to plain paths with one set of owners, because GitHub uses the last line that matches a file.
+  - **`tools/testing/` is protected too.** Its scripts decide which crates the test tiers cover. The shell hook doesn't look for it, or for the root `Cargo.toml`, because too many ordinary commands name them.
+  - **Pull requests from outside are merged by a human,** whatever they change.
+  - **`just done`** holds what the Stop hook decided. The hook only calls it.
+  - **`.claude/` stays,** as a thin layer over these. No hooks are written for another agent until someone uses one here.
+- **What it doesn't do:** stop an agent without hooks from editing a protected path. The check compares lists; it doesn't look at what a change edits. That takes branch protection with code owner review, below.
+- **Revisit when:** a second agent is in regular use here, or there is a second maintainer.
+
 ## Deferred past the MVP
 
 | Item | Until | Note |
@@ -2783,7 +2796,8 @@ Every limit is a named constant in `kouneli-types`. `kounelid` may lower one but
 
 | Item | Recommendation |
 | --- | --- |
-| Branch protection (Phase 0 item 1) | Defer while there is one contributor. Until then the hooks, CI and CODEOWNERS are the guard, and an accidental push to `main` is the risk. |
+| Branch protection (Phase 0 item 1) | Turn it on now that the repository is public (D149): require a pull request and the four PR checks, and block force pushes and deletion. Leave code owner review off while there is one maintainer, who can't approve their own pull requests. Until review is on, nothing stops a pull request from changing the checks it runs under, so look for protected paths before merging. |
+| Private vulnerability reporting | Turn it on in the repository's security settings: `SECURITY.md` sends people there (D149). |
 | Heartbeat (Phase 0 item 10) | Do it now: it takes about five minutes on healthchecks.io. Until it exists, every nightly run fails at its pings. |
 | Reticulum license review | Still owed: the human chose to publish `v0.1.0-alpha.1` without it (D143). Due before the next release. `docs/provenance.md` lists what to review: every part for which the reference's source was read. The human also confirms that the list is complete. |
 | Radio regulations (§7 *verify*) | Before any real transmission (Phase 1 item 15). |

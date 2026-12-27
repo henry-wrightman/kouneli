@@ -1,0 +1,7 @@
+description = "guard_paths blocks: Any edit when the module that reads the list can't be imported."
+expect = "blocking to be safe"
+hook = "guard_paths"
+input = { tool_input = { file_path = "crates/kouneli-wire/src/lib.rs" } }
+
+[append]
+".claude/hooks/protected.py" = "\nraise RuntimeError('broken')\n"

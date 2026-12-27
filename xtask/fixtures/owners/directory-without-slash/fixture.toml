@@ -1,0 +1,7 @@
+description = "A protected directory without its slash, which the hooks would read as a file."
+expect = "`android/gradle` must end in `/` if it is a directory"
+
+[[replace]]
+file = "xtask/protected-paths.txt"
+from = "android/gradle/\n"
+to = "android/gradle\n"

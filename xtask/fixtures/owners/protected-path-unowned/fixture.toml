@@ -1,0 +1,7 @@
+description = "A protected path is taken out of CODEOWNERS."
+expect = "protected path `android/gradle/` (xtask/protected-paths.txt) has no owner"
+
+[[replace]]
+file = ".github/CODEOWNERS"
+from = "/android/gradle/ "
+to = "# /android/gradle/ "
