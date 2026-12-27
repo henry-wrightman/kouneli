@@ -1,0 +1,7 @@
+description = "A path is dropped from the protected list."
+expect = "`/deny.toml` is owned (.github/CODEOWNERS) but isn't in this list"
+
+[[replace]]
+file = "xtask/protected-paths.txt"
+from = "deny.toml\n"
+to = ""

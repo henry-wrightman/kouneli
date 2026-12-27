@@ -4,6 +4,9 @@
 # This mirrors the agent guide: protected paths and the harness are human-only,
 # and the core crates need a human merge after review. Docs, `kouneli-sim` and
 # coverage-only tests are left unowned so agents may merge them after CI.
+# `cargo xtask check-owners` checks it against xtask/protected-paths.txt and
+# the guide's merge table. Plain paths only, with the same owners on each line:
+# the last line that matches a file wins.
 
 # Protected paths (hard rule 1).
 /spec/                  @henry-wrightman
@@ -22,7 +25,16 @@
 /.cargo/                @henry-wrightman
 /Cargo.toml             @henry-wrightman
 /Cargo.lock             @henry-wrightman
-/.gitleaks*             @henry-wrightman
+/.gitleaks.toml         @henry-wrightman
+/.gitleaksignore        @henry-wrightman
+/tools/testing/         @henry-wrightman
+
+# The Android build's approved dependencies, checksums and wrapper (ADR 0008).
+/android/gradle/                @henry-wrightman
+/android/gradle.properties      @henry-wrightman
+/android/gradlew                @henry-wrightman
+/android/gradlew.bat            @henry-wrightman
+/android/settings.gradle.kts    @henry-wrightman
 
 # Crates that need a human merge (autonomy table).
 /crates/kouneli-types/      @henry-wrightman
@@ -31,9 +43,16 @@
 /crates/kouneli-radio/      @henry-wrightman
 /crates/kouneli-route/      @henry-wrightman
 /crates/kouneli-link/       @henry-wrightman
+/crates/kouneli-transfer/   @henry-wrightman
+/crates/kouneli-delivery/   @henry-wrightman
+/crates/kouneli-mode/       @henry-wrightman
+/crates/kouneli-node/       @henry-wrightman
 /crates/kouneli-iface/      @henry-wrightman
 /crates/kouneli-ws/         @henry-wrightman
 /crates/kouneli-core/       @henry-wrightman
 /crates/kouneli-ffi/        @henry-wrightman
+/crates/kouneli-wasm/       @henry-wrightman
+/crates/kouneli-js/         @henry-wrightman
+/crates/kouneli-vectors/    @henry-wrightman
 /crates/kouneli-runner/     @henry-wrightman
 /crates/kounelid/           @henry-wrightman

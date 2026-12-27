@@ -1,0 +1,7 @@
+description = "A crate the agent guide's merge table doesn't mention."
+expect = "crate `kouneli-transfer` must be in exactly one row of the merge table"
+
+[[replace]]
+file = "AGENTS.md"
+from = "`kouneli-transfer`, "
+to = ""

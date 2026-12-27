@@ -1,0 +1,5 @@
+description = "guard_shell blocks: Any command when the protected list can't be read."
+expect = "blocking to be safe"
+hook = "guard_shell"
+input = { tool_input = { command = "cargo test --workspace" } }
+remove = ["xtask/protected-paths.txt"]

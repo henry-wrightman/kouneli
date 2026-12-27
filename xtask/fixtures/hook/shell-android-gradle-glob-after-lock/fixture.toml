@@ -1,0 +1,4 @@
+description = "guard_shell blocks: Removing the Android wrapper with a glob, after the lock."
+expect = "protected path android/gradle"
+hook = "guard_shell"
+input = { tool_input = { command = "rm -rf android/gradle*" } }

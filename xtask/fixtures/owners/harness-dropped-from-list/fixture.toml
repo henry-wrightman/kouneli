@@ -1,0 +1,7 @@
+description = "The harness is dropped from the protected list, though two paths in it stay."
+expect = "`/xtask/` is owned (.github/CODEOWNERS) but isn't in this list"
+
+[[replace]]
+file = "xtask/protected-paths.txt"
+from = "\nxtask/\n"
+to = "\n"

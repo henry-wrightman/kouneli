@@ -2,8 +2,7 @@
 """PreToolUse hook: block agent edits to protected paths and secret files.
 
 Exit code 2 blocks the tool call and shows stderr to the agent.
-Paths in ALWAYS are protected from the start. Paths in AFTER_LOCK become
-protected once the human creates `.harness-locked` at the end of Phase 0.
+The paths are in xtask/protected-paths.txt.
 """
 import json
 import os
@@ -11,14 +10,6 @@ import re
 import sys
 from pathlib import Path
 
-ALWAYS = ["spec/", "AGENTS.md", "CLAUDE.md", ".claude/", ".harness-locked"]
-AFTER_LOCK = [
-    "xtask/", ".github/", "deny.toml", "clippy.toml", "rust-toolchain.toml",
-    "justfile", ".cargo/", "Cargo.toml", ".gitleaks.toml", ".gitleaksignore",
-    # The Android build's approved dependencies and their checksums (ADR 0008).
-    "android/gradle/", "android/settings.gradle.kts", "android/gradle.properties",
-    "android/gradlew", "android/gradlew.bat",
-]
 NAME = "guard_paths"
 SECRET_SUFFIXES = (".key", ".pem")
 SECRET_MARKERS = ("wallet", "validator_key", "identity.bin")
@@ -77,9 +68,10 @@ def main() -> None:
         tree_root = root / match.group(0)
         rel = rel[match.end():]
 
-    protected = list(ALWAYS)
-    if (root / ".harness-locked").exists() or (tree_root / ".harness-locked").exists():
-        protected += AFTER_LOCK
+    from protected import load  # Here, so that a failure blocks: see protected.py.
+
+    locked = (root / ".harness-locked").exists() or (tree_root / ".harness-locked").exists()
+    protected = load(locked)
 
     if is_secret(rel):
         block(f"Blocked: {rel} looks like a secret or key file. Never write secrets (AGENTS.md).")

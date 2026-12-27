@@ -11,16 +11,13 @@ import re
 import sys
 from pathlib import Path
 
-ALWAYS = ["spec/", "AGENTS.md", "CLAUDE.md", ".claude/"]
-# The root Cargo.toml is protected by guard_paths and CODEOWNERS; a substring
-# match here would also catch every crate manifest.
-AFTER_LOCK = [
-    "xtask/", ".github/", "deny.toml", "clippy.toml", "rust-toolchain.toml",
-    "justfile", ".cargo/", ".gitleaks",
-    # The Android build's approved dependencies, checksums and wrapper
-    # (ADR 0008); "android/gradle" also matches gradle.properties and gradlew.
-    "android/gradle", "android/settings.gradle.kts",
-]
+# Protected (xtask/protected-paths.txt) but not looked for in commands. The
+# root Cargo.toml would match every crate manifest, and tools/testing/ every
+# `heavy.sh ... > log`; guard_paths and CODEOWNERS protect them.
+# `.harness-locked` has a rule of its own below.
+NOT_LOOKED_FOR = {"Cargo.toml", "tools/testing/", ".harness-locked"}
+# Starts of listed paths, so that a glob or a missing slash still matches.
+AFTER_LOCK_STARTS = [".gitleaks", "android/gradle"]
 NAME = "guard_shell"
 # Session worktrees live under .claude/worktrees/<name>/; judge their paths
 # by the part after the worktree, so they aren't all treated as `.claude/`.
@@ -66,9 +63,12 @@ def main() -> None:
         block("Blocked: only the human may create or change .harness-locked.")
 
     root = Path(os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd") or ".")
-    protected = list(ALWAYS)
-    if (root / ".harness-locked").exists():
-        protected += AFTER_LOCK
+    from protected import load  # Here, so that a failure blocks: see protected.py.
+
+    locked = (root / ".harness-locked").exists()
+    protected = [path for path in load(locked) if path not in NOT_LOOKED_FOR]
+    if locked:
+        protected += AFTER_LOCK_STARTS
 
     command = WORKTREE_PREFIX.sub("", command)
     if WRITE_OPS.search(command):

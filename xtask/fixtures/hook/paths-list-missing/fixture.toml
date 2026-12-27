@@ -1,0 +1,5 @@
+description = "guard_paths blocks: Any edit when the protected list can't be read."
+expect = "blocking to be safe"
+hook = "guard_paths"
+input = { tool_input = { file_path = "crates/kouneli-wire/src/lib.rs" } }
+remove = ["xtask/protected-paths.txt"]

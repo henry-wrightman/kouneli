@@ -4,9 +4,9 @@
 //! Layout: `xtask/fixtures/<kind>/<name>/fixture.toml`, plus an optional
 //! `files/` tree copied over the repository copy. `<kind>` is one of the
 //! in-process checks (`arch`, `lints`, `size`, `trace`, `docs`,
-//! `release-deps`), `pr-size`, a cargo tool (`clippy`, `fmt`, `rustdoc`,
-//! `test`), `deny`, or `hook` (a guard hook in `.claude/hooks`, given a
-//! tool call as `input`, must block it). Stub crates shared by
+//! `release-deps`, `ci`, `owners`), `pr-size`, a cargo tool (`clippy`, `fmt`,
+//! `rustdoc`, `test`), `deny`, or `hook` (a guard hook in `.claude/hooks`,
+//! given a tool call as `input`, must block it). Stub crates shared by
 //! fixtures live in `xtask/fixtures/_stubs`.
 //!
 //! Each fixture runs against a fresh copy of the repository. The unmodified
@@ -27,7 +27,7 @@ use crate::ctx;
 
 pub const FIXTURES_DIR: &str = "xtask/fixtures";
 const STUBS_DIR: &str = "_stubs";
-const KINDS: [&str; 14] = [
+const KINDS: [&str; 15] = [
     "arch",
     "lints",
     "size",
@@ -36,6 +36,7 @@ const KINDS: [&str; 14] = [
     "docs",
     "release-deps",
     "ci",
+    "owners",
     "clippy",
     "fmt",
     "rustdoc",

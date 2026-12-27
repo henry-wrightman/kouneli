@@ -13,6 +13,7 @@ mod lint_attrs;
 mod lint_config;
 mod macro_tokens;
 mod metadata;
+mod owners;
 mod pr_size;
 mod release_deps;
 mod report;
@@ -40,13 +41,14 @@ commands:
   check-docs          crate docs and relative Markdown links
   check-release-deps  no test-only crate is reachable from a shipped crate
   check-ci            workflows pin actions by SHA, set permissions, avoid pull_request_target
+  check-owners        protected paths and crates that need a human merge have code owners
   check-all           all of the above
   check-fixtures      every fixture in xtask/fixtures is rejected by its check
   bindgen             Kotlin or Swift for kouneli-ffi from its built library (ADR 0006)
   vectors-json        the API vectors as JSON, for the Kotlin runner (ADR 0008): --out FILE";
 
 /// The in-process checks, in the order `check-all` runs them.
-pub const CHECKS: [&str; 7] = [
+pub const CHECKS: [&str; 8] = [
     "arch",
     "lints",
     "size",
@@ -54,6 +56,7 @@ pub const CHECKS: [&str; 7] = [
     "docs",
     "release-deps",
     "ci",
+    "owners",
 ];
 
 #[derive(Default)]
@@ -124,6 +127,7 @@ pub fn run_check(name: &str, ctx: &Ctx, report: &mut Report) -> Result<(), Strin
         "docs" => docs::check(ctx, report),
         "release-deps" => release_deps::check(ctx, report),
         "ci" => ci::check(ctx, report),
+        "owners" => owners::check(ctx, report),
         other => Err(format!("unknown check `{other}`")),
     }
 }

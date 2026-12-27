@@ -11,6 +11,9 @@
 /.harness-locked.bak
 __pycache__/
 /mutants.out*/
+# One person's Claude Code settings, and its session worktrees.
+/.claude/settings.local.json
+/.claude/worktrees/
 
 # The Kotlin side's Gradle state and build outputs (ADR 0008).
 /android/.gradle/

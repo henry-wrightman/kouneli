@@ -1,0 +1,5 @@
+description = "A path is added to the protected list but not to CODEOWNERS."
+expect = "protected path `interop/` (xtask/protected-paths.txt) has no owner"
+
+[append]
+"xtask/protected-paths.txt" = "interop/\n"

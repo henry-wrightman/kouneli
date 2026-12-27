@@ -1,0 +1,5 @@
+description = "A CODEOWNERS wildcard, which the check can't compare with the lists."
+expect = "`*.rs` must be a plain path from the root"
+
+[append]
+".github/CODEOWNERS" = "*.rs @henry-wrightman\n"

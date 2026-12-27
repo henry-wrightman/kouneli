@@ -1,0 +1,7 @@
+description = "A crate that needs a human merge is taken out of CODEOWNERS."
+expect = "crate `kouneli-node` needs a human merge but has no owner"
+
+[[replace]]
+file = ".github/CODEOWNERS"
+from = "/crates/kouneli-node/ "
+to = "# /crates/kouneli-node/ "
