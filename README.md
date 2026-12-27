@@ -1,5 +1,7 @@
 # Kouneli
 
+[![CI on main](https://github.com/henry-wrightman/kouneli/actions/workflows/pr.yml/badge.svg?branch=main)](https://github.com/henry-wrightman/kouneli/actions/workflows/pr.yml?query=branch%3Amain)
+
 Kouneli (κουνέλι, "rabbit") is a network layer that doesn't care what it runs over. Nodes are named by cryptographic keys, not IP addresses, so the same identity, addressing, encryption and delivery rules hold over the internet, local Wi-Fi, Bluetooth, LoRa radio or a later link. An application sends to a key and gets a receipt; which link carried the message is Kouneli's business.
 
 It is written in Rust, with a wire format that began as [Reticulum](https://reticulum.network)'s, and is built first for [Ithrane](#built-for-ithrane), a ledger that keeps working when the internet doesn't.
